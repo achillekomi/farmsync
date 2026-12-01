@@ -3,13 +3,20 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "shared": "node scripts/copy-shared.mjs",
     "db:local": "wrangler d1 migrations apply farmsync-db --local",
     "db:remote": "wrangler d1 migrations apply farmsync-db --remote",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node --test test/api.test.mjs"
+    "test": "vitest run",
+    "check": "node scripts/check-syntax.mjs"
   },
   "devDependencies": {
-    "wrangler": "^4.0.0"
+    "@cloudflare/vitest-plugin": "^1.10.2",
+    "vitest": "^4.1.0",
+    "wrangler": "^4.50.0"
+  },
+  "engines": {
+    "node": ">=22.12"
   }
 }

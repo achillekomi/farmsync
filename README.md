@@ -1,5 +1,11 @@
 # FarmSync
 
+> **Rebuild in progress (palier 3).** This proof of concept is being turned into the
+> foundation of the farm management app, in four phases: (1) accounts, roles per farm,
+> phone + PIN sign-in, the shared table registry; (2) sync; (3) files; (4) the PWA and
+> end-to-end tests. Until phase 4 lands, the screens described below are not usable
+> and parts of this README describe the old proof of concept. Server tests: `npm test`.
+
 An offline-first task app for farm teams with unreliable internet, built as a
 proof of concept on Cloudflare.
 
