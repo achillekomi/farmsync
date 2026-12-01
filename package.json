@@ -9,10 +9,12 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "vitest run",
-    "check": "node scripts/check-syntax.mjs"
+    "check": "node scripts/check-syntax.mjs && node scripts/check-i18n.mjs",
+    "e2e": "playwright test --trace off"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.10.2",
+    "@playwright/test": "^1.63.0",
     "vitest": "^4.1.0",
     "wrangler": "^4.50.0"
   },

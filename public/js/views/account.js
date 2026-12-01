@@ -1,0 +1,140 @@
+// Account: profile, language, sync, storage, password or PIN, people, sign out.
+import { $, $$, esc, icon, initials } from '../ui/dom.js';
+import { setChrome, syncSectionHtml, wireSync } from '../ui/shell.js';
+import { formSheet, closeSheet, openSheet } from '../ui/sheet.js';
+import { toast } from '../ui/toast.js';
+import { t, errorText, LANG_NAMES, getLang, applyLanguage } from '../i18n.js';
+import { formatBytes } from '../format.js';
+import { currentUser, isAdmin, signOut, changeSecret, setLanguage } from '../auth.js';
+import { syncState, syncNow } from '../sync.js';
+import { cacheStats, clearCache } from '../files.js';
+import { isOnline } from '../api.js';
+import { peopleSheet } from './people.js';
+
+export async function accountView(d, content, isCurrent, rerender, onSignedOut) {
+  const me = currentUser();
+  setChrome({ title: t('nav.account'), tab: 'me' });
+  const [est, cache] = await Promise.all([navigator.storage?.estimate?.().catch(() => null), cacheStats()]);
+  if (!isCurrent()) return;
+  const roles = isAdmin()
+    ? [t('role.admin')]
+    : me.farms.map((f) => `${t(`role.${f.role}`)}, ${d.farmMap.get(f.farm_id)?.name || t('account.farmNotSynced')}`);
+  const manages = isAdmin() || me.farms.some((f) => f.role === 'owner');
+  const lang = getLang();
+  content.innerHTML = `
+    <div style="display:flex;gap:14px;align-items:center;margin:8px 0 20px">
+      <span class="avatar lg">${esc(initials(me.name))}</span>
+      <div><div style="font-size:20px;font-weight:700">${esc(me.name)}</div>
+      ${roles.map((r) => `<div class="hint">${esc(r)}</div>`).join('')}
+      <div class="hint">${esc(me.phone || me.email || '')}</div></div>
+    </div>
+    <div class="group-title">${esc(t('account.language'))}</div>
+    <div class="segmented" role="group" aria-label="${esc(t('account.language'))}">
+      ${Object.entries(LANG_NAMES).map(([k, v]) => `<button data-lang="${k}" aria-pressed="${lang === k}">${esc(v)}</button>`).join('')}
+    </div>
+    <div class="group-title">${esc(t('sync.title'))}</div>
+    <div id="me-sync">${syncSectionHtml()}</div>
+    <div class="group-title">${esc(t('account.storage'))}</div>
+    <div class="card rows">
+      <div class="row"><span class="label">${esc(t('account.used'))}</span><span class="value">${est ? formatBytes(est.usage || 0) : esc(t('account.unknown'))}</span></div>
+      <div class="row"><span class="label">${esc(t('account.unsentFiles'))}<small>${esc(t('account.unsentFilesHint'))}</small></span><span class="value">${formatBytes(cache.pendingBytes)}</span></div>
+      <div class="row"><span class="label">${esc(t('account.downloaded'))}<small>${esc(t('account.downloadedHint'))}</small></span><span class="value">${formatBytes(cache.cachedBytes)}</span></div>
+      <button class="row" data-clear><span class="label" style="color:var(--primary);font-weight:600">${esc(t('account.clearDownloaded'))}</span></button>
+    </div>
+    <div class="group-title">${esc(t('account.security'))}</div>
+    <div class="card rows">
+      <button class="row" data-secret><span class="label">${esc(me.secret_kind === 'pin' ? t('account.changePin') : t('account.changePassword'))}<small>${esc(t('common.needsConnection'))}</small></span>${icon('chev')}</button>
+    </div>
+    ${
+      manages
+        ? `<div class="group-title">${esc(t('people.title'))}</div><div class="card rows">
+           <button class="row" data-people>${icon('people')}<span class="label">${esc(t('people.manage'))}<small>${esc(t('common.needsConnection'))}</small></span>${icon('chev')}</button></div>`
+        : ''
+    }
+    <button class="btn quiet block" style="margin-top:28px" data-signout>${esc(t('account.signOut'))}</button>`;
+  wireSync(content);
+  $$('[data-lang]', content).forEach(
+    (b) =>
+      (b.onclick = async () => {
+        await setLanguage(b.dataset.lang).catch((e) => toast(errorText(e)));
+        applyLanguage(b.dataset.lang);
+        rerender(true);
+      })
+  );
+  $('[data-clear]', content).onclick = async () => {
+    await clearCache();
+    toast(t('account.cleared'));
+    rerender();
+  };
+  $('[data-signout]', content).onclick = () => signOutFlow(onSignedOut);
+  $('[data-secret]', content).onclick = secretSheet;
+  const people = $('[data-people]', content);
+  if (people) people.onclick = () => peopleSheet(d);
+}
+
+// Signing out is refused while this phone holds unsent work. The sheet explains what
+// is waiting and offers the one deliberate way out: discard it.
+export async function signOutFlow(onSignedOut) {
+  const leave = async (discard) => {
+    await signOut({ discard });
+    closeSheet(true);
+    location.hash = '';
+    onSignedOut();
+  };
+  try {
+    await leave(false);
+  } catch (e) {
+    if (!e.unsent) return toast(errorText(e));
+    const { changes, files } = e.unsent;
+    const blocked = syncState().authRequired;
+    openSheet(
+      `<div data-unsent-sheet></div><h3>${esc(t('signout.title'))}</h3>
+       <p class="hint" style="margin-top:-8px">${esc(t('signout.text', { changes, files }))} ${esc(blocked ? t('signout.blocked') : t('signout.syncFirst'))}</p>
+       ${blocked ? '' : `<button class="btn primary block" id="so-sync">${esc(t('sync.now'))}</button>`}
+       <button class="btn danger block" style="margin-top:8px" id="so-discard">${esc(t('signout.discard'))}</button>
+       <button class="btn quiet block" style="margin-top:8px" id="so-cancel">${esc(t('common.cancel'))}</button>`,
+      (sh) => {
+        $('#so-cancel', sh).onclick = () => closeSheet();
+        const sync = $('#so-sync', sh);
+        if (sync)
+          sync.onclick = async () => {
+            if (!isOnline()) return toast(t('err.offline'));
+            sync.disabled = true;
+            await syncNow();
+            sync.disabled = false;
+            signOutFlow(onSignedOut); // signs out if everything went, otherwise shows what is still waiting
+          };
+        const discard = $('#so-discard', sh);
+        let armed = false;
+        discard.onclick = async () => {
+          if (!armed) {
+            armed = true;
+            discard.textContent = t('signout.discardConfirm');
+            return;
+          }
+          discard.disabled = true;
+          await leave(true).catch((ex) => toast(errorText(ex)));
+        };
+      }
+    );
+  }
+}
+
+function secretSheet() {
+  if (!isOnline()) return toast(t('err.offline'));
+  const me = currentUser();
+  const pin = me.secret_kind === 'pin';
+  formSheet(
+    pin ? t('account.changePin') : t('account.changePassword'),
+    `<input type="text" name="username" autocomplete="username" value="${esc(me.phone || me.email)}" hidden>
+     <label class="field"><span>${esc(pin ? t('account.currentPin') : t('account.currentPassword'))}</span><input class="input" type="password" name="current" autocomplete="current-password" ${pin ? 'inputmode="numeric"' : ''}></label>
+     <label class="field"><span>${esc(pin ? t('account.newPin') : t('account.newPassword'))}</span><input class="input" type="password" name="secret" autocomplete="new-password" ${pin ? 'inputmode="numeric" maxlength="6"' : ''}>
+     <small class="hint">${esc(pin ? t('account.pinHint') : t('account.passwordHint'))}</small></label>`,
+    t('common.save'),
+    async (f) => {
+      await changeSecret(f.current, f.secret, me.secret_kind);
+      closeSheet();
+      toast(pin ? t('account.pinChanged') : t('account.passwordChanged'));
+    }
+  );
+}
