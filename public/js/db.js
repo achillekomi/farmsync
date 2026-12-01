@@ -1,29 +1,38 @@
 // Minimal promise wrapper around IndexedDB. The app reads and writes only here;
 // the network is never in the path of a user action.
 
+import { TABLES, SYNCED_TABLES } from '../shared/tables.js';
+
 const DB_NAME = 'farmsync';
-const VERSION = 2;
-export const DATA_STORES = ['farms', 'users', 'tasks', 'comments', 'attachments'];
+// Bump whenever the registry adds a table or an index (see CLAUDE.md).
+const VERSION = 3;
+// Synced data: one store per registry table, plus the read-only list of people.
+export const DATA_STORES = [...SYNCED_TABLES, 'users'];
 
 let dbPromise;
 export function openDb() {
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
       const r = indexedDB.open(DB_NAME, VERSION);
-      r.onupgradeneeded = () => {
+      r.onupgradeneeded = (e) => {
         const db = r.result;
-        // Nothing was ever deployed with version 1: start from a clean schema.
-        for (const name of [...db.objectStoreNames]) db.deleteObjectStore(name);
+        const t = r.transaction;
+        // Before version 3 nothing was ever deployed: start from a clean schema.
+        if (e.oldVersion < 3) for (const name of [...db.objectStoreNames]) db.deleteObjectStore(name);
         for (const name of DATA_STORES) {
-          const os = db.createObjectStore(name, { keyPath: 'id' });
-          if (name === 'tasks') os.createIndex('farm_id', 'farm_id');
-          if (name === 'comments' || name === 'attachments') os.createIndex('task_id', 'task_id');
+          const os = db.objectStoreNames.contains(name) ? t.objectStore(name) : db.createObjectStore(name, { keyPath: 'id' });
+          const wanted = TABLES[name]?.indexes || [];
+          for (const idx of wanted) if (!os.indexNames.contains(idx)) os.createIndex(idx, idx);
         }
-        // pending local changes, in order
-        db.createObjectStore('outbox', { keyPath: 'n', autoIncrement: true }).createIndex('row', ['table', 'row_id']);
-        db.createObjectStore('blobs', { keyPath: 'id' }); // photo/file bytes
-        db.createObjectStore('meta', { keyPath: 'key' }); // session, sync cursor, settings
-        db.createObjectStore('creds', { keyPath: 'key' }); // offline sign-in verifiers, by normalised e-mail or phone
+        const make = (name, opts, idx) => {
+          if (db.objectStoreNames.contains(name)) return;
+          const os = db.createObjectStore(name, opts);
+          if (idx) os.createIndex(...idx);
+        };
+        make('outbox', { keyPath: 'n', autoIncrement: true }, ['row', ['table', 'row_id']]); // pending local changes, in order
+        make('blobs', { keyPath: 'id' }); // photo and file bytes
+        make('meta', { keyPath: 'key' }); // session, sync cursor, settings
+        make('creds', { keyPath: 'key' }); // offline sign-in verifiers, by normalised e-mail or phone
       };
       r.onsuccess = () => resolve(r.result);
       r.onerror = () => reject(r.error);
