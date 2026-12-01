@@ -1,0 +1,300 @@
+// Sync engine.
+//
+// Local writes:  mutate() updates the local row AND appends a patch to the
+//                outbox in one transaction. Several edits to the same row
+//                before a sync are merged into one patch (less data to send).
+// Sync cycle:    1. push the outbox (gzip, up to 100 changes per request)
+//                2. upload pending photo/file bytes
+//                3. pull upstream changes since our cursor, page by page
+// Triggers:      app start, back online, app brought to foreground, 3 s after
+//                any local change, every 2 minutes, "Sync now" button.
+//                Failures retry with exponential backoff (10 s → 5 min).
+
+import { tx, req, getAll, get, put, count, getMeta, setMeta, resetData, DATA_STORES } from './db.js';
+import { apiGet, apiPost, request, isOnline, OfflineError, ApiError, setSimulateOffline } from './api.js';
+import { currentUser, updateSession } from './auth.js';
+import { unpinBlob, unsentFileIds, revokeUrl } from './files.js';
+
+const inflight = new Set();
+const listeners = new Set();
+const state = { syncing: false, pending: 0, uploads: 0, lastSync: null, error: null, authRequired: false, online: navigator.onLine };
+
+export const syncState = () => ({ ...state, online: isOnline() });
+export const onChange = (fn) => (listeners.add(fn), () => listeners.delete(fn));
+const emit = (kind) => listeners.forEach((fn) => fn(kind));
+
+export const uuid = () => crypto.randomUUID();
+
+async function refreshCounts() {
+  state.pending = await count('outbox');
+  // Only files whose bytes are on this phone; other people's unsent photos aren't ours to send.
+  state.uploads = (await unsentFileIds()).length;
+}
+
+export async function pendingRowIds() {
+  return new Set((await getAll('outbox')).map((e) => e.row_id));
+}
+
+// A deleted task takes its comments, files and file bytes with it (the server does
+// the same). Runs inside the caller's transaction, which must include these stores.
+async function dropTaskChildren(t, taskId, dropped) {
+  for (const name of ['comments', 'attachments']) {
+    const store = t.objectStore(name);
+    for (const key of await req(store.index('task_id').getAllKeys(taskId))) {
+      store.delete(key);
+      if (name === 'attachments') t.objectStore('blobs').delete(key), dropped.push(key);
+    }
+  }
+}
+
+// ---------- local writes ----------
+export async function mutate(table, rowId, fields) {
+  const now = Date.now();
+  const me = currentUser();
+  const gone = fields.deleted === 1;
+  const dropped = []; // blobs deleted with their attachment
+  const stores = new Set([table, 'outbox']);
+  if (gone && table === 'tasks') ['comments', 'attachments', 'blobs'].forEach((s) => stores.add(s));
+  if (gone && table === 'attachments') stores.add('blobs');
+  await tx([...stores], 'readwrite', async (t) => {
+    const store = t.objectStore(table);
+    const current = await req(store.get(rowId));
+    if (gone) {
+      store.delete(rowId);
+      if (table === 'tasks') await dropTaskChildren(t, rowId, dropped);
+      if (table === 'attachments') t.objectStore('blobs').delete(rowId), dropped.push(rowId);
+    } else
+      store.put({
+        ...(current || { created_at: now, created_by: me.id, seq: 0, uploaded: 0 }),
+        ...fields,
+        id: rowId,
+        updated_at: now,
+      });
+
+    const outbox = t.objectStore('outbox');
+    const entries = await req(outbox.index('row').getAll([table, rowId]));
+    // Only merge into a patch that has never been sent: a sent one may
+    // already be applied on the server and would be skipped as a duplicate.
+    const open = entries.find((e) => !e.attempted && !inflight.has(e.n));
+    if (open) outbox.put({ ...open, fields: { ...open.fields, ...fields } });
+    else outbox.add({ id: uuid(), table, row_id: rowId, fields, ts: now });
+  });
+  dropped.forEach(revokeUrl);
+  await refreshCounts();
+  emit('data');
+  emit('status');
+  scheduleSync(3000);
+  navigator.serviceWorker?.ready.then((r) => r.sync?.register('farmsync')).catch(() => {});
+}
+
+// ---------- push ----------
+const MAX_BATCH = 100;
+let batchSize = MAX_BATCH;
+
+async function push() {
+  for (;;) {
+    const batch = (await getAll('outbox')).slice(0, batchSize);
+    if (!batch.length) return;
+    await tx(['outbox'], 'readwrite', (t) => {
+      for (const e of batch) if (!e.attempted) t.objectStore('outbox').put({ ...e, attempted: true });
+    });
+    batch.forEach((e) => inflight.add(e.n));
+    const dropped = [];
+    try {
+      let res;
+      try {
+        res = await apiPost(
+          '/api/sync/push',
+          { mutations: batch.map(({ id, table, row_id, fields, ts }) => ({ id, table, row_id, fields, ts })) },
+          { gzip: true }
+        );
+      } catch (e) {
+        // The server choked on this batch. Retry it in halves: a single bad change ends
+        // up alone, where the server can refuse just that one instead of the whole queue.
+        // Nothing is ever dropped here; a lone change that still fails is retried later.
+        if (e instanceof ApiError && (e.status >= 500 || e.status === 413) && batch.length > 1) {
+          batchSize = Math.max(1, batch.length >> 1);
+          continue;
+        }
+        throw e;
+      }
+      batchSize = Math.min(MAX_BATCH, batchSize * 2);
+      await tx([...DATA_STORES, 'outbox', 'blobs'], 'readwrite', (t) => {
+        for (const e of batch) t.objectStore('outbox').delete(e.n);
+        // Server refused a change: put the server's version back locally.
+        for (const r of res.rejected) {
+          if (!DATA_STORES.includes(r.table) || !r.row_id) continue;
+          if (r.row && !r.row.deleted) t.objectStore(r.table).put(r.row);
+          else {
+            t.objectStore(r.table).delete(r.row_id);
+            // A refused file will never upload: don't keep its bytes pinned.
+            if (r.table === 'attachments') t.objectStore('blobs').delete(r.row_id), dropped.push(r.row_id);
+          }
+        }
+      });
+      dropped.forEach(revokeUrl);
+      if (res.rejected.length) emit({ rejected: res.rejected.map((r) => r.reason) });
+    } finally {
+      batch.forEach((e) => inflight.delete(e.n));
+    }
+  }
+}
+
+// ---------- file uploads ----------
+// Statuses that mean the server will never accept this file (it was deleted, isn't
+// ours, or doesn't match its details). Anything else is worth retrying.
+const UPLOAD_REFUSED = [400, 403, 404, 413];
+
+async function uploadFiles() {
+  const pendingRows = await pendingRowIds();
+  // Bytes go up only after the attachment's details are on the server.
+  const ids = (await unsentFileIds()).filter((id) => !pendingRows.has(id));
+  let failed = 0;
+  for (const id of ids) {
+    const b = await get('blobs', id);
+    if (!b) continue;
+    try {
+      await request('PUT', `/api/files/${id}`, { body: b.blob, timeout: 120000 });
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status === 401) throw e; // offline or signed out: stop here
+      if (UPLOAD_REFUSED.includes(e.status)) {
+        await unpinBlob(id); // stop holding it as unsent; it stays viewable here until evicted
+        emit({ rejected: [`a file could not be uploaded (${e.message})`] });
+      } else failed++; // server trouble: keep it pinned and try again
+      continue;
+    }
+    const cur = await get('attachments', id);
+    if (cur) await put('attachments', { ...cur, uploaded: 1 });
+    await unpinBlob(id);
+    emit('data');
+  }
+  return failed;
+}
+
+// ---------- pull ----------
+async function applyRows(rows, cursor) {
+  const dropped = [];
+  await tx([...DATA_STORES, 'outbox', 'meta', 'blobs'], 'readwrite', async (t) => {
+    // Unsent local edits stay on top of what the server sends.
+    const pending = new Map();
+    for (const e of await req(t.objectStore('outbox').getAll())) {
+      const k = `${e.table}|${e.row_id}`;
+      pending.set(k, { ...(pending.get(k) || {}), ...e.fields });
+    }
+    for (const { _t, ...row } of rows) {
+      const store = t.objectStore(_t);
+      const local = pending.get(`${_t}|${row.id}`);
+      const merged = local ? { ...row, ...local } : row;
+      if (merged.deleted) {
+        store.delete(row.id);
+        if (_t === 'tasks') await dropTaskChildren(t, row.id, dropped);
+        if (_t === 'attachments') t.objectStore('blobs').delete(row.id), dropped.push(row.id);
+      } else store.put(merged);
+    }
+    t.objectStore('meta').put({ key: 'cursor', value: cursor });
+  });
+  dropped.forEach(revokeUrl);
+}
+
+async function pull() {
+  let since = (await getMeta('cursor')) || 0;
+  for (;;) {
+    const res = await apiGet(`/api/sync/pull?since=${since}`);
+    await updateSession({ token: res.token, user: res.user });
+    // Role or farm changed on the server: start over with the new scope.
+    const scope = res.user.role === 'admin' ? 'admin' : `farm:${res.user.farm_id}`;
+    if (scope !== (await getMeta('scope'))) {
+      // The wipe below clears file bytes too, so nothing unsent may remain.
+      if ((await count('outbox')) || (await unsentFileIds()).length)
+        throw new Error('Your farm changed. Unsent work must be sent or discarded first (Account, Sign out).');
+      await resetData();
+      await setMeta('scope', scope);
+      since = 0;
+      continue;
+    }
+    await applyRows(res.rows, res.cursor);
+    if (res.rows.length) emit('data');
+    since = res.cursor;
+    if (!res.hasMore) break;
+  }
+}
+
+// ---------- orchestration ----------
+let timer = null;
+let backoff = 10000;
+
+export function scheduleSync(delay = 0) {
+  clearTimeout(timer);
+  timer = setTimeout(syncNow, delay);
+}
+
+export async function syncNow() {
+  clearTimeout(timer);
+  if (state.syncing || !currentUser() || state.authRequired) return;
+  if (!isOnline()) {
+    emit('status');
+    return;
+  }
+  state.syncing = true;
+  state.error = null;
+  emit('status');
+  try {
+    await push();
+    const failedUploads = await uploadFiles();
+    await pull();
+    state.lastSync = Date.now();
+    await setMeta('lastSync', state.lastSync);
+    if (failedUploads) throw new Error(`${failedUploads} file${failedUploads > 1 ? 's' : ''} could not be uploaded yet. Retrying soon.`);
+    backoff = 10000;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) {
+      state.authRequired = true;
+      state.error = 'Session expired. Sign in again to sync.';
+    } else {
+      state.error = e instanceof OfflineError ? 'No connection. Changes are saved on this phone.' : e.message;
+      scheduleSync(backoff);
+      backoff = Math.min(backoff * 2, 300000);
+    }
+  } finally {
+    state.syncing = false;
+    await refreshCounts();
+    emit('status');
+  }
+}
+
+export function resumeAfterReauth() {
+  state.authRequired = false;
+  state.error = null;
+  syncNow();
+}
+
+export async function setOfflineSimulation(on) {
+  setSimulateOffline(on);
+  await setMeta('simulateOffline', on);
+  emit('status');
+  if (!on) syncNow();
+}
+
+let started = false;
+export async function startSync() {
+  setSimulateOffline(!!(await getMeta('simulateOffline')));
+  state.lastSync = (await getMeta('lastSync')) || null;
+  await refreshCounts();
+  if (!started) {
+    started = true;
+    addEventListener('online', () => {
+      emit('status');
+      syncNow();
+    });
+    addEventListener('offline', () => emit('status'));
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && syncNow());
+    setInterval(() => document.visibilityState === 'visible' && syncNow(), 120000);
+    navigator.serviceWorker?.addEventListener('message', (e) => e.data === 'sync' && syncNow());
+  }
+  syncNow();
+}
+
+export function stopSync() {
+  clearTimeout(timer);
+  state.authRequired = false;
+}

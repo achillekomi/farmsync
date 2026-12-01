@@ -1,0 +1,15 @@
+{
+  "name": "farmsync",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "db:local": "wrangler d1 migrations apply farmsync-db --local",
+    "db:remote": "wrangler d1 migrations apply farmsync-db --remote",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/api.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

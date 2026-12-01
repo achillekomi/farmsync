@@ -1,0 +1,11 @@
+node_modules
+.wrangler
+.DS_Store
+
+# Local secrets and account-specific config (copy the .example files)
+.dev.vars
+wrangler.toml
+
+# Data exports
+seed-prod.sql
+*.sqlite
