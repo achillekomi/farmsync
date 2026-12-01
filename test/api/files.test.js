@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { exports } from 'cloudflare:workers';
-import { admin, person, push, pullAll, mut, del, uuid, ofTable, farmTeam, call, env } from './helpers.js';
+import { admin, person, push, pullAll, mut, del, uuid, ofTable, farmTeam, call, env, speciesId, batch } from './helpers.js';
 
 const bytes = (n) => new Uint8Array(n).map((_, i) => i % 251);
 
@@ -17,12 +17,12 @@ async function get(who, id) {
   return res;
 }
 
-async function taskWithFile(who, farm_id, size = 1000) {
+async function batchWithFile(who, farm_id, size = 1000) {
   const task = uuid();
   const file = uuid();
   const r = await push(who, [
-    mut('tasks', task, { farm_id, title: 'With photo' }),
-    mut('attachments', file, { farm_id, parent_table: 'tasks', parent_id: task, name: 'bag.jpg', mime: 'image/jpeg', size, width: 800, height: 600 }),
+    mut('batches', task, batch(farm_id, await speciesId(farm_id))),
+    mut('attachments', file, { farm_id, parent_table: 'batches', parent_id: task, name: 'bag.jpg', mime: 'image/jpeg', size, width: 800, height: 600 }),
   ]);
   expect(r.body.applied.length).toBe(2);
   return { task, file };
@@ -38,7 +38,7 @@ describe('files', () => {
   it('upload sets uploaded with a new seq; others on the farm can download', async () => {
     const a = await admin();
     const { farm_id, owner, manager } = await farmTeam(a);
-    const { file } = await taskWithFile(manager, farm_id, 1000);
+    const { file } = await batchWithFile(manager, farm_id, 1000);
     const before = (await env.DB.prepare('SELECT seq, uploaded FROM attachments WHERE id = ?').bind(file).first());
     expect(before.uploaded).toBe(0);
 
@@ -62,10 +62,10 @@ describe('files', () => {
   it('refuses a size that does not match, or above 10 MB, or from someone else', async () => {
     const a = await admin();
     const { farm_id, owner, manager } = await farmTeam(a);
-    const { file } = await taskWithFile(manager, farm_id, 1000);
+    const { file } = await batchWithFile(manager, farm_id, 1000);
     expect((await put(manager, file, bytes(999))).status).toBe(400);
     expect((await put(owner, file, bytes(1000))).status).toBe(403);
-    const big = await push(manager, [mut('attachments', uuid(), { farm_id, parent_table: 'tasks', parent_id: (await taskWithFile(manager, farm_id)).task, name: 'x', mime: 'image/jpeg', size: 10 * 1024 * 1024 + 1 })]);
+    const big = await push(manager, [mut('attachments', uuid(), { farm_id, parent_table: 'batches', parent_id: (await batchWithFile(manager, farm_id)).task, name: 'x', mime: 'image/jpeg', size: 10 * 1024 * 1024 + 1 })]);
     expect(big.body.rejected[0].code).toBe('invalid');
   });
 
@@ -73,7 +73,7 @@ describe('files', () => {
     const a = await admin();
     const mine = await farmTeam(a);
     const other = await farmTeam(a);
-    const { file } = await taskWithFile(mine.manager, mine.farm_id);
+    const { file } = await batchWithFile(mine.manager, mine.farm_id);
     await put(mine.manager, file, bytes(1000));
     expect((await get(other.manager, file)).status).toBe(403);
     expect((await put(other.manager, file, bytes(1000))).status).toBe(403);
@@ -83,7 +83,7 @@ describe('files', () => {
   it('removing a membership stops file access', async () => {
     const a = await admin();
     const { farm_id, owner, manager } = await farmTeam(a);
-    const { file } = await taskWithFile(owner, farm_id);
+    const { file } = await batchWithFile(owner, farm_id);
     await put(owner, file, bytes(1000));
     expect((await get(manager, file)).status).toBe(200);
     await call('DELETE', `/api/people/${manager.id}/farms/${farm_id}`, { token: owner.token });
@@ -93,7 +93,7 @@ describe('files', () => {
   it('file details cannot change after they are added', async () => {
     const a = await admin();
     const { farm_id, manager } = await farmTeam(a);
-    const { file } = await taskWithFile(manager, farm_id);
+    const { file } = await batchWithFile(manager, farm_id);
     const r = await push(manager, [mut('attachments', file, { size: 5 })]);
     expect(r.body.rejected[0].code).toBe('immutable');
     const u = await push(manager, [mut('attachments', file, { uploaded: 1 })]);
@@ -103,9 +103,9 @@ describe('files', () => {
   it('deleting the parent deletes the file row and its bytes', async () => {
     const a = await admin();
     const { farm_id, owner, manager } = await farmTeam(a);
-    const { task, file } = await taskWithFile(manager, farm_id);
+    const { task, file } = await batchWithFile(manager, farm_id);
     await put(manager, file, bytes(1000));
-    await push(owner, [del('tasks', task)]);
+    await push(owner, [del('batches', task)]);
     expect((await env.DB.prepare('SELECT deleted FROM attachments WHERE id = ?').bind(file).first()).deleted).toBe(1);
     expect(await env.FILES.get(`att/${file}`)).toBe(null);
     expect((await get(owner, file)).status).toBe(404);

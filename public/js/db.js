@@ -5,7 +5,7 @@ import { TABLES, SYNCED_TABLES } from '../shared/tables.js';
 
 const DB_NAME = 'farmsync';
 // Bump whenever the registry adds a table or an index (see CLAUDE.md).
-const VERSION = 4;
+const VERSION = 5;
 // Synced data: one store per registry table, plus the read-only list of people.
 export const DATA_STORES = [...SYNCED_TABLES, 'users'];
 
@@ -23,6 +23,18 @@ export function openDb() {
           const os = db.objectStoreNames.contains(name) ? t.objectStore(name) : db.createObjectStore(name, { keyPath: 'id' });
           const wanted = TABLES[name]?.indexes || [];
           for (const idx of wanted) if (!os.indexNames.contains(idx)) os.createIndex(idx, idx);
+        }
+        // Tables the registry no longer has (the example tasks, comments and notes).
+        const LOCAL = ['outbox', 'blobs', 'meta', 'creds'];
+        for (const name of [...db.objectStoreNames]) if (!DATA_STORES.includes(name) && !LOCAL.includes(name)) db.deleteObjectStore(name);
+        if (db.objectStoreNames.contains('outbox')) {
+          const cur = t.objectStore('outbox').openCursor();
+          cur.onsuccess = () => {
+            const c = cur.result;
+            if (!c) return;
+            if (!TABLES[c.value.table]) c.delete();
+            c.continue();
+          };
         }
         const make = (name, opts, idx) => {
           if (db.objectStoreNames.contains(name)) return;

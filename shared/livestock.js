@@ -1,0 +1,246 @@
+// Livestock calculations, shared by the phone (screens) and the Worker (the Sunday
+// report). Pure functions over plain rows, no imports: quantities are never stored,
+// they are computed here from the rows, so two phones adding rows offline never lose
+// anything and both places always show the same numbers.
+//
+// `d` is { rows: { table: [live rows] }, byId: { table: Map } } as built by the phone
+// (public/js/data.js) or the server.
+
+const DAY = 86400000;
+const toDay = (s) => Date.parse(`${s}T00:00:00Z`);
+export const addDays = (date, n) => new Date(toDay(date) + n * DAY).toISOString().slice(0, 10);
+export const daysBetween = (from, to) => Math.round((toDay(to) - toDay(from)) / DAY);
+
+// ---------- headcount and status ----------
+
+const ADD = ['birth', 'purchase'];
+const REMOVE = ['death', 'culling', 'consumed_or_given'];
+// Statuses an event gives an animal, in order of weight (the latest event wins).
+const STATUS_OF = { death: 'dead', culling: 'culled', consumed_or_given: 'consumed_or_given' };
+
+export const eventsOf = (d, target, id) =>
+  d.rows.livestock_events.filter((e) => e[target === 'batches' ? 'batch_id' : 'animal_id'] === id);
+
+// Heads in a batch today: initial + births + purchases − deaths − culling − consumed or
+// given − sold. A sale, a death or a "consumed or given" lowers it with no second entry.
+export function headcount(d, batch) {
+  let n = batch.initial_headcount || 0;
+  for (const e of eventsOf(d, 'batches', batch.id)) {
+    if (ADD.includes(e.type)) n += e.count || 0;
+    if (REMOVE.includes(e.type)) n -= e.count || 0;
+  }
+  for (const s of d.rows.sales || []) if (s.batch_id === batch.id) n -= s.quantity_heads || 0;
+  return n;
+}
+
+// The status of an animal: what the owner set, unless an event took it out of the herd.
+export function animalStatus(d, animal) {
+  if (animal.status && animal.status !== 'present') return animal.status;
+  const out = eventsOf(d, 'animals', animal.id)
+    .filter((e) => STATUS_OF[e.type])
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  if (out) return STATUS_OF[out.type];
+  if ((d.rows.sales || []).some((s) => s.animal_id === animal.id)) return 'sold';
+  return 'present';
+}
+export const isPresent = (d, animal) => animalStatus(d, animal) === 'present';
+export const isActiveBatch = (batch) => batch.status === 'active';
+
+// ---------- age, stage, ration ----------
+
+// Age in days on `day`: batches from their arrival (plus their age then), animals from birth.
+export function ageOn(target, row, day) {
+  if (target === 'batches') return row.arrival_date ? (row.age_at_arrival_days || 0) + daysBetween(row.arrival_date, day) : null;
+  return row.birth_date ? daysBetween(row.birth_date, day) : null;
+}
+// The day an animal or batch was (or would have been) born.
+const birthDay = (target, row) => (target === 'batches' ? row.arrival_date && addDays(row.arrival_date, -(row.age_at_arrival_days || 0)) : row.birth_date);
+
+export const rationsOf = (d, speciesId) =>
+  d.rows.rations.filter((r) => r.species_id === speciesId).sort((a, b) => a.day_from - b.day_from);
+
+// The feeding stage at an age, the stage after it, and the date it starts.
+export function stageAt(d, target, row, day) {
+  const age = ageOn(target, row, day);
+  if (age === null) return { age, stage: null, next: null, nextDate: null };
+  const list = rationsOf(d, row.species_id);
+  const stage = list.find((r) => r.day_from <= age && age <= r.day_to) || null;
+  const next = list.find((r) => r.day_from > age) || null;
+  return { age, stage, next, nextDate: next ? addDays(birthDay(target, row), next.day_from) : null };
+}
+
+// Feed of the day: grams per head and kg for the batch (or the animal).
+export function rationToday(d, target, row, day, heads) {
+  const { stage } = stageAt(d, target, row, day);
+  if (!stage || stage.grams_per_day == null) return null;
+  const n = target === 'batches' ? heads : 1;
+  return { stage, grams: stage.grams_per_day, kg: Math.round((stage.grams_per_day * n) / 10) / 100, feedId: stage.feed_id };
+}
+
+// Weight expected at an age: along the stage, from its start weight to its end weight.
+export function expectedWeight(d, speciesId, age) {
+  const s = rationsOf(d, speciesId).find((r) => r.day_from <= age && age <= r.day_to);
+  if (!s || s.weight_start_kg == null || s.weight_end_kg == null) return null;
+  const span = Math.max(1, s.day_to - s.day_from);
+  return Math.round((s.weight_start_kg + ((s.weight_end_kg - s.weight_start_kg) * (age - s.day_from)) / span) * 100) / 100;
+}
+
+// The last manager weighing, and how far it is from the expected weight (%).
+export function lastWeighing(d, target, row) {
+  const w = eventsOf(d, target, row.id)
+    .filter((e) => e.type === 'weighing' && e.average_weight_kg)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  if (!w) return null;
+  const age = ageOn(target, row, w.date);
+  const expected = age === null ? null : expectedWeight(d, row.species_id, age);
+  return { event: w, weight: w.average_weight_kg, expected, gap: expected ? Math.round(((w.average_weight_kg - expected) / expected) * 100) : null };
+}
+
+// A control weighing against the manager's last weighing before it and the expected weight.
+export function compareControl(d, target, row, control) {
+  const field = target === 'batches' ? 'batch_id' : 'animal_id';
+  const before = d.rows.livestock_events
+    .filter((e) => e[field] === row.id && e.type === 'weighing' && e.average_weight_kg && e.date <= control.date)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  const age = ageOn(target, row, control.date);
+  const expected = age === null ? null : expectedWeight(d, row.species_id, age);
+  const pct = (a, b) => (a && b ? Math.round(((a - b) / b) * 100) : null);
+  return { manager: before || null, gapManager: pct(before?.average_weight_kg, control.average_weight_kg), expected, gapExpected: pct(control.average_weight_kg, expected) };
+}
+
+// ---------- health plan ----------
+
+// The next care of each line of the health plan: done earlier (and when), due, overdue
+// or soon. A care due before the animal arrived counts as done before arrival.
+export function careDue(d, target, row, day, soonDays = 7) {
+  const age = ageOn(target, row, day);
+  if (age === null) return [];
+  const start = birthDay(target, row);
+  const arrivedAt = target === 'batches' ? row.age_at_arrival_days || 0 : 0;
+  const events = eventsOf(d, target, row.id);
+  const out = [];
+  for (const plan of d.rows.health_plan.filter((p) => p.species_id === row.species_id)) {
+    const done = events.filter((e) => e.health_plan_id === plan.id).sort((a, b) => b.date.localeCompare(a.date))[0];
+    let due;
+    if (done) {
+      if (!plan.repeat_every_days) continue;
+      due = addDays(done.date, plan.repeat_every_days);
+    } else {
+      if (plan.age_days < arrivedAt) continue;
+      due = addDays(start, plan.age_days);
+    }
+    const left = daysBetween(day, due);
+    if (left > soonDays) continue;
+    out.push({ plan, due, state: left < 0 ? 'overdue' : 'soon', lastDone: done?.date || null });
+  }
+  return out.sort((a, b) => a.due.localeCompare(b.due));
+}
+
+// The latest "do not sell before" date still to come, if any.
+export function withdrawalUntil(d, target, row, day) {
+  const dates = eventsOf(d, target, row.id).map((e) => e.withdrawal_until).filter((x) => x && x >= day);
+  return dates.sort().pop() || null;
+}
+
+export function deathsSince(d, target, row, day, days = 7) {
+  const from = addDays(day, -days);
+  return eventsOf(d, target, row.id)
+    .filter((e) => e.type === 'death' && e.date > from)
+    .reduce((n, e) => n + (e.count || 1), 0);
+}
+
+// ---------- births and breeding ----------
+
+// Young born from `mother` (registered as animals) against the births recorded on her.
+// A birth not registered after 7 days is late.
+export function birthsToRegister(d, mother, day) {
+  const births = eventsOf(d, 'animals', mother.id).filter((e) => e.type === 'birth');
+  if (!births.length) return null;
+  const born = births.reduce((n, e) => n + (e.count || 0), 0);
+  const registered = d.rows.animals.filter((a) => a.mother_id === mother.id).length;
+  const missing = born - registered;
+  if (missing <= 0) return null;
+  const last = births.sort((a, b) => b.date.localeCompare(a.date))[0];
+  return { missing, date: last.date, late: daysBetween(last.date, day) > 7 };
+}
+
+// Parents and grandparents of an animal (ids).
+function parents(d, a) {
+  return [a?.mother_id, a?.father_id].filter(Boolean);
+}
+function grandparents(d, a) {
+  return parents(d, a).flatMap((id) => parents(d, d.byId.animals.get(id)));
+}
+
+// "Check a couple": null when the pair may breed, otherwise why not. Refused when the
+// sexes are wrong, the species differ, one is the parent or grandparent of the other,
+// or they share a parent or a grandparent (an uncle and his niece included).
+export function familyProblem(d, female, male) {
+  if (!female || !male) return { code: 'unknown_animal' };
+  if (female.sex !== 'female' || male.sex !== 'male') return { code: 'wrong_sex' };
+  if (female.species_id !== male.species_id) return { code: 'other_species' };
+  const fp = parents(d, female);
+  const mp = parents(d, male);
+  if (fp.includes(male.id) || mp.includes(female.id)) return { code: 'parent_child' };
+  const fg = grandparents(d, female);
+  const mg = grandparents(d, male);
+  if (fg.includes(male.id) || mg.includes(female.id)) return { code: 'grandparent' };
+  if (fp.some((p) => mp.includes(p))) return { code: 'same_parent' };
+  // A shared grandparent, or an uncle and his niece (one's parent is the other's grandparent).
+  const fa = [...fp, ...fg];
+  if ([...mp, ...mg].some((x) => fa.includes(x))) return { code: 'same_grandparent' };
+  return null;
+}
+
+// Expected birth date of a mating, and whether the birth was recorded since.
+export function matingState(d, mating) {
+  const female = d.byId.animals.get(mating.female_id);
+  const species = female && d.byId.species.get(female.species_id);
+  const expected = species?.gestation_days ? addDays(mating.date, species.gestation_days) : null;
+  const born = d.rows.livestock_events.some((e) => e.animal_id === mating.female_id && e.type === 'birth' && e.date >= mating.date);
+  return { expected, born };
+}
+
+// The father of a mother's young: the male of her latest mating before the birth.
+export function likelyFather(d, motherId, birthDate) {
+  const m = d.rows.matings
+    .filter((x) => x.female_id === motherId && x.date <= birthDate)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  return m ? m.male_id : null;
+}
+
+// The line colour of an animal: a breeding male's own collar, otherwise his father's.
+export function lineColour(d, animal) {
+  if (!animal) return null;
+  if (animal.line_colour_id) return animal.line_colour_id;
+  return d.byId.animals.get(animal.father_id)?.line_colour_id || null;
+}
+
+// The species letter for tags ("P" for pigs), from the species or its name.
+export function speciesLetter(species) {
+  const l = (species?.collar_letter || '').trim().toUpperCase();
+  if (l) return l;
+  const first = (species?.name || 'A').normalize('NFD').replace(/[^A-Za-z]/g, '').charAt(0).toUpperCase();
+  return first || 'A';
+}
+
+// The next free tag for a species and a birth year: "P26-07", "P26-08"…
+export function nextTag(d, farmId, species, year, skip = []) {
+  const prefix = `${speciesLetter(species)}${String(year).slice(-2)}-`;
+  const used = d.rows.animals
+    .filter((a) => a.farm_id === farmId)
+    .map((a) => a.tag)
+    .concat(skip)
+    .filter((tg) => tg?.startsWith(prefix))
+    .map((tg) => parseInt(tg.slice(prefix.length), 10))
+    .filter(Number.isFinite);
+  const n = (used.length ? Math.max(...used) : 0) + 1;
+  return `${prefix}${String(n).padStart(2, '0')}`;
+}
+
+// ---------- eggs ----------
+
+export function eggStats(d, batch, heads, collection) {
+  const good = collection.eggs_collected - (collection.eggs_broken || 0);
+  return { good, trays: Math.floor(good / 30), rate: heads > 0 ? Math.round((good / heads) * 100) / 100 : null };
+}
