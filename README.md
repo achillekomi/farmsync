@@ -78,7 +78,7 @@ One Worker serves both the app and the API, so there is a single origin and no C
 
 ## Run it locally
 
-Requires Node.js 18 or newer.
+Requires Node.js 22.12 or newer (Wrangler 4's minimum).
 
 ```bash
 npm install
@@ -122,8 +122,7 @@ Bindings (in `wrangler.toml`): `DB` is the D1 database, `FILES` is the R2 bucket
 
 ## Deploy to Cloudflare
 
-You need a Cloudflare account. The free plan is enough for a demo; R2 has to be
-enabled on the account once from the dashboard.
+You need a Cloudflare account with R2 enabled.
 
 Run everything from the project folder:
 
@@ -190,7 +189,7 @@ closed app syncs the next time it is opened.
   status and an admin editing notes on the same task both survive. Two people editing
   the same field: the last one to reach the server wins.
 - **Idempotent**: each change has its own id, so retries after a dropped connection
-  are applied once. These records are kept for 180 days.
+  are applied once. These records are kept for at least 180 days.
 - **Soft deletes**: deletions are tombstones (`deleted = 1`) so they reach other phones.
   A device's first sync skips tombstones.
 - **Permissions enforced on the server**: workers only read and write their own farm,
@@ -258,8 +257,8 @@ Every synced table also carries `seq` (the sync cursor), `deleted` (tombstone),
 
 ## API reference
 
-All routes are under `/api`, take and return JSON, and report errors as
-`{ "error": "message" }`. Everything except the first three routes needs
+All routes are under `/api` and report errors as `{ "error": "message" }`. They take
+and return JSON, except the two file routes, which send and return the raw bytes. Everything except the first three routes needs
 `Authorization: Bearer <token>`.
 
 | Method and path | Who | Purpose |
