@@ -57,7 +57,8 @@ async function dropRow(t, table, id, dropped) {
 }
 
 // ---------- local writes ----------
-export async function mutate(table, rowId, fields) {
+// opts.reason: why a row is deleted (the server keeps it in the history).
+export async function mutate(table, rowId, fields, opts = {}) {
   const now = Date.now();
   const me = currentUser();
   const gone = fields.deleted === 1;
@@ -70,7 +71,9 @@ export async function mutate(table, rowId, fields) {
     if (gone) await dropRow(t, table, rowId, dropped);
     else
       store.put({
-        ...(current || { created_at: now, created_by: me.id, seq: 0, deleted: 0, ...(TABLES[table].files ? { uploaded: 0 } : {}) }),
+        // A new row shows the server's defaults (e.g. an error report is "open") at once;
+        // only the fields the person set are sent.
+        ...(current || { ...TABLES[table].defaults, created_at: now, created_by: me.id, seq: 0, deleted: 0, ...(TABLES[table].files ? { uploaded: 0 } : {}) }),
         ...fields,
         id: rowId,
         updated_at: now,
@@ -81,8 +84,9 @@ export async function mutate(table, rowId, fields) {
     // Only merge into a patch that has never been sent: a sent one may
     // already be applied on the server and would be skipped as a duplicate.
     const open = entries.find((e) => !e.attempted && !inflight.has(e.n));
-    if (open) outbox.put({ ...open, fields: { ...open.fields, ...fields } });
-    else outbox.add({ id: uuid(), table, row_id: rowId, fields, ts: now });
+    const reason = opts.reason ? { reason: opts.reason } : {};
+    if (open) outbox.put({ ...open, ...reason, fields: { ...open.fields, ...fields } });
+    else outbox.add({ id: uuid(), table, row_id: rowId, fields, ts: now, ...reason });
   });
   dropped.forEach(revokeUrl);
   await refreshCounts();
@@ -110,7 +114,7 @@ async function push() {
       try {
         res = await apiPost(
           '/api/sync/push',
-          { mutations: batch.map(({ id, table, row_id, fields, ts }) => ({ id, table, row_id, fields, ts })) },
+          { mutations: batch.map(({ id, table, row_id, fields, ts, reason }) => ({ id, table, row_id, fields, ts, reason })) },
           { gzip: true }
         );
       } catch (e) {
@@ -138,7 +142,7 @@ async function push() {
         }
       });
       dropped.forEach(revokeUrl);
-      if (res.rejected.length) emit({ rejected: res.rejected.map((r) => ({ code: r.code, reason: r.reason, table: r.table })) });
+      if (res.rejected.length) emit({ rejected: res.rejected.map((r) => ({ code: r.code, reason: r.reason, table: r.table, details: r.details })) });
     } finally {
       batch.forEach((e) => inflight.delete(e.n));
     }

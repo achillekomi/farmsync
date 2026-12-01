@@ -28,7 +28,7 @@ function person(u, memberships) {
 }
 
 async function liveFarm(env, id) {
-  return isId(id) ? env.DB.prepare('SELECT id FROM farms WHERE id = ? AND deleted = 0').bind(id).first() : null;
+  return isId(id) ? env.DB.prepare('SELECT id FROM farms WHERE id = ? AND deleted = 0 AND is_template = 0').bind(id).first() : null;
 }
 
 // May this person change the target's account (name, secret, access on/off)?

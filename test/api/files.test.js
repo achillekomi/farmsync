@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { exports } from 'cloudflare:workers';
-import { admin, person, push, pullAll, mut, uuid, ofTable, farmTeam, call, env } from './helpers.js';
+import { admin, person, push, pullAll, mut, del, uuid, ofTable, farmTeam, call, env } from './helpers.js';
 
 const bytes = (n) => new Uint8Array(n).map((_, i) => i % 251);
 
@@ -105,7 +105,7 @@ describe('files', () => {
     const { farm_id, owner, manager } = await farmTeam(a);
     const { task, file } = await taskWithFile(manager, farm_id);
     await put(manager, file, bytes(1000));
-    await push(owner, [mut('tasks', task, { deleted: 1 })]);
+    await push(owner, [del('tasks', task)]);
     expect((await env.DB.prepare('SELECT deleted FROM attachments WHERE id = ?').bind(file).first()).deleted).toBe(1);
     expect(await env.FILES.get(`att/${file}`)).toBe(null);
     expect((await get(owner, file)).status).toBe(404);

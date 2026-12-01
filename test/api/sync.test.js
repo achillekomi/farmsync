@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { call, admin, person, push, pullAll, mut, uuid, ofTable, farmTeam, env, rnd } from './helpers.js';
+import { call, admin, person, push, pullAll, mut, del, uuid, ofTable, farmTeam, env, rnd } from './helpers.js';
 
 const seqOf = async (table, id) => (await env.DB.prepare(`SELECT seq FROM ${table} WHERE id = ?`).bind(id).first())?.seq;
 const counter = async () => (await env.DB.prepare("SELECT value FROM counters WHERE name = 'seq'").first()).value;
@@ -99,7 +99,7 @@ describe('push basics', () => {
     const a = await admin();
     const { manager } = await farmTeam(a);
     const id = uuid();
-    const r = await push(manager, [mut('comments', id, { deleted: 1 })]);
+    const r = await push(manager, [del('comments', id)]);
     expect(r.body.applied.length).toBe(1);
     expect(await seqOf('comments', id)).toBeUndefined();
   });
@@ -137,7 +137,7 @@ describe('permissions', () => {
     const { farm_id, owner, manager } = await farmTeam(a);
     const id = uuid();
     await push(owner, [mut('tasks', id, { farm_id, title: 'Keep me', cost: 5000 })]);
-    const r = await push(manager, [mut('tasks', id, { deleted: 1 })]);
+    const r = await push(manager, [del('tasks', id)]);
     expect(r.body.rejected[0].code).toBe('forbidden');
     expect(r.body.rejected[0].row.title).toBe('Keep me');
     expect(r.body.rejected[0].row).not.toHaveProperty('cost'); // hidden from managers, even here
@@ -153,7 +153,7 @@ describe('permissions', () => {
     const mc = uuid();
     await push(manager, [mut('comments', mc, { farm_id, task_id: task, body: 'Mine' })]);
     expect((await push(manager, [mut('comments', mc, { body: 'Mine, edited' })])).body.applied.length).toBe(1);
-    expect((await push(owner, [mut('comments', mc, { deleted: 1 })])).body.applied.length).toBe(1);
+    expect((await push(owner, [del('comments', mc)])).body.applied.length).toBe(1);
   });
 
   it('a manager never receives owner-only tables or hidden columns', async () => {
@@ -252,11 +252,11 @@ describe('pull', () => {
     const gone = uuid();
     const kept = uuid();
     await push(owner, [mut('tasks', gone, { farm_id, title: 'Gone' }), mut('tasks', kept, { farm_id, title: 'Kept' })]);
-    await push(owner, [mut('tasks', gone, { deleted: 1 })]);
+    await push(owner, [del('tasks', gone)]);
     const first = await pullAll(manager);
     expect(ofTable(first.rows, 'tasks').map((r) => r.id)).toEqual([kept]);
 
-    await push(owner, [mut('tasks', kept, { deleted: 1 })]);
+    await push(owner, [del('tasks', kept)]);
     const later = await pullAll(manager, first.cursor);
     const t = ofTable(later.rows, 'tasks');
     expect(t.map((r) => [r.id, r.deleted])).toEqual([[kept, 1]]);
@@ -270,7 +270,7 @@ describe('pull', () => {
     const c2 = uuid();
     await push(manager, [mut('tasks', task, { farm_id, title: 'T' }), mut('comments', c1, { farm_id, task_id: task, body: '1' }), mut('comments', c2, { farm_id, task_id: task, body: '2' })]);
     const before = await pullAll(manager);
-    await push(owner, [mut('tasks', task, { deleted: 1 })]);
+    await push(owner, [del('tasks', task)]);
     const after = await pullAll(manager, before.cursor);
     expect(ofTable(after.rows, 'comments').map((r) => r.deleted)).toEqual([1, 1]);
     const seqs = after.rows.map((r) => r.seq);

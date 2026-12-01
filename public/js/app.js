@@ -12,13 +12,26 @@ import { tasksView, ui } from './views/tasks.js';
 import { taskView, sendComment } from './views/task.js';
 import { farmsView } from './views/farms.js';
 import { accountView, signOutFlow } from './views/account.js';
+import { settingsView } from './views/settings.js';
+import { reportsView } from './views/reports.js';
 
 let renderId = 0;
+let lastTab = '#/tasks'; // where "Back" goes from a screen opened from a tab
+
+// Back always stays inside the app: one level up from where the person is.
+function goBack() {
+  const hash = location.hash;
+  const st = hash.match(/^#\/settings\/([^/]+)\/\w+$/);
+  if (st) location.hash = `#/settings/${st[1]}`;
+  else if (hash.startsWith('#/settings/')) location.hash = '#/farms';
+  else if (hash.startsWith('#/task/') && ui.fromList) history.back();
+  else location.hash = hash.startsWith('#/task/') ? '#/tasks' : lastTab;
+}
 const signedOut = () => showAuth(startApp);
 
 const mount = () =>
   mountShell({
-    onBack: () => (ui.fromList ? history.back() : (location.hash = '#/tasks')),
+    onBack: goBack,
     onComposerSubmit: sendComment,
   });
 
@@ -46,7 +59,11 @@ async function render(navigated) {
   const scroll = content.scrollTop;
   const rerender = (relabel = false) => (relabel && mount(), render(relabel));
   const m = hash.match(/^#\/task\/(.+)$/);
+  const st = hash.match(/^#\/settings\/([^/]+)(?:\/(\w+))?$/);
+  if (['#/tasks', '#/farms', '#/me'].includes(hash)) lastTab = hash;
   if (m) taskView(d, m[1], content);
+  else if (st) settingsView(d, st[1], st[2], content);
+  else if (hash === '#/reports') reportsView(d, content);
   else if (hash === '#/farms') farmsView(d, content);
   else if (hash === '#/me') await accountView(d, content, isCurrent, rerender, signedOut);
   else tasksView(d, content, () => render(false));
@@ -54,7 +71,7 @@ async function render(navigated) {
   if (navigated) {
     content.scrollTop = 0;
     content.classList.remove('slide-in');
-    if (m) void content.offsetWidth, content.classList.add('slide-in');
+    if (m || st || hash === '#/reports') void content.offsetWidth, content.classList.add('slide-in');
   } else content.scrollTop = scroll;
 }
 
@@ -71,7 +88,7 @@ onChange((kind) => {
     if (syncState().authRequired) openReauth(() => signOutFlow(signedOut));
   } else if (kind?.rejected) {
     const r = kind.rejected[0];
-    toast(t('sync.refused', { reason: t(`err.${r.code}`, {}, r.reason) }));
+    toast(t('sync.refused', { reason: t(`err.${r.code}`, r.details || {}, r.reason) }));
   }
 });
 addEventListener('hashchange', () => currentUser() && $('#content') && render(true));

@@ -1,7 +1,7 @@
 // Task detail: status, editable fields, photos and files, comments.
 import { $, $$, esc, icon, initials } from '../ui/dom.js';
 import { setChrome } from '../ui/shell.js';
-import { formSheet, closeSheet, pickSheet, confirmSheet } from '../ui/sheet.js';
+import { formSheet, closeSheet, pickSheet } from '../ui/sheet.js';
 import { toast } from '../ui/toast.js';
 import { t, errorText } from '../i18n.js';
 import { today, formatDay, formatMoney, parseMoney, relTime, formatBytes } from '../format.js';
@@ -12,6 +12,8 @@ import { prepareFile, storeBlob, localUrl, downloadFile, evictCache } from '../f
 import { isOnline } from '../api.js';
 import { can } from '../../shared/tables.js';
 import { canSeeCost } from './tasks.js';
+import { deleteSheet, historyHtml } from './history.js';
+import { reportsBlockHtml, wireReports, hasOpenReport } from './reports.js';
 
 let composerTask = null;
 export const currentComposerTask = () => composerTask;
@@ -49,6 +51,7 @@ export function taskView(d, id, content) {
       : `<div class="row"><span class="label">${esc(label)}</span><span class="value" style="${style}">${value}</span></div>`;
 
   content.innerHTML = `
+    ${hasOpenReport(d, id) ? `<p class="flag-note">${icon('flag')}${esc(t('reports.flag'))}</p>` : ''}
     <${canEdit ? 'button' : 'div'} class="detail-title" data-edit="title">${esc(task.title)}</${canEdit ? 'button' : 'div'}>
     <div class="segmented" role="group" aria-label="${esc(t('task.status'))}">
       ${['open', 'doing', 'done'].map((s) => `<button data-status="${s}" aria-pressed="${task.status === s}" ${canEdit ? '' : 'disabled'}>${esc(t(`status.${s}`))}</button>`).join('')}
@@ -94,6 +97,8 @@ export function taskView(d, id, content) {
           : `<p class="hint" style="padding:14px 0;margin:0">${esc(canComment ? t('task.noComments') : t('task.noCommentsRead'))}</p>`
       }
     </div>
+    ${reportsBlockHtml(d, 'tasks', id, task.farm_id)}
+    ${historyHtml(d, 'tasks', id)}
     ${can('tasks', role, 'delete') ? `<button class="btn danger block" style="margin-top:24px" data-delete>${esc(t('task.delete'))}</button>` : ''}
     <p class="hint" style="text-align:center;margin-top:16px">${esc(t('task.createdBy', { who: userName(d, task.created_by), when: relTime(task.created_at) }))}${d.pending.has(task.id) ? ` ${esc(t('task.changesNotSent'))}` : ''}</p>`;
 
@@ -105,11 +110,11 @@ export function taskView(d, id, content) {
   const del = $('[data-delete]', content);
   if (del)
     del.onclick = () =>
-      confirmSheet(t('task.deleteTitle'), t('task.deleteText'), t('task.delete'), async () => {
-        await mutate('tasks', id, { deleted: 1 });
+      deleteSheet('tasks', id, task.title, () => {
         toast(t('task.deleted'));
         location.hash = '#/tasks';
-      }, t('common.keep'));
+      });
+  wireReports(d, content, 'tasks', task);
   hydrateTiles(d);
 }
 

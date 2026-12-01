@@ -11,6 +11,16 @@ const keys = (d) => Object.keys(d).sort().join('\n');
 for (const lang of ['en', 'ee']) if (keys(DICTS[lang]) !== keys(DICTS.fr)) errors.push(`${lang} keys differ from fr`);
 for (const [k, v] of Object.entries(DICTS.fr)) if (!v) errors.push(`fr ${k} is empty`);
 
+// Labels built from the registry (forms and lists): every catalog column, choice and table.
+const { TABLES, CATALOG_TABLES, ENUMS, LANGS } = await import('../shared/tables.js');
+const has = (k) => k in DICTS.fr;
+for (const table of [...CATALOG_TABLES, 'farms']) {
+  for (const col of Object.keys(TABLES[table].cols))
+    if (col !== 'farm_id' && col !== 'timezone' && !has(`col.${table}.${col}`) && !has(`col.${col}`)) errors.push(`no label for ${table}.${col} (col.${col})`);
+  if (table !== 'farms') for (const k of [`table.${table}`, `table.${table}.hint`, `settings.new.${table}`]) if (!has(k)) errors.push(`missing ${k}`);
+}
+for (const v of [...Object.values(ENUMS).flat(), ...LANGS]) if (!has(`enum.${v}`)) errors.push(`missing enum.${v}`);
+
 const files = [];
 (function walk(dir) {
   for (const f of readdirSync(dir)) {

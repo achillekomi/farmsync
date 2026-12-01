@@ -74,7 +74,9 @@ export async function person(by, { farm_id, role = 'manager', kind, ...rest } = 
 
 // ---------- sync helpers ----------
 export const uuid = () => crypto.randomUUID();
-export const mut = (table, row_id, fields) => ({ id: uuid(), table, row_id, fields });
+export const mut = (table, row_id, fields, extra = {}) => ({ id: uuid(), table, row_id, fields, ...extra });
+// A deletion, with the reason the server asks for.
+export const del = (table, row_id, reason = 'Saisie en double') => mut(table, row_id, { deleted: 1 }, { reason });
 
 export async function push(who, mutations) {
   return call('POST', '/api/sync/push', { token: who.token, body: { mutations } });
