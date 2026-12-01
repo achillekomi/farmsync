@@ -11,6 +11,7 @@
   --primary-soft: #dcebe4;
   --sun: #d99a12;
   --sun-soft: #fbefd0;
+  --sun-ink: #7a5200;
   --sky: #2f5e8c;
   --sky-soft: #dde8f3;
   --danger: #b3402a;
@@ -37,6 +38,7 @@
     --primary-soft: #1e382f;
     --sun: #f0bc45;
     --sun-soft: #3a3018;
+    --sun-ink: #f3c560;
     --sky: #7fb0e0;
     --sky-soft: #1c2c3c;
     --danger: #e3735c;
@@ -272,3 +274,25 @@ textarea.input { height: auto; min-height: 96px; padding: 12px 14px; resize: ver
 :focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
 /* Sheets that are closing (or not open yet) never capture taps. */
 .backdrop:not(.open), .sheet:not(.open) { pointer-events: none; }
+
+/* ---------- settings, error reports, history ---------- */
+.block-btn { display: block; width: 100%; text-align: left; padding: 0; }
+.block-btn:active { background: var(--surface-2); }
+a.row { color: inherit; text-decoration: none; }
+.callout { background: var(--sun-soft); color: var(--ink); border-radius: var(--radius-sm); padding: 10px 14px; margin: 4px 0 8px; }
+.optional { font-style: normal; font-weight: 500; color: var(--ink-2); font-size: 13px; }
+.status { flex: none; font-size: 12px; font-weight: 700; border-radius: 10px; padding: 3px 9px; background: var(--surface-2); color: var(--ink-2); }
+.status.pending { background: var(--sun-soft); color: var(--sun-ink); }
+.status.done { background: var(--primary-soft); color: var(--primary); }
+.status.refused { background: var(--danger-soft); color: var(--danger); }
+.flag-note { display: flex; align-items: center; gap: 8px; background: var(--sun-soft); color: var(--sun-ink); border-radius: var(--radius-sm); padding: 8px 12px; margin: 4px 0 8px; font-size: 14px; font-weight: 600; }
+.flag-note svg.i { width: 16px; height: 16px; flex: none; }
+.row.todo { border-top: 1px solid var(--line); color: var(--sun-ink); font-weight: 600; min-height: 44px; }
+.row.todo svg.i { width: 18px; height: 18px; }
+.btn svg.i { width: 18px; height: 18px; }
+fieldset[disabled] .input { opacity: .75; }
+.hist { padding: 12px 0; }
+.hist + .hist { border-top: 1px solid var(--line); }
+.hist .who { font-size: 13px; color: var(--ink-2); }
+.hist .who b { color: var(--ink); font-weight: 650; }
+.hist p { margin: 2px 0 0; overflow-wrap: anywhere; }

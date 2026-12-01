@@ -69,12 +69,16 @@ const isDataError = (err) => /SQLITE_CONSTRAINT|D1_TYPE_ERROR/.test(`${err?.mess
 const reasonOf = (m) => (typeof m.reason === 'string' ? m.reason.trim().slice(0, MAX_REASON) : '');
 
 class Reject {
-  constructor(code, reason) {
+  constructor(code, reason, details) {
     this.code = code;
     this.reason = reason;
+    this.details = details;
   }
 }
-const no = (code, reason) => new Reject(code, reason);
+const no = (code, reason, details) => new Reject(code, reason, details);
+// A rule's problem ({ code, message, ...details }) as a rejection; the details let the
+// phone fill in its translated message.
+const fromRule = ({ code, message, ...details }) => no(code, message, details);
 
 // Field checks that need nothing but the patch itself.
 function validateFields(table, fields) {
@@ -300,12 +304,12 @@ export async function handlePush(body, env, ctx) {
         if (!target || target[TABLES[t].scope] !== farmId) return no('no_ref', `${label(c)} was not found on this farm`);
       }
       const rowErr = def.check?.(merged);
-      if (rowErr) return no(rowErr.code, rowErr.message);
+      if (rowErr) return fromRule(rowErr);
       if (def.siblings) {
         const key = merged[def.siblings.col];
         const others = [...state[m.table].values()].filter((r) => r.id !== m.row_id && !r.deleted && r[def.siblings.col] === key);
         const err = def.siblings.check(merged, others);
-        if (err) return no(err.code, err.message);
+        if (err) return fromRule(err);
       }
     }
 
@@ -339,7 +343,9 @@ export async function handlePush(body, env, ctx) {
 
     const res = decide(m, existing, fields);
     if (res instanceof Reject) {
-      rejected.push({ id: m.id, reason: res.reason, code: res.code, table: m.table, row_id: m.row_id, row: visibleRow(ctx, m.table, existing) });
+      rejected.push({
+        id: m.id, reason: res.reason, code: res.code, table: m.table, row_id: m.row_id, row: visibleRow(ctx, m.table, existing), ...(res.details ? { details: res.details } : {}),
+      });
       continue;
     }
 

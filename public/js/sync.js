@@ -71,7 +71,9 @@ export async function mutate(table, rowId, fields, opts = {}) {
     if (gone) await dropRow(t, table, rowId, dropped);
     else
       store.put({
-        ...(current || { created_at: now, created_by: me.id, seq: 0, deleted: 0, ...(TABLES[table].files ? { uploaded: 0 } : {}) }),
+        // A new row shows the server's defaults (e.g. an error report is "open") at once;
+        // only the fields the person set are sent.
+        ...(current || { ...TABLES[table].defaults, created_at: now, created_by: me.id, seq: 0, deleted: 0, ...(TABLES[table].files ? { uploaded: 0 } : {}) }),
         ...fields,
         id: rowId,
         updated_at: now,
@@ -140,7 +142,7 @@ async function push() {
         }
       });
       dropped.forEach(revokeUrl);
-      if (res.rejected.length) emit({ rejected: res.rejected.map((r) => ({ code: r.code, reason: r.reason, table: r.table })) });
+      if (res.rejected.length) emit({ rejected: res.rejected.map((r) => ({ code: r.code, reason: r.reason, table: r.table, details: r.details })) });
     } finally {
       batch.forEach((e) => inflight.delete(e.n));
     }

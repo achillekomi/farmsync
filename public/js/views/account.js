@@ -10,6 +10,7 @@ import { syncState, syncNow } from '../sync.js';
 import { cacheStats, clearCache } from '../files.js';
 import { isOnline } from '../api.js';
 import { peopleSheet } from './people.js';
+import { openReports } from './reports.js';
 
 export async function accountView(d, content, isCurrent, rerender, onSignedOut) {
   const me = currentUser();
@@ -31,6 +32,11 @@ export async function accountView(d, content, isCurrent, rerender, onSignedOut) 
     <div class="group-title">${esc(t('account.language'))}</div>
     <div class="segmented" role="group" aria-label="${esc(t('account.language'))}">
       ${Object.entries(LANG_NAMES).map(([k, v]) => `<button data-lang="${k}" aria-pressed="${lang === k}">${esc(v)}</button>`).join('')}
+    </div>
+    <div class="group-title">${esc(t('reports.title'))}</div>
+    <div class="card rows">
+      <a class="row" href="#/reports">${icon('flag')}<span class="label">${esc(manages ? t('reports.title') : t('reports.mine'))}<small>${esc(t('reports.accountHint'))}</small></span>
+      ${openReports(d).length ? `<span class="value">${esc(t('reports.openCount', { n: openReports(d).length }))}</span>` : ''}${icon('chev')}</a>
     </div>
     <div class="group-title">${esc(t('sync.title'))}</div>
     <div id="me-sync">${syncSectionHtml()}</div>

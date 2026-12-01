@@ -1,5 +1,7 @@
-// Two phones: the admin's and the manager's. The manager works offline, the admin
-// edits the same task meanwhile, and everything meets once the manager reconnects.
+// Three phones: the admin's, the manager's and the owner's. The manager works offline,
+// the admin edits the same task meanwhile, and everything meets once the manager
+// reconnects. Then the owner adapts the farm's settings and lists, the manager reports
+// an error offline, and the owner corrects the record and answers.
 import { test, expect } from '@playwright/test';
 import { randomBytes, randomInt } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -48,6 +50,8 @@ function watch(page, label, errors) {
 }
 
 async function shot(page, name) {
+  // Let screen transitions finish, so the picture shows the screen as a person sees it.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((x) => x.effect?.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {}))));
   for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.screenshot({ path: `${SHOTS}/${name}-${scheme}.png` });
@@ -64,13 +68,19 @@ async function synced(page) {
 const sheet = (page) => page.locator('.sheet.open');
 // Go to a tab; from a detail screen (no tab bar) go back first, like a person would.
 async function tab(page, name) {
-  if (await page.locator('#tabbar').isHidden()) await page.locator('#back').click();
+  for (let i = 0; i < 3 && (await page.locator('#tabbar').isHidden()); i++) {
+    const before = await page.locator('#title').textContent();
+    await page.locator('#back').click();
+    // Wait for the screen behind to be drawn before looking at the tab bar again.
+    await page.waitForFunction((t) => document.querySelector('#title').textContent !== t || !document.querySelector('#tabbar').classList.contains('hidden'), before);
+  }
   await page.locator('#tabbar').getByText(name, { exact: true }).click();
 }
 const fab = (page) => page.locator('#fab').click();
 const local = (page, fn, arg) => page.evaluate(fn, arg);
 
-test('two phones, one offline: nothing is lost', async ({ browser }) => {
+test('phones offline and online: nothing is lost, errors get reported and corrected', async ({ browser }) => {
+  test.setTimeout(300000);
   const errors = [];
   const A = await browser.newContext();
   const B = await browser.newContext();
@@ -243,7 +253,125 @@ test('two phones, one offline: nothing is lost', async ({ browser }) => {
   await shot(b, '08-offline-signin');
   await B.setOffline(false);
 
+  // ---------- the owner adapts the farm's settings and lists (copied from the template) ----------
+  const C = await browser.newContext();
+  const c = await C.newPage();
+  watch(c, 'owner', errors);
+  await c.goto('/');
+  await c.getByLabel('Téléphone ou e-mail').fill(owner.email);
+  await c.getByLabel('Code PIN ou mot de passe').fill(owner.password);
+  await c.getByRole('button', { name: 'Se connecter' }).click();
+  await expect(c.locator('#title')).toHaveText('SEPOPO Farm');
+  await synced(c);
+  await tab(c, 'Fermes');
+  await c.getByRole('link', { name: 'Réglages de SEPOPO Farm' }).click();
+  await expect(c.locator('#title')).toHaveText('Réglages, SEPOPO Farm');
+  await expect(c.locator('[data-section=water]')).toContainText('1 000'); // tank capacity from the template
+  await c.locator('[data-section=water]').click();
+  await sheet(c).locator('input[name=tank_count]').fill('3');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('[data-section=water]')).toContainText('Nombre de polytanks3');
+  await shot(c, '09-owner-settings');
+
+  await c.getByRole('link', { name: /^Rations/ }).click();
+  await expect(c.locator('.content')).toContainText('Porc');
+  await expect(c.locator('.content')).toContainText('Finition');
+  await shot(c, '10-owner-rations');
+  // A stage that overlaps another one of the same species is refused on the phone already.
+  await fab(c);
+  await sheet(c).locator('select[name=species_id]').selectOption({ label: 'Porc' });
+  await sheet(c).locator('input[name=stage]').fill('Essai');
+  await sheet(c).locator('input[name=day_from]').fill('200');
+  await sheet(c).locator('input[name=day_to]').fill('230');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(sheet(c).locator('.form-error')).toContainText('chevauchent le stade « Finition » (151 à 240)');
+  await c.keyboard.press('Escape');
+
+  await c.locator('#back').click();
+  await c.getByRole('link', { name: /^Formules d’aliment/ }).click();
+  await c.locator('.row', { hasText: 'Aliment porc croissance' }).click();
+  await expect(sheet(c).locator('[data-total]')).toHaveText('Total des ingrédients : 100 % (doit faire 100 %)');
+  await shot(c, '11-owner-formula');
+  await sheet(c).locator('input[name=pct_maize]').fill('50');
+  await expect(sheet(c).locator('[data-total]')).toContainText('98 %');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(sheet(c).locator('.form-error')).toHaveText('Les ingrédients font 98 %, il faut 100 %.');
+  await c.keyboard.press('Escape');
+
+  // Deleting asks why.
+  await c.locator('#back').click();
+  await c.getByRole('link', { name: /^Parcelles et bâtiments/ }).click();
+  await c.locator('.row', { hasText: 'Champ 2' }).click();
+  await sheet(c).getByRole('button', { name: 'Supprimer' }).click();
+  await sheet(c).getByRole('button', { name: 'Supprimer' }).click();
+  await expect(sheet(c).locator('.form-error')).toHaveText('Dites pourquoi vous supprimez.');
+  await sheet(c).locator('textarea[name=reason]').fill('Parcelle rendue au voisin');
+  await sheet(c).getByRole('button', { name: 'Supprimer' }).click();
+  await expect(c.locator('.content')).not.toContainText('Champ 2');
+  await synced(c);
+
+  // ---------- the manager reports an error, offline ----------
+  await tab(b, 'Fermes');
+  await expect(b.getByRole('link', { name: /Réglages de/ })).toHaveCount(0); // owners only
+  await B.setOffline(true);
+  await tab(b, 'Tâches');
+  await b.locator('.task', { hasText: 'Nourrir les porcs' }).click();
+  await b.getByRole('button', { name: 'Signaler une erreur' }).click();
+  await sheet(b).locator('textarea[name=message]').fill('Il fallait écrire « Nourrir les porcelets »');
+  await sheet(b).locator('input[name=proposed_value]').fill('Nourrir les porcelets');
+  await shot(b, '12-manager-report');
+  await sheet(b).getByRole('button', { name: 'Envoyer au propriétaire' }).click();
+  await expect(b.locator('.flag-note')).toHaveText('Une erreur est signalée sur cette fiche');
+  await expect(b.locator('.content')).toContainText('À traiter');
+  await B.setOffline(false);
+  await synced(b);
+
+  // ---------- the owner corrects the record and answers ----------
+  const syncNow = async (page) => {
+    await page.locator('#sync').click();
+    await sheet(page).getByRole('button', { name: 'Envoyer maintenant' }).click();
+    await page.locator('.backdrop').click({ position: { x: 10, y: 10 } });
+    await synced(page);
+  };
+  await tab(c, 'Fermes');
+  await syncNow(c);
+  await c.getByRole('link', { name: '1 erreur(s) signalée(s) à traiter' }).click();
+  await expect(c.locator('#title')).toHaveText('Erreurs signalées');
+  await c.locator('[data-report-id]').click();
+  await expect(sheet(c)).toContainText('Nourrir les porcelets');
+  await sheet(c).getByRole('link', { name: 'Ouvrir la fiche pour la corriger' }).click();
+  await c.locator('[data-edit=title]').click();
+  await sheet(c).locator('input[name=title]').fill('Nourrir les porcelets');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await synced(c);
+  await expect(c.locator('.hist').first()).toContainText('Titre : Nourrir les porcs → Nourrir les porcelets');
+  await c.locator('[data-report-id]').click();
+  await sheet(c).locator('select[name=status]').selectOption('corrected');
+  await sheet(c).locator('textarea[name=answer]').fill('Corrigé, merci');
+  await sheet(c).getByRole('button', { name: 'Enregistrer la réponse' }).click();
+  await synced(c);
+  await shot(c, '13-owner-history');
+
+  // ---------- the manager sees the answer ----------
+  await syncNow(b);
+  await expect(b.locator('.detail-title')).toHaveText('Nourrir les porcelets');
+  await expect(b.locator('.flag-note')).toHaveCount(0);
+  await expect(b.locator('[data-report-id]')).toContainText('Réponse : Corrigé, merci');
+  await expect(b.locator('.hist')).toHaveCount(0); // the history is for the owner
+  await tab(b, 'Compte');
+  await b.getByRole('link', { name: /Mes erreurs signalées/ }).click();
+  await expect(b.locator('[data-report-id] .status')).toHaveText('Corrigé');
+  await shot(b, '14-manager-answer');
+
+  // ---------- the admin sees the template ----------
+  await tab(a, 'Fermes');
+  await syncNow(a);
+  await a.getByRole('link', { name: /Modèle/ }).click();
+  await expect(a.locator('#title')).toHaveText('Modèle des fermes');
+  await shot(a, '15-admin-template');
+
   expect(errors).toEqual([]);
   await A.close();
   await B.close();
+  await C.close();
 });

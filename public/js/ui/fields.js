@@ -36,7 +36,7 @@ function refOptions(d, table, farmId, value) {
 const toInput = (rule, v) => {
   if (v === null || v === undefined) return '';
   if (rule.type === 'money') return formatMoney(v).replace(/ F$/, '');
-  if (rule.type === 'num') return formatNumber(rule.percent ? Math.round(v * 10000) / 100 : v);
+  if (rule.type === 'num') return formatNumber(rule.percent ? Math.round(v * 10000) / 100 : v).replace(/\s/g, '');
   return String(v);
 };
 
@@ -104,9 +104,11 @@ export function displayValue(d, table, col, v) {
   if (v === null || v === undefined || v === '') return '—';
   if (!rule) return String(v);
   if (rule.ref) return rowName(d, rule.ref, d.byId[rule.ref]?.get(v));
+  if (rule.type === 'id') return d.userMap?.get(v)?.name || '?';
   if (rule.type === 'money') return formatMoney(v);
   if (rule.type === 'bool') return v ? t('common.yes') : t('common.no');
   if (rule.type === 'enum') return enumLabel(v);
+  if (rule.type === 'int') return formatNumber(v);
   if (rule.type === 'num') return rule.percent ? `${formatNumber(Math.round(v * 10000) / 100)} %` : formatNumber(v);
   return String(v);
 }

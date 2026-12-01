@@ -3,6 +3,8 @@
 // key name. Ewe texts will be written by the farm team: the `ee` dictionary has the
 // same keys with empty values for now. Never machine-translate them.
 
+import { fr as farmFr, en as farmEn } from './i18n-farm.js';
+
 export const LANGS = ['fr', 'ee', 'en'];
 export const LANG_NAMES = { fr: 'Français', ee: 'Eʋegbe', en: 'English' };
 
@@ -135,8 +137,6 @@ const fr = {
   'task.noCommentsRead': 'Pas encore de commentaire.',
   'task.rename': 'Renommer la tâche',
   'task.delete': 'Supprimer la tâche',
-  'task.deleteTitle': 'Supprimer cette tâche ?',
-  'task.deleteText': 'Elle disparaît de tous les téléphones à leur prochaine synchronisation.',
   'task.deleted': 'Tâche supprimée',
   'task.createdBy': 'Créée par {who}, {when}.',
   'task.changesNotSent': 'Changements pas encore envoyés.',
@@ -146,9 +146,6 @@ const fr = {
   'farms.new': 'Nouvelle ferme',
   'farms.add': 'Ajouter la ferme',
   'farms.added': 'Ferme ajoutée',
-  'farms.edit': 'Modifier la ferme',
-  'farms.editNamed': 'Modifier {name}',
-  'farms.saved': 'Ferme enregistrée',
   'farms.delete': 'Supprimer la ferme',
   'farms.deleted': 'Ferme supprimée',
   'farms.name': 'Nom',
@@ -397,8 +394,6 @@ const en = {
   'task.noCommentsRead': 'No comments yet.',
   'task.rename': 'Rename task',
   'task.delete': 'Delete task',
-  'task.deleteTitle': 'Delete this task?',
-  'task.deleteText': 'It disappears from every phone at their next sync.',
   'task.deleted': 'Task deleted',
   'task.createdBy': 'Created by {who}, {when}.',
   'task.changesNotSent': 'Changes not sent yet.',
@@ -407,9 +402,6 @@ const en = {
   'farms.new': 'New farm',
   'farms.add': 'Add farm',
   'farms.added': 'Farm added',
-  'farms.edit': 'Edit farm',
-  'farms.editNamed': 'Edit {name}',
-  'farms.saved': 'Farm saved',
   'farms.delete': 'Delete farm',
   'farms.deleted': 'Farm deleted',
   'farms.name': 'Name',
@@ -529,6 +521,9 @@ const en = {
   'err.too_large': 'Request is too large',
   'err.server_error': 'Server error. Try again.',
 };
+
+Object.assign(fr, farmFr);
+Object.assign(en, farmEn);
 
 // Ewe: same keys, empty until the farm team writes them (French shows meanwhile).
 const ee = Object.fromEntries(Object.keys(fr).map((k) => [k, '']));
