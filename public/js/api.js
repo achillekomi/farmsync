@@ -2,10 +2,13 @@
 // because navigator.onLine is often wrong on weak mobile networks.
 
 export class OfflineError extends Error {}
+// `code` is a stable key the UI translates; `message` is the server's English fallback.
 export class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, code, data) {
     super(message);
     this.status = status;
+    this.code = code;
+    this.data = data;
   }
 }
 
@@ -23,7 +26,7 @@ async function gzipJson(text) {
 }
 
 export async function request(method, path, { body, gzip = false, raw = false, timeout = 30000 } = {}) {
-  if (!isOnline()) throw new OfflineError('You are offline');
+  if (!isOnline()) throw Object.assign(new OfflineError('You are offline'), { code: 'offline' });
   const headers = {};
   const token = tokenProvider();
   if (token) headers.authorization = `Bearer ${token}`;
@@ -53,7 +56,7 @@ export async function request(method, path, { body, gzip = false, raw = false, t
   }
   if (!res.ok) {
     const j = await res.json().catch(() => ({}));
-    throw new ApiError(j.error || `Server error (${res.status})`, res.status);
+    throw new ApiError(j.error || `Server error (${res.status})`, res.status, j.code, j);
   }
   return raw ? res : res.json();
 }

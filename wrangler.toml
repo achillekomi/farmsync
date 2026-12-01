@@ -1,0 +1,32 @@
+name = "farmsync"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+# Copies shared/ (the table registry and field rules) into public/shared/ so the
+# phone loads the very same files as the Worker. Runs before `wrangler dev` and `wrangler deploy`.
+[build]
+command = "node scripts/copy-shared.mjs"
+watch_dir = "shared"
+
+# One Worker serves the PWA files and the /api routes.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "farmsync-db"
+# Filled in at deploy time with the id printed by `wrangler d1 create farmsync-db`.
+# Local development and tests don't need a real id.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "farmsync-files"
+
+# Weekly owner report: Sunday 19:00 in Africa/Lome (UTC+0, so the same in UTC).
+[triggers]
+crons = ["0 19 * * SUN"]

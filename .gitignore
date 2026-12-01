@@ -2,9 +2,16 @@ node_modules
 .wrangler
 .DS_Store
 
-# Local secrets and account-specific config (copy the .example files)
+# Local secrets (copy .dev.vars.example)
 .dev.vars
-wrangler.toml
+
+# Generated copy of shared/ (scripts/copy-shared.mjs, run by wrangler's build step)
+public/shared/
+
+# Test output
+test-results/
+playwright-report/
+test/e2e/screenshots/
 
 # Data exports
 seed-prod.sql

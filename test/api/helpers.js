@@ -1,0 +1,73 @@
+// Test helpers: call the Worker like a phone would, and build fixtures.
+// Every credential is random and generated at runtime.
+import { env, exports } from 'cloudflare:workers';
+
+export { env };
+
+export const rnd = () => crypto.randomUUID().slice(0, 8);
+export const password = () => `pw-${crypto.randomUUID()}`;
+export const pin = () => String(1000 + Math.floor(Math.random() * 900000)).slice(0, 6);
+export const phone = () => `+2289${String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}`;
+
+export async function call(method, path, { token, body, ip, headers = {} } = {}) {
+  const h = { ...headers };
+  if (token) h.authorization = `Bearer ${token}`;
+  if (body !== undefined) h['content-type'] = 'application/json';
+  if (ip) h['cf-connecting-ip'] = ip;
+  const res = await exports.default.fetch(`https://farm.test${path}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {}
+  return { status: res.status, body: json, text };
+}
+
+// Fresh database state per test file is not guaranteed, so each test creates its own
+// people and farms with unique identifiers. The first admin is created once.
+let adminPromise;
+export function admin() {
+  adminPromise ||= (async () => {
+    const creds = { name: 'Admin', email: `admin-${rnd()}@farm.test`, password: password() };
+    const st = await call('GET', '/api/auth/status');
+    if (!st.body.needsSetup) throw new Error('database already has users');
+    const r = await call('POST', '/api/auth/setup', { body: creds });
+    if (r.status !== 200) throw new Error(`setup failed: ${r.text}`);
+    return { ...creds, token: r.body.token, user: r.body.user };
+  })();
+  return adminPromise;
+}
+
+// Farms are normally created through sync; tests insert them directly.
+export async function farm(name = `Farm ${rnd()}`) {
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE counters SET value = value + 1 WHERE name = 'seq'"),
+    env.DB.prepare(
+      "INSERT INTO farms (id, name, created_at, updated_at, seq) VALUES (?, ?, ?, ?, (SELECT value FROM counters WHERE name = 'seq'))"
+    ).bind(id, name, now, now),
+  ]);
+  return id;
+}
+
+// Creates a person through the API (as `by`) and signs them in.
+export async function person(by, { farm_id, role = 'manager', kind, ...rest } = {}) {
+  const usePin = (kind ?? (role === 'owner' ? 'password' : 'pin')) === 'pin';
+  const secret = usePin ? pin() : password();
+  const body = {
+    name: `Person ${rnd()}`,
+    ...(usePin ? { phone: phone() } : { email: `p-${rnd()}@farm.test` }),
+    secret_kind: usePin ? 'pin' : 'password',
+    secret,
+    farm_id,
+    role,
+    ...rest,
+  };
+  const r = await call('POST', '/api/people', { token: by.token, body });
+  if (r.status !== 201) throw new Error(`create person failed: ${r.text}`);
+  const identifier = body.phone || body.email;
+  const login = await call('POST', '/api/auth/login', { body: { identifier, secret }, ip: `10.0.${rnd()}` });
+  if (login.status !== 200) throw new Error(`login failed: ${login.text}`);
+  return { id: r.body.id, identifier, secret, token: login.body.token, user: login.body.user };
+}

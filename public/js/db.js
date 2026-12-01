@@ -2,7 +2,7 @@
 // the network is never in the path of a user action.
 
 const DB_NAME = 'farmsync';
-const VERSION = 1;
+const VERSION = 2;
 export const DATA_STORES = ['farms', 'users', 'tasks', 'comments', 'attachments'];
 
 let dbPromise;
@@ -12,6 +12,8 @@ export function openDb() {
       const r = indexedDB.open(DB_NAME, VERSION);
       r.onupgradeneeded = () => {
         const db = r.result;
+        // Nothing was ever deployed with version 1: start from a clean schema.
+        for (const name of [...db.objectStoreNames]) db.deleteObjectStore(name);
         for (const name of DATA_STORES) {
           const os = db.createObjectStore(name, { keyPath: 'id' });
           if (name === 'tasks') os.createIndex('farm_id', 'farm_id');
@@ -21,7 +23,7 @@ export function openDb() {
         db.createObjectStore('outbox', { keyPath: 'n', autoIncrement: true }).createIndex('row', ['table', 'row_id']);
         db.createObjectStore('blobs', { keyPath: 'id' }); // photo/file bytes
         db.createObjectStore('meta', { keyPath: 'key' }); // session, sync cursor, settings
-        db.createObjectStore('creds', { keyPath: 'email' }); // offline sign-in verifiers
+        db.createObjectStore('creds', { keyPath: 'key' }); // offline sign-in verifiers, by normalised e-mail or phone
       };
       r.onsuccess = () => resolve(r.result);
       r.onerror = () => reject(r.error);
