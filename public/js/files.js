@@ -6,6 +6,10 @@
 
 import { get, put, del, getAll, tx, req } from './db.js';
 import { request, isOnline } from './api.js';
+import { TABLES } from '../shared/tables.js';
+
+// The registry table holding file details (attachments).
+export const FILE_TABLE = Object.keys(TABLES).find((t) => TABLES[t].files);
 
 export const MAX_FILE = 10 * 1024 * 1024;
 const MAX_SIDE = 1600;
@@ -25,7 +29,8 @@ export async function prepareFile(file) {
       canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
       bmp.close?.();
       const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', QUALITY));
-      if (blob && blob.size < file.size) {
+      // Keep the original when re-encoding doesn't make it smaller.
+      if (blob && blob.size < file.size && blob.size <= MAX_FILE) {
         const name = file.name.replace(/\.[^.]+$/, '') + '.jpg';
         return { blob, name, mime: 'image/jpeg', width: w, height: h };
       }
@@ -33,7 +38,7 @@ export async function prepareFile(file) {
       /* format the browser can't decode (e.g. HEIC): keep the original */
     }
   }
-  if (file.size > MAX_FILE) throw new Error('Files must be 10 MB or smaller');
+  if (file.size > MAX_FILE) throw Object.assign(new Error('Files must be 10 MB or smaller'), { code: 'file_too_large' });
   return { blob: file, name: file.name, mime: file.type || 'application/octet-stream', width: null, height: null };
 }
 
@@ -64,9 +69,9 @@ export async function downloadFile(att) {
 // yet and its pinned blob is here. This is what "unsent files" means everywhere
 // (the badge, and the checks before signing out or wiping local data).
 export function unsentFileIds() {
-  return tx(['attachments', 'blobs'], 'readonly', async (t) => {
+  return tx([FILE_TABLE, 'blobs'], 'readonly', async (t) => {
     const out = [];
-    for (const a of await req(t.objectStore('attachments').getAll())) {
+    for (const a of await req(t.objectStore(FILE_TABLE).getAll())) {
       if (a.uploaded) continue;
       const b = await req(t.objectStore('blobs').get(a.id));
       if (b?.pinned) out.push(a.id);

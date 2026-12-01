@@ -6,6 +6,7 @@ import { authenticate, authRoutes, selfRoutes } from './auth.js';
 import { adminRoutes } from './admin.js';
 import { weeklyReports } from './cron.js';
 import { handlePush, handlePull } from './sync.js';
+import { fileRoutes } from './files.js';
 import { json, readJson } from './http.js';
 
 async function api(req, env, url) {
@@ -26,7 +27,7 @@ async function api(req, env, url) {
   }
   if (path === '/api/sync/pull' && method === 'GET') return json(await handlePull(url, env, ctx));
 
-  for (const routes of [selfRoutes, adminRoutes]) {
+  for (const routes of [fileRoutes, selfRoutes, adminRoutes]) {
     const res = await routes(req, env, ctx, path, method);
     if (res) return res;
   }
