@@ -14,7 +14,7 @@ import { tx, req, getAll, get, put, count, getMeta, setMeta, resetData, DATA_STO
 import { apiGet, apiPost, apiPatch, request, isOnline, OfflineError, ApiError, setSimulateOffline } from './api.js';
 import { TABLES, childrenOf } from '../shared/tables.js';
 import { currentUser, updateSession } from './auth.js';
-import { unpinBlob, unsentFileIds, revokeUrl } from './files.js';
+import { unpinBlob, unsentFileIds, revokeUrl, FILE_TABLE } from './files.js';
 
 const inflight = new Set();
 const listeners = new Set();
@@ -148,7 +148,7 @@ async function push() {
 // ---------- file uploads ----------
 // Statuses that mean the server will never accept this file (it was deleted, isn't
 // ours, or doesn't match its details). Anything else is worth retrying.
-const UPLOAD_REFUSED = [400, 403, 404, 413];
+const UPLOAD_REFUSED = [400, 403, 404, 411, 413];
 
 async function uploadFiles() {
   const pendingRows = await pendingRowIds();
@@ -164,12 +164,12 @@ async function uploadFiles() {
       if (!(e instanceof ApiError) || e.status === 401) throw e; // offline or signed out: stop here
       if (UPLOAD_REFUSED.includes(e.status)) {
         await unpinBlob(id); // stop holding it as unsent; it stays viewable here until evicted
-        emit({ rejected: [{ code: 'file_refused', reason: e.message, table: 'attachments' }] });
+        emit({ rejected: [{ code: 'file_refused', reason: e.message, table: FILE_TABLE }] });
       } else failed++; // server trouble: keep it pinned and try again
       continue;
     }
-    const cur = await get('attachments', id);
-    if (cur) await put('attachments', { ...cur, uploaded: 1 });
+    const cur = await get(FILE_TABLE, id);
+    if (cur) await put(FILE_TABLE, { ...cur, uploaded: 1 });
     await unpinBlob(id);
     emit('data');
   }
