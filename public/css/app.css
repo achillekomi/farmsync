@@ -264,3 +264,11 @@ textarea.input { height: auto; min-height: 96px; padding: 12px 14px; resize: ver
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Amounts in F CFA never break across lines ("125 000 F"). */
+.money { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.segmented button:disabled { opacity: .6; cursor: default; }
+/* Visible keyboard focus everywhere. */
+:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
+/* Sheets that are closing (or not open yet) never capture taps. */
+.backdrop:not(.open), .sheet:not(.open) { pointer-events: none; }

@@ -319,13 +319,14 @@ export async function handlePull(url, env, ctx) {
     stmts.push(env.DB.prepare(`SELECT * FROM ${table} WHERE seq > ?1${live}${where} ORDER BY seq LIMIT ?2`).bind(since, PULL_PAGE, ...(farms || [])));
   }
   // People: a read-only projection (names for the UI), never secrets or contact details.
+  // Everyone receives the names of the people of their farms and of the platform admins.
   const myFarms = [...ctx.roles.keys()];
   names.push('users');
   stmts.push(
     ctx.isAdmin
       ? env.DB.prepare('SELECT id, name, is_admin, active, seq FROM users WHERE seq > ?1 ORDER BY seq LIMIT ?2').bind(since, PULL_PAGE)
       : env.DB.prepare(
-          `SELECT id, name, is_admin, active, seq FROM users WHERE seq > ?1 AND (id = ?3${
+          `SELECT id, name, is_admin, active, seq FROM users WHERE seq > ?1 AND (id = ?3 OR is_admin = 1${
             myFarms.length ? ` OR id IN (SELECT user_id FROM farm_members WHERE deleted = 0 AND farm_id IN (${myFarms.map((_, i) => `?${i + 4}`).join(',')}))` : ''
           }) ORDER BY seq LIMIT ?2`
         ).bind(since, PULL_PAGE, ctx.user.id, ...myFarms)

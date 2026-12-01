@@ -1,7 +1,8 @@
 {
   "name": "FarmSync",
   "short_name": "FarmSync",
-  "description": "Farm tasks that work without a connection.",
+  "description": "Gestion de la ferme, même sans réseau.",
+  "lang": "fr",
   "start_url": "/#/tasks",
   "scope": "/",
   "display": "standalone",
