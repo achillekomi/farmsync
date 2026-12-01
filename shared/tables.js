@@ -20,6 +20,18 @@
 //   serverCols   server-set columns that phones receive but never write
 //   indexes      IndexedDB indexes the UI needs
 //   files        the table stores file metadata whose bytes live in R2
+//   catalog      reference data copied from the template farm when a farm is created
+//   writableBy   per column, the only roles that may write it (e.g. the owner's answer)
+//   check        (row) => problem or null: a rule across the columns of one row
+//   siblings     { col, check(row, others) }: a rule across the rows sharing `col`
+//                Both return null or { code, message, ...details }: the code is
+//                translated on the phone, the English message is the server's reason.
+//                (e.g. the feeding stages of one species must not overlap)
+//   keepDeleteReason false: deleting needs no reason (everything else asks for one,
+//                kept in change_log with the old values)
+//
+// Reference columns are R.id({ ref: 'table' }): the server checks the row exists on
+// the same farm, and the template copy rewires them to the new farm's rows.
 //
 // Roles: 'admin' is platform-wide (every farm). 'owner', 'manager' and 'viewer' are
 // held per farm in farm_members, so a person can be owner of one farm and manager
@@ -32,18 +44,79 @@ export const FARM_ROLES = ['owner', 'manager', 'viewer'];
 export const LANGS = ['fr', 'ee', 'en'];
 export const OPS = ['read', 'create', 'update', 'delete'];
 
+// The "Modèle" farm holds the default catalogs. Only admins see it; creating a farm
+// copies its catalogs and settings. Nobody can be given access to it.
+export const TEMPLATE_FARM_ID = 'farm-template';
+
+// Enumerations shared by the server, the forms and the translations (enum.<name>.<value>).
+export const ENUMS = {
+  pump_type: ['generator', 'solar_pump', 'mains', 'manual'],
+  account_kind: ['cash', 'mobile_money', 'bank', 'savings_group', 'owner_paid', 'supplier_debt'],
+  direction: ['in', 'out', 'both'],
+  item_type: ['harvest', 'animal_product', 'animal', 'feed', 'feed_ingredient', 'seed', 'input', 'vet_product', 'fuel', 'other'],
+  // The ingredients of a feed formula; an item can say it is one of them (for stock).
+  ingredient: ['maize', 'bran', 'soy_cake', 'cotton_peanut_cake', 'palm_kernel_cake', 'fish_meal', 'shell_limestone', 'dicalcium_phosphate', 'salt', 'premix'],
+  species_group: ['poultry', 'small_ruminants', 'pigs', 'rabbits', 'other'],
+  tracking: ['batch', 'individual', 'both'],
+  plot_kind: ['field', 'garden_beds', 'building', 'pen'],
+  made_or_bought: ['made', 'bought'],
+  worker_role: ['manager', 'worker', 'guard'],
+  pay_type: ['daily', 'monthly'],
+  correction_status: ['open', 'corrected', 'refused'],
+};
+
+// Formula percentage columns, in the order of the ingredient list.
+export const FORMULA_COLS = ENUMS.ingredient.map((i) => `pct_${i}`);
+
+// Reference data: read by everyone on the farm, changed by the owner and the admin.
+const CATALOG_PERMISSIONS = { admin: 'crud', owner: 'crud', manager: 'r', viewer: 'r' };
+const catalog = (cols, extra = {}) => ({
+  scope: 'farm_id',
+  catalog: true,
+  cols: { farm_id: R.id(), ...cols },
+  immutableAfterCreate: ['farm_id'],
+  permissions: CATALOG_PERMISSIONS,
+  indexes: ['farm_id'],
+  ...extra,
+  required: ['farm_id', ...(extra.required || ['name'])],
+});
+const name = (max = 80) => R.text(max, { min: 1 });
+const ref = (table) => R.id({ ref: table });
+
+// Records the manager's report of a mistake can point to. Grows with each business table.
+export const CORRECTABLE = ['tasks'];
+
 export const TABLES = {
   farms: {
     scope: 'id',
     cols: {
       name: R.text(120, { min: 1 }),
-      location: R.text(120),
+      location: R.text(120), // the locality, e.g. "Badja"
       default_language: R.enum(LANGS),
       timezone: R.enum(['Africa/Lome']),
+      area_ha: R.num(0, 100000),
+      owner_name: R.text(80),
+      manager_name: R.text(80),
+      water_source: R.text(80),
+      pump_type: R.enum(ENUMS.pump_type),
+      tank_count: R.int(0, 1000),
+      tank_capacity_l: R.int(0, 1000000),
+      livestock_water_share: R.num(0, 1, { percent: true }),
+      cash_alert_threshold: R.money(),
+      fuel_alert_threshold_l: R.num(0, 100000),
+      usage_alert_ratio: R.num(0, 10, { percent: true }),
+      laying_alert_threshold: R.num(0, 1, { percent: true }),
+      egg_weight_kg: R.num(0, 1),
+      report_recipients: R.emails(10),
+      module_layers: R.bool(),
+      module_crops: R.bool(),
     },
     required: ['name'],
-    defaults: { default_language: 'fr', timezone: 'Africa/Lome' },
+    defaults: { default_language: 'fr', timezone: 'Africa/Lome', module_layers: 0, module_crops: 1 },
+    money: ['cash_alert_threshold'],
+    serverCols: ['is_template'],
     permissions: { admin: 'crud', owner: 'ru', manager: 'r', viewer: 'r' },
+    hiddenColumns: { manager: ['report_recipients'], viewer: ['report_recipients'] },
   },
 
   // Who works on which farm, with which role. Phones receive it to show names and
@@ -56,7 +129,172 @@ export const TABLES = {
     indexes: ['farm_id', 'user_id'],
   },
 
-  // Example entity proving the foundation. Will be replaced by the farm's business tables.
+  // ---------- settings and catalogs (copied from the template farm) ----------
+
+  // "Paid by owner" and "Feed mill debt" accounts count in costs and margins but not
+  // in the manager's cash position.
+  money_accounts: catalog(
+    { name: name(60), kind: R.enum(ENUMS.account_kind), opening_balance: R.money() },
+    { required: ['name', 'kind'], defaults: { kind: 'cash', opening_balance: 0 }, money: ['opening_balance'] }
+  ),
+  categories: catalog({ name: name(), direction: R.enum(ENUMS.direction) }, { required: ['name', 'direction'], defaults: { direction: 'both' } }),
+  units: catalog({ name: name(40), kg_equivalent: R.num(0, 100000) }),
+  items: catalog(
+    {
+      name: name(),
+      type: R.enum(ENUMS.item_type),
+      usual_unit_id: ref('units'),
+      reference_price: R.money(),
+      stock_alert_threshold: R.num(0, 1000000),
+      ingredient: R.enum(ENUMS.ingredient),
+    },
+    { required: ['name', 'type'], money: ['reference_price'] }
+  ),
+  species: catalog(
+    {
+      name: name(60),
+      group_name: R.enum(ENUMS.species_group),
+      tracking: R.enum(ENUMS.tracking),
+      gestation_days: R.int(0, 400),
+      target_sale_age_days: R.int(0, 5000),
+      target_sale_weight_kg: R.num(0, 1000),
+      sale_price_per_kg: R.money(),
+      breeding_age_days: R.int(0, 5000),
+      collar_letter: R.text(2, { pattern: '^[A-Z]{0,2}$' }),
+      water_l_per_head: R.num(0, 500),
+    },
+    { required: ['name', 'group_name', 'tracking'], defaults: { tracking: 'batch' }, money: ['sale_price_per_kg'] }
+  ),
+  crops: catalog(
+    { name: name(60), days_to_first_harvest: R.int(0, 2000), harvest_unit_id: ref('units'), irrigated: R.bool() },
+    { defaults: { irrigated: 0 } }
+  ),
+  plots: catalog({ name: name(), kind: R.enum(ENUMS.plot_kind), area_m2: R.num(0, 100000000) }),
+  rations: catalog(
+    {
+      species_id: ref('species'),
+      stage: R.text(60, { min: 1 }),
+      day_from: R.int(0, 10000),
+      day_to: R.int(0, 10000),
+      grams_per_day: R.num(0, 20000),
+      feed_id: ref('items'),
+      weight_start_kg: R.num(0, 2000),
+      weight_end_kg: R.num(0, 2000),
+      source: R.text(300),
+    },
+    {
+      required: ['species_id', 'stage', 'day_from', 'day_to'],
+      indexes: ['farm_id', 'species_id'],
+      check: (r) =>
+        r.day_from != null && r.day_to != null && r.day_from > r.day_to ? { code: 'stage_days', message: 'The first day must come before the last day' } : null,
+      siblings: {
+        col: 'species_id',
+        check: (r, others) => {
+          const o = others.find((x) => x.day_from <= r.day_to && r.day_from <= x.day_to);
+          return o
+            ? { code: 'stage_overlap', stage: o.stage, from: o.day_from, to: o.day_to, message: `Days ${r.day_from} to ${r.day_to} overlap the stage “${o.stage}” (${o.day_from} to ${o.day_to})` }
+            : null;
+        },
+      },
+    }
+  ),
+  feed_formulas: catalog(
+    {
+      feed_id: ref('items'),
+      for_whom: R.text(200),
+      made_or_bought: R.enum(ENUMS.made_or_bought),
+      ...Object.fromEntries(FORMULA_COLS.map((c) => [c, R.num(0, 100)])),
+      bag_price: R.money(),
+      instructions: R.text(1000),
+    },
+    {
+      required: ['feed_id', 'made_or_bought'],
+      defaults: { made_or_bought: 'made' },
+      money: ['bag_price'],
+      check: (r) => {
+        if (r.made_or_bought !== 'made') return null;
+        const total = Math.round(formulaTotal(r) * 100) / 100;
+        return Math.abs(total - 100) > 0.05 ? { code: 'formula_total', total, message: `The ingredients make ${total} %, not 100 %` } : null;
+      },
+    }
+  ),
+  health_plan: catalog(
+    {
+      species_id: ref('species'),
+      intervention: R.text(100, { min: 1 }),
+      product_id: ref('items'),
+      age_days: R.int(0, 10000),
+      repeat_every_days: R.int(1, 3650),
+      note: R.text(300),
+    },
+    { required: ['species_id', 'intervention', 'age_days'], indexes: ['farm_id', 'species_id'] }
+  ),
+  // `alert`: a death or illness with this cause raises an alert (theft, predator).
+  diseases: catalog({ name: name(), alert: R.bool() }, { defaults: { alert: 0 } }),
+  collar_colours: catalog({ name: name(30) }),
+  // Field workers and the guard: not app users; the manager records their days.
+  workers: catalog(
+    {
+      name: name(),
+      role: R.enum(ENUMS.worker_role),
+      pay_type: R.enum(ENUMS.pay_type),
+      daily_rate: R.money(),
+      opening_amount_due: R.money(),
+      phone: R.text(30),
+    },
+    { required: ['name', 'role', 'pay_type'], defaults: { role: 'worker', pay_type: 'daily', opening_amount_due: 0 }, money: ['daily_rate', 'opening_amount_due'] }
+  ),
+  // The manager may add a customer (a new buyer at the market, offline), not change one.
+  customers: catalog(
+    { name: name(), phone: R.text(30), opening_credit: R.money() },
+    { defaults: { opening_credit: 0 }, money: ['opening_credit'], permissions: { ...CATALOG_PERMISSIONS, manager: 'cr' } }
+  ),
+  suppliers: catalog({ name: name(), phone: R.text(30) }),
+
+  // ---------- control ----------
+
+  // The manager's only way to fix a mistake: "Report an error" on a record. The owner
+  // corrects the record (kept in change_log) or refuses, with an answer.
+  correction_requests: {
+    scope: 'farm_id',
+    parent: { tables: CORRECTABLE, tableCol: 'record_table', col: 'record_id', cascade: true },
+    cols: {
+      farm_id: R.id(),
+      record_table: R.enum(CORRECTABLE),
+      record_id: R.id(),
+      message: R.text(1000, { min: 1 }),
+      proposed_value: R.text(300),
+      status: R.enum(ENUMS.correction_status),
+      answer: R.text(1000),
+    },
+    required: ['farm_id', 'record_table', 'record_id', 'message', 'status'],
+    defaults: { status: 'open' },
+    immutableAfterCreate: ['farm_id', 'record_table', 'record_id', 'message', 'proposed_value'],
+    writableBy: { status: ['admin', 'owner'], answer: ['admin', 'owner'] },
+    permissions: { admin: 'crud', owner: 'crud', manager: 'cr', viewer: 'r' },
+    indexes: ['farm_id', 'record_id'],
+  },
+
+  // Every correction and deletion: who, when, old and new values, reason. Written by
+  // the server only; the owner and the admin read it.
+  change_log: {
+    scope: 'farm_id',
+    serverManaged: true,
+    cols: {
+      farm_id: R.id(),
+      table_name: R.text(40),
+      row_id: R.id(),
+      op: R.enum(['update', 'delete']),
+      changes: R.text(100000), // JSON { column: [old, new] }
+      reason: R.text(500),
+    },
+    permissions: { admin: 'r', owner: 'r' },
+    visibleTo: ['admin', 'owner'],
+    indexes: ['farm_id', 'row_id'],
+  },
+
+  // ---------- example entities (removed when the livestock screens arrive) ----------
+
   tasks: {
     scope: 'farm_id',
     cols: {
@@ -90,6 +328,7 @@ export const TABLES = {
       manager: { read: true, create: true, update: 'own', delete: 'own' },
       viewer: 'r',
     },
+    keepDeleteReason: false,
     indexes: ['farm_id', 'task_id'],
   },
 
@@ -105,14 +344,15 @@ export const TABLES = {
   },
 
   // Photo and file metadata. The bytes live in R2 under att/<id>; `uploaded` is set
-  // by the server once they arrive. Attachments hang off any record listed in `tables`.
+  // by the server once they arrive. Photos never change once taken: the manager can
+  // add one to any record, only the owner (or admin) removes one.
   attachments: {
     scope: 'farm_id',
     files: true,
-    parent: { tables: ['tasks'], tableCol: 'parent_table', col: 'parent_id', cascade: true },
+    parent: { tables: ['tasks', 'correction_requests'], tableCol: 'parent_table', col: 'parent_id', cascade: true },
     cols: {
       farm_id: R.id(),
-      parent_table: R.enum(['tasks']),
+      parent_table: R.enum(['tasks', 'correction_requests']),
       parent_id: R.id(),
       name: R.text(200, { min: 1 }),
       mime: R.text(100, { min: 1 }),
@@ -127,12 +367,16 @@ export const TABLES = {
     permissions: {
       admin: { read: true, create: true, update: false, delete: true },
       owner: { read: true, create: true, update: false, delete: true },
-      manager: { read: true, create: true, update: false, delete: 'own' },
+      manager: { read: true, create: true, update: false, delete: false },
       viewer: 'r',
     },
     indexes: ['farm_id', 'parent_id'],
   },
 };
+
+export function formulaTotal(r) {
+  return FORMULA_COLS.reduce((sum, c) => sum + (Number(r[c]) || 0), 0);
+}
 
 // ---------- helpers (used by server and phone) ----------
 
@@ -159,6 +403,12 @@ export const visibleTo = (table) => TABLES[table].visibleTo || ROLES;
 export const hiddenFor = (table, role) => TABLES[table].hiddenColumns?.[role] || [];
 export const colNames = (table) => Object.keys(TABLES[table].cols);
 export const SYNCED_TABLES = Object.keys(TABLES);
+export const CATALOG_TABLES = SYNCED_TABLES.filter((t) => TABLES[t].catalog);
+// Columns pointing to another row of the same farm: [[column, table], …].
+export const refCols = (table) => Object.entries(TABLES[table].cols).filter(([, r]) => r.ref).map(([c, r]) => [c, r.ref]);
+export const needsDeleteReason = (table) => TABLES[table].keepDeleteReason !== false;
+// May this role write this column? (writableBy limits a few columns to some roles.)
+export const canWriteCol = (table, role, col) => !TABLES[table].writableBy?.[col] || TABLES[table].writableBy[col].includes(role);
 
 // Children whose parent is `table` (for cascading deletes).
 export function childrenOf(table) {
@@ -182,6 +432,10 @@ export function registryErrors() {
       for (const c of cols) if (!def.cols[c]) errs.push(`${name}: hidden ${c} for ${role} not in cols`);
     if (def.parent?.table && !TABLES[def.parent.table]) errs.push(`${name}: unknown parent ${def.parent.table}`);
     if (def.parent && !def.cols[def.parent.col]) errs.push(`${name}: parent column not in cols`);
+    for (const [c, t] of refCols(name)) if (!TABLES[t] || TABLES[t].scope !== 'farm_id') errs.push(`${name}: ${c} refers to unknown table ${t}`);
+    for (const c of Object.keys(def.writableBy || {})) if (!def.cols[c]) errs.push(`${name}: writableBy ${c} not in cols`);
+    if (def.siblings && !def.cols[def.siblings.col]) errs.push(`${name}: siblings column not in cols`);
+    if (def.catalog && def.scope !== 'farm_id') errs.push(`${name}: catalogs belong to a farm`);
     for (const c of Object.keys(def.cols))
       if (['id', 'seq', 'deleted', 'created_by', 'created_at', 'updated_by', 'updated_at'].includes(c)) errs.push(`${name}: ${c} is server-managed`);
   }

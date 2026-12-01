@@ -3,31 +3,32 @@ import { getAll } from './db.js';
 import { pendingRowIds } from './sync.js';
 import { currentUser } from './auth.js';
 import { t } from './i18n.js';
+import { SYNCED_TABLES } from '../shared/tables.js';
 
 const byId = (list) => new Map(list.map((r) => [r.id, r]));
+const live = (l) => l.filter((r) => !r.deleted);
 
+// d.rows[table] holds every live row of every synced table; d.byId[table] the same by id
+// (deleted catalog rows stay reachable there, so old records still show their names).
 export async function loadAll() {
-  const [farms, users, members, tasks, comments, notes, attachments, pending] = await Promise.all([
-    getAll('farms'),
-    getAll('users'),
-    getAll('farm_members'),
-    getAll('tasks'),
-    getAll('comments'),
-    getAll('farm_notes'),
-    getAll('attachments'),
-    pendingRowIds(),
-  ]);
-  const live = (l) => l.filter((r) => !r.deleted);
+  const [lists, users, pending] = await Promise.all([Promise.all(SYNCED_TABLES.map((tb) => getAll(tb))), getAll('users'), pendingRowIds()]);
+  const all = Object.fromEntries(SYNCED_TABLES.map((tb, i) => [tb, lists[i]]));
+  const rows = Object.fromEntries(SYNCED_TABLES.map((tb) => [tb, live(all[tb])]));
+  const allFarms = rows.farms.sort((a, b) => a.name.localeCompare(b.name));
   return {
-    farms: live(farms).sort((a, b) => a.name.localeCompare(b.name)),
-    farmMap: byId(farms),
+    rows,
+    byId: Object.fromEntries(SYNCED_TABLES.map((tb) => [tb, byId(all[tb])])),
+    // The template farm ("Modèle", admins only) appears in Settings, not in daily work.
+    farms: allFarms.filter((f) => !f.is_template),
+    allFarms,
+    farmMap: byId(all.farms),
     users,
     userMap: byId(users),
-    members: live(members),
-    tasks: live(tasks),
-    comments: live(comments),
-    notes: live(notes),
-    attachments: live(attachments),
+    members: rows.farm_members,
+    tasks: rows.tasks,
+    comments: rows.comments,
+    notes: rows.farm_notes,
+    attachments: rows.attachments,
     pending,
   };
 }

@@ -70,3 +70,24 @@ export async function selectIn(db, sql, ids, extraBinds = []) {
   }
   return out;
 }
+
+// Several IN (...) queries in one round trip: one DB.batch counts as a single query
+// against D1's per-request limit (50 on the free plan), however many statements it holds.
+// requests: [{ sql, ids, extraBinds }] → one result array per request.
+export async function selectInMany(db, requests) {
+  const stmts = [];
+  const owner = [];
+  requests.forEach(({ sql, ids, extraBinds = [] }, n) => {
+    const list = [...ids];
+    for (let i = 0; i < list.length; i += 90) {
+      const chunk = list.slice(i, i + 90);
+      stmts.push(db.prepare(sql.replace('(?)', `(${chunk.map(() => '?').join(',')})`)).bind(...chunk, ...extraBinds));
+      owner.push(n);
+    }
+  });
+  const out = requests.map(() => []);
+  if (!stmts.length) return out;
+  const res = await db.batch(stmts);
+  res.forEach((r, i) => out[owner[i]].push(...(r.results || [])));
+  return out;
+}

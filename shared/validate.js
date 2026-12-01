@@ -31,7 +31,12 @@ export const R = {
   money: (o) => ({ type: 'money', min: 0, max: MAX_MONEY, ...o }),
   date: (o) => ({ type: 'date', ...o }),
   bool: (o) => ({ type: 'bool', ...o }),
+  // A list of e-mail addresses separated by commas, spaces or new lines.
+  emails: (maxCount, o) => ({ type: 'emails', max: maxCount, ...o }),
 };
+
+// Splits a list of e-mail addresses as typed (commas, semicolons, spaces, new lines).
+export const splitEmails = (s) => (typeof s === 'string' ? s.split(/[\s,;]+/).filter(Boolean) : []);
 
 // `label` is only used in messages; it defaults to the column name with spaces.
 export function check(rule, value, label = 'value') {
@@ -62,6 +67,13 @@ export function check(rule, value, label = 'value') {
       return isDate(value) ? null : `${label} must be a date (YYYY-MM-DD)`;
     case 'bool':
       return value === 0 || value === 1 ? null : `${label} must be yes or no`;
+    case 'emails': {
+      if (typeof value !== 'string' || value.length > 2000) return `${label} must be a list of e-mail addresses`;
+      const list = splitEmails(value);
+      if (list.length > rule.max) return `${label}: at most ${rule.max} addresses`;
+      const bad = list.find((e) => !EMAIL_RE.test(e) || e.length > 200);
+      return bad ? `${label}: ${bad.slice(0, 60)} is not a valid e-mail address` : null;
+    }
     default:
       return `${label} has an unknown type`;
   }

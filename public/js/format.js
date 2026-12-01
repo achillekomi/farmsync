@@ -48,3 +48,9 @@ export function formatBytes(n) {
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} Ko`;
   return `${(n / 1024 / 1024).toFixed(1).replace('.', ',')} Mo`;
 }
+
+// 2.5 -> "2,5"; 1250 -> "1 250" (French style; up to 2 decimals).
+export function formatNumber(n) {
+  if (n === null || n === undefined || n === '' || !Number.isFinite(Number(n))) return '';
+  return Number(n).toLocaleString(intlLocale(), { maximumFractionDigits: 2 }).replace(/ | /g, ' ');
+}

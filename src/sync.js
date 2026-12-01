@@ -1,26 +1,38 @@
 // Sync protocol, generic over the table registry (shared/tables.js).
 //
 // PUSH  POST /api/sync/push  { mutations: [{ id, table, row_id, fields, ts }] }
-//   Each mutation is a partial patch (only the fields the person changed). The server
+//   Each mutation is a partial patch (only the fields the person changed); a deletion
+//   carries a `reason`. The server
 //   merges field by field: concurrent edits to different fields of a row both survive;
 //   for the same field, the last change to reach the server wins. Mutations are
 //   processed in order against an in-memory state, so a phone can create a parent and
 //   its children in one push. Every accepted change gets a new global `seq`, and all of
 //   them are written in one atomic DB.batch().
 //
+//   Every correction or deletion of an existing row is written to change_log (who,
+//   when, old and new values, reason) in the same batch. Creating a farm copies the
+//   template farm's catalogs and settings to it, also in the same batch.
+//
 // PULL  GET /api/sync/pull?since=<seq>
 //   Every row of the person's farms with seq > since, paginated across tables, without
 //   the tables and columns their role on that farm may not see.
 
-import { TABLES, SYNCED_TABLES, can, visibleTo, hiddenFor, childrenOf } from '../shared/tables.js';
+import {
+  TABLES, SYNCED_TABLES, CATALOG_TABLES, TEMPLATE_FARM_ID, can, visibleTo, hiddenFor, childrenOf, refCols, needsDeleteReason, canWriteCol,
+} from '../shared/tables.js';
 import { check, isId } from '../shared/validate.js';
 import { signToken, profile, TOKEN_RENEW_BEFORE_MS } from './auth.js';
-import { NEXT_SEQ, CUR_SEQ, selectIn } from './http.js';
+import { NEXT_SEQ, CUR_SEQ, selectIn, selectInMany } from './http.js';
 
 export const MAX_MUTATIONS = 200;
 export const PULL_PAGE = 500;
 const MAX_BACKDATE_MS = 90 * 24 * 3600 * 1000;
 const APPLIED_TTL_MS = 180 * 24 * 3600 * 1000; // idempotency records older than this are pruned
+const MAX_REASON = 500;
+// Farm settings a new farm takes from the template when the admin leaves them empty.
+const TEMPLATE_SETTINGS = Object.keys(TABLES.farms.cols).filter(
+  (c) => !['name', 'location', 'default_language', 'timezone', 'owner_name', 'manager_name', 'report_recipients'].includes(c)
+);
 
 const label = (col) => col.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const farmOf = (table, rowId, row) => (TABLES[table].scope === 'id' ? rowId : row?.[TABLES[table].scope]);
@@ -53,6 +65,8 @@ const clampTs = (ts, now) => (Number.isInteger(ts) && ts <= now && ts >= now - M
 
 // Errors D1 raises for one specific bad statement (as opposed to an outage).
 const isDataError = (err) => /SQLITE_CONSTRAINT|D1_TYPE_ERROR/.test(`${err?.message} ${err?.cause?.message}`);
+
+const reasonOf = (m) => (typeof m.reason === 'string' ? m.reason.trim().slice(0, MAX_REASON) : '');
 
 class Reject {
   constructor(code, reason) {
@@ -95,14 +109,20 @@ export async function handlePush(body, env, ctx) {
   // 1. Idempotency: skip mutations already applied (retries after a dropped connection).
   const already = new Set((await selectIn(db, 'SELECT id FROM applied_mutations WHERE id IN (?)', muts.map((m) => m.id))).map((r) => r.id));
 
-  // 2. Load, in bulk, every row touched, their parents, the farms involved and, for
-  //    deletions, the live children that a cascade will reach.
+  // 2. Load, in bulk, every row touched, their parents, the rows they refer to, the
+  //    farms involved and, for deletions, the live children that a cascade will reach.
+  //    Each round is one DB.batch (D1 counts a batch as one query).
   const state = Object.fromEntries(SYNCED_TABLES.map((t) => [t, new Map()]));
   const want = Object.fromEntries(SYNCED_TABLES.map((t) => [t, new Set()]));
-  const load = async (table) => {
-    const ids = [...want[table]].filter((id) => !state[table].has(id));
-    want[table].clear();
-    for (const r of await selectIn(db, `SELECT * FROM ${table} WHERE id IN (?)`, ids)) state[table].set(r.id, r);
+  const loadRound = async () => {
+    const tables = SYNCED_TABLES.filter((t) => [...want[t]].some((id) => !state[t].has(id)));
+    const results = await selectInMany(
+      db,
+      tables.map((t) => ({ sql: `SELECT * FROM ${t} WHERE id IN (?)`, ids: [...want[t]].filter((id) => !state[t].has(id)) }))
+    );
+    for (const t of SYNCED_TABLES) want[t].clear();
+    tables.forEach((t, i) => results[i].forEach((r) => state[t].set(r.id, r)));
+    return tables.length;
   };
   const wantRefs = (table, row) => {
     const def = TABLES[table];
@@ -110,16 +130,43 @@ export async function handlePush(body, env, ctx) {
     if (isId(farm)) want.farms.add(farm);
     const pt = parentTable(def, row);
     if (pt && isId(row[def.parent.col])) want[pt].add(row[def.parent.col]);
+    for (const [c, t] of refCols(table)) if (isId(row[c])) want[t].add(row[c]);
   };
+  const farmCreates = muts.filter((m) => m.table === 'farms' && !already.has(m.id) && m.fields.deleted !== 1);
+  if (farmCreates.length) want.farms.add(TEMPLATE_FARM_ID);
   for (const m of muts) {
     want[m.table].add(m.row_id);
     wantRefs(m.table, { id: m.row_id, ...m.fields });
   }
-  // Two rounds reach rows, then the parents and farms of rows already on the server.
+  // Rows first, then the parents and farms of rows already on the server.
   for (let round = 0; round < 3; round++) {
-    for (const t of SYNCED_TABLES) await load(t);
+    if (!(await loadRound())) break;
     for (const t of SYNCED_TABLES) for (const r of state[t].values()) wantRefs(t, r);
   }
+  await loadRound();
+
+  // Rows checked together with the ones being written (e.g. the stages of a species),
+  // and the template's catalogs when a farm is being created.
+  const siblingKeys = new Map(); // table -> Set of values of its siblings column
+  for (const m of muts) {
+    const sib = TABLES[m.table].siblings;
+    if (!sib) continue;
+    const v = m.fields[sib.col] ?? state[m.table].get(m.row_id)?.[sib.col];
+    if (isId(v)) (siblingKeys.get(m.table) || siblingKeys.set(m.table, new Set()).get(m.table)).add(v);
+  }
+  const extra = [
+    ...[...siblingKeys].map(([t, vals]) => ({ table: t, sql: `SELECT * FROM ${t} WHERE deleted = 0 AND ${TABLES[t].siblings.col} IN (?)`, ids: vals })),
+    ...(farmCreates.length
+      ? CATALOG_TABLES.map((t) => ({ table: t, template: true, sql: `SELECT * FROM ${t} WHERE deleted = 0 AND farm_id IN (?) ORDER BY seq`, ids: [TEMPLATE_FARM_ID] }))
+      : []),
+  ];
+  const template = {}; // catalog table -> template rows
+  (await selectInMany(db, extra)).forEach((rows, i) => {
+    const { table, template: isTemplate } = extra[i];
+    if (isTemplate) template[table] = rows;
+    else for (const r of rows) if (!state[table].has(r.id)) state[table].set(r.id, r);
+  });
+
   // Live descendants of rows being deleted, level by level.
   let deleting = new Map(); // table -> Set of ids
   for (const m of muts) if (m.fields.deleted === 1) (deleting.get(m.table) || deleting.set(m.table, new Set()).get(m.table)).add(m.row_id);
@@ -169,6 +216,42 @@ export async function handlePush(body, env, ctx) {
     }
   };
 
+  // History of corrections and deletions: { column: [old, new] } and the reason.
+  const logChange = (m, existing, fields, op) => {
+    const def = TABLES[m.table];
+    const changes = {};
+    if (op === 'delete') {
+      for (const c of Object.keys(def.cols)) if (existing[c] !== null && existing[c] !== undefined) changes[c] = [existing[c], null];
+    } else for (const [c, v] of Object.entries(fields)) if (c !== 'deleted' && existing[c] !== v) changes[c] = [existing[c] ?? null, v];
+    if (op !== 'delete' && !Object.keys(changes).length) return;
+    stmts.push(db.prepare(NEXT_SEQ));
+    stmts.push(
+      db.prepare(
+        `INSERT INTO change_log (id, farm_id, table_name, row_id, op, changes, reason, created_by, created_at, updated_by, updated_at, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${CUR_SEQ})`
+      ).bind(crypto.randomUUID(), farmOf(m.table, m.row_id, existing), m.table, m.row_id, op, JSON.stringify(changes), reasonOf(m) || null, user.id, now, user.id, now)
+    );
+  };
+
+  // A new farm gets its own copy of the template's catalogs, with new ids and its
+  // references rewired to the copies. One counter bump per table; each row takes the
+  // next value down from it.
+  const copyTemplate = (farmId) => {
+    const ids = new Map();
+    for (const t of CATALOG_TABLES) for (const r of template[t] || []) ids.set(r.id, crypto.randomUUID());
+    for (const t of CATALOG_TABLES) {
+      const rows = template[t] || [];
+      if (!rows.length) continue;
+      const cols = Object.keys(TABLES[t].cols).filter((c) => c !== 'farm_id');
+      const refs = new Set(refCols(t).map(([c]) => c));
+      stmts.push(db.prepare(`UPDATE counters SET value = value + ${rows.length} WHERE name = 'seq'`));
+      rows.forEach((r, i) => {
+        const names = ['id', 'farm_id', ...cols, 'created_by', 'created_at', 'updated_by', 'updated_at'];
+        const values = [ids.get(r.id), farmId, ...cols.map((c) => (refs.has(c) && r[c] ? ids.get(r[c]) ?? null : r[c] ?? null)), user.id, now, user.id, now];
+        stmts.push(db.prepare(`INSERT INTO ${t} (${names.join(', ')}, seq) VALUES (${names.map(() => '?').join(', ')}, ${CUR_SEQ} - ${rows.length - 1 - i})`).bind(...values));
+      });
+    }
+  };
+
   function decide(m, existing, fields) {
     const def = TABLES[m.table];
     if (def.serverManaged) return no('readonly_table', 'This can only be changed by an admin or the farm owner, online');
@@ -178,6 +261,9 @@ export async function handlePush(body, env, ctx) {
 
     const merged = { ...(existing || {}), ...fields, id: m.row_id };
     if (!existing) {
+      // A new farm starts with the template's settings where none were given.
+      const tpl = m.table === 'farms' && state.farms.get(TEMPLATE_FARM_ID);
+      if (tpl) for (const c of TEMPLATE_SETTINGS) if (merged[c] === undefined || merged[c] === null) merged[c] = tpl[c];
       for (const [c, v] of Object.entries(def.defaults || {})) if (merged[c] === undefined || merged[c] === null) merged[c] = v;
       const missing = (def.required || []).find((c) => merged[c] === undefined || merged[c] === null || merged[c] === '');
       if (missing) return no('invalid', `${label(missing)} is required`);
@@ -199,6 +285,29 @@ export async function handlePush(body, env, ctx) {
     if (allowed === 'own' && existing.created_by !== user.id) return no('forbidden', 'You can only change what you added');
     const hidden = hiddenFor(m.table, role).find((c) => c in fields);
     if (hidden) return no('forbidden', `You aren’t allowed to change ${label(hidden).toLowerCase()}`);
+    const notMine = Object.keys(fields).find((c) => !canWriteCol(m.table, role, c));
+    if (notMine) return no('forbidden', `Only the owner can set ${label(notMine).toLowerCase()}`);
+
+    if (op === 'delete') {
+      if (m.table === 'farms' && m.row_id === TEMPLATE_FARM_ID) return no('template_farm', 'The template farm can’t be deleted');
+      if (needsDeleteReason(m.table) && reasonOf(m).length < 3) return no('reason_required', 'Say why you are deleting this');
+    } else {
+      // References must point to a row of the same farm. One deleted since is fine:
+      // the record stays true to what happened.
+      for (const [c, t] of refCols(m.table)) {
+        if (!(c in fields) || fields[c] === null) continue;
+        const target = state[t].get(fields[c]);
+        if (!target || target[TABLES[t].scope] !== farmId) return no('no_ref', `${label(c)} was not found on this farm`);
+      }
+      const rowErr = def.check?.(merged);
+      if (rowErr) return no(rowErr.code, rowErr.message);
+      if (def.siblings) {
+        const key = merged[def.siblings.col];
+        const others = [...state[m.table].values()].filter((r) => r.id !== m.row_id && !r.deleted && r[def.siblings.col] === key);
+        const err = def.siblings.check(merged, others);
+        if (err) return no(err.code, err.message);
+      }
+    }
 
     if (def.parent && op !== 'delete') {
       const pt = parentTable(def, merged);
@@ -234,6 +343,7 @@ export async function handlePush(body, env, ctx) {
       continue;
     }
 
+    if (existing) logChange(m, existing, fields, res.op);
     stmts.push(db.prepare(NEXT_SEQ));
     if (res.op === 'delete') {
       stmts.push(db.prepare(`UPDATE ${m.table} SET deleted = 1, updated_by = ?, updated_at = ?, seq = ${CUR_SEQ} WHERE id = ?`).bind(user.id, now, m.row_id));
@@ -266,6 +376,7 @@ export async function handlePush(body, env, ctx) {
         )
       );
       state[m.table].set(m.row_id, { ...res.merged, deleted: 0, created_by: user.id, updated_by: user.id });
+      if (m.table === 'farms') copyTemplate(m.row_id);
     }
     stmts.push(db.prepare('INSERT INTO applied_mutations (id, applied_at) VALUES (?, ?)').bind(m.id, now));
     applied.push(m.id);

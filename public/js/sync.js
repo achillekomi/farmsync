@@ -57,7 +57,8 @@ async function dropRow(t, table, id, dropped) {
 }
 
 // ---------- local writes ----------
-export async function mutate(table, rowId, fields) {
+// opts.reason: why a row is deleted (the server keeps it in the history).
+export async function mutate(table, rowId, fields, opts = {}) {
   const now = Date.now();
   const me = currentUser();
   const gone = fields.deleted === 1;
@@ -81,8 +82,9 @@ export async function mutate(table, rowId, fields) {
     // Only merge into a patch that has never been sent: a sent one may
     // already be applied on the server and would be skipped as a duplicate.
     const open = entries.find((e) => !e.attempted && !inflight.has(e.n));
-    if (open) outbox.put({ ...open, fields: { ...open.fields, ...fields } });
-    else outbox.add({ id: uuid(), table, row_id: rowId, fields, ts: now });
+    const reason = opts.reason ? { reason: opts.reason } : {};
+    if (open) outbox.put({ ...open, ...reason, fields: { ...open.fields, ...fields } });
+    else outbox.add({ id: uuid(), table, row_id: rowId, fields, ts: now, ...reason });
   });
   dropped.forEach(revokeUrl);
   await refreshCounts();
@@ -110,7 +112,7 @@ async function push() {
       try {
         res = await apiPost(
           '/api/sync/push',
-          { mutations: batch.map(({ id, table, row_id, fields, ts }) => ({ id, table, row_id, fields, ts })) },
+          { mutations: batch.map(({ id, table, row_id, fields, ts, reason }) => ({ id, table, row_id, fields, ts, reason })) },
           { gzip: true }
         );
       } catch (e) {

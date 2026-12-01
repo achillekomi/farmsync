@@ -17,7 +17,7 @@ export async function buildWeeklyReport(env, farm, now) {
 }
 
 export async function weeklyReports(env, now = Date.now()) {
-  const { results: farms } = await env.DB.prepare('SELECT id, name FROM farms WHERE deleted = 0 ORDER BY name').all();
+  const { results: farms } = await env.DB.prepare('SELECT id, name FROM farms WHERE deleted = 0 AND is_template = 0 ORDER BY name').all();
   const reports = [];
   for (const farm of farms) {
     // One farm failing must not stop the others.
