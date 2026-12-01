@@ -5,6 +5,8 @@ import { fail, HttpError } from './http.js';
 import { authenticate, authRoutes, selfRoutes } from './auth.js';
 import { adminRoutes } from './admin.js';
 import { weeklyReports } from './cron.js';
+import { handlePush, handlePull } from './sync.js';
+import { json, readJson } from './http.js';
 
 async function api(req, env, url) {
   const path = url.pathname;
@@ -17,6 +19,12 @@ async function api(req, env, url) {
   const auth = await authenticate(req, env);
   if (auth.error) return auth.error;
   const { ctx } = auth;
+
+  if (path === '/api/sync/push' && method === 'POST') {
+    const res = await handlePush(await readJson(req), env, ctx);
+    return json(res.body, res.status);
+  }
+  if (path === '/api/sync/pull' && method === 'GET') return json(await handlePull(url, env, ctx));
 
   for (const routes of [selfRoutes, adminRoutes]) {
     const res = await routes(req, env, ctx, path, method);

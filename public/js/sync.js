@@ -11,7 +11,8 @@
 //                Failures retry with exponential backoff (10 s → 5 min).
 
 import { tx, req, getAll, get, put, count, getMeta, setMeta, resetData, DATA_STORES } from './db.js';
-import { apiGet, apiPost, request, isOnline, OfflineError, ApiError, setSimulateOffline } from './api.js';
+import { apiGet, apiPost, apiPatch, request, isOnline, OfflineError, ApiError, setSimulateOffline } from './api.js';
+import { TABLES, childrenOf } from '../shared/tables.js';
 import { currentUser, updateSession } from './auth.js';
 import { unpinBlob, unsentFileIds, revokeUrl } from './files.js';
 
@@ -35,15 +36,23 @@ export async function pendingRowIds() {
   return new Set((await getAll('outbox')).map((e) => e.row_id));
 }
 
-// A deleted task takes its comments, files and file bytes with it (the server does
-// the same). Runs inside the caller's transaction, which must include these stores.
-async function dropTaskChildren(t, taskId, dropped) {
-  for (const name of ['comments', 'attachments']) {
-    const store = t.objectStore(name);
-    for (const key of await req(store.index('task_id').getAllKeys(taskId))) {
-      store.delete(key);
-      if (name === 'attachments') t.objectStore('blobs').delete(key), dropped.push(key);
-    }
+// Stores a transaction needs to delete a row of `table` with everything below it.
+function cascadeStores(table, out = new Set()) {
+  out.add(table);
+  if (TABLES[table]?.files) out.add('blobs');
+  for (const c of childrenOf(table)) if (!out.has(c)) cascadeStores(c, out);
+  return out;
+}
+
+// A deleted row takes its children (and their file bytes) with it, as on the server.
+// Runs inside the caller's transaction, which must include cascadeStores(table).
+async function dropRow(t, table, id, dropped) {
+  t.objectStore(table).delete(id);
+  if (TABLES[table]?.files) t.objectStore('blobs').delete(id), dropped.push(id);
+  for (const child of childrenOf(table)) {
+    const p = TABLES[child].parent;
+    for (const row of await req(t.objectStore(child).index(p.col).getAll(id)))
+      if (!p.tables || row[p.tableCol] === table) await dropRow(t, child, row.id, dropped);
   }
 }
 
@@ -53,19 +62,15 @@ export async function mutate(table, rowId, fields) {
   const me = currentUser();
   const gone = fields.deleted === 1;
   const dropped = []; // blobs deleted with their attachment
-  const stores = new Set([table, 'outbox']);
-  if (gone && table === 'tasks') ['comments', 'attachments', 'blobs'].forEach((s) => stores.add(s));
-  if (gone && table === 'attachments') stores.add('blobs');
+  const stores = gone ? cascadeStores(table) : new Set([table]);
+  stores.add('outbox');
   await tx([...stores], 'readwrite', async (t) => {
     const store = t.objectStore(table);
     const current = await req(store.get(rowId));
-    if (gone) {
-      store.delete(rowId);
-      if (table === 'tasks') await dropTaskChildren(t, rowId, dropped);
-      if (table === 'attachments') t.objectStore('blobs').delete(rowId), dropped.push(rowId);
-    } else
+    if (gone) await dropRow(t, table, rowId, dropped);
+    else
       store.put({
-        ...(current || { created_at: now, created_by: me.id, seq: 0, uploaded: 0 }),
+        ...(current || { created_at: now, created_by: me.id, seq: 0, deleted: 0, ...(TABLES[table].files ? { uploaded: 0 } : {}) }),
         ...fields,
         id: rowId,
         updated_at: now,
@@ -128,12 +133,12 @@ async function push() {
           else {
             t.objectStore(r.table).delete(r.row_id);
             // A refused file will never upload: don't keep its bytes pinned.
-            if (r.table === 'attachments') t.objectStore('blobs').delete(r.row_id), dropped.push(r.row_id);
+            if (TABLES[r.table]?.files) t.objectStore('blobs').delete(r.row_id), dropped.push(r.row_id);
           }
         }
       });
       dropped.forEach(revokeUrl);
-      if (res.rejected.length) emit({ rejected: res.rejected.map((r) => r.reason) });
+      if (res.rejected.length) emit({ rejected: res.rejected.map((r) => ({ code: r.code, reason: r.reason, table: r.table })) });
     } finally {
       batch.forEach((e) => inflight.delete(e.n));
     }
@@ -159,7 +164,7 @@ async function uploadFiles() {
       if (!(e instanceof ApiError) || e.status === 401) throw e; // offline or signed out: stop here
       if (UPLOAD_REFUSED.includes(e.status)) {
         await unpinBlob(id); // stop holding it as unsent; it stays viewable here until evicted
-        emit({ rejected: [`a file could not be uploaded (${e.message})`] });
+        emit({ rejected: [{ code: 'file_refused', reason: e.message, table: 'attachments' }] });
       } else failed++; // server trouble: keep it pinned and try again
       continue;
     }
@@ -185,11 +190,8 @@ async function applyRows(rows, cursor) {
       const store = t.objectStore(_t);
       const local = pending.get(`${_t}|${row.id}`);
       const merged = local ? { ...row, ...local } : row;
-      if (merged.deleted) {
-        store.delete(row.id);
-        if (_t === 'tasks') await dropTaskChildren(t, row.id, dropped);
-        if (_t === 'attachments') t.objectStore('blobs').delete(row.id), dropped.push(row.id);
-      } else store.put(merged);
+      if (merged.deleted) await dropRow(t, _t, row.id, dropped);
+      else store.put(merged);
     }
     t.objectStore('meta').put({ key: 'cursor', value: cursor });
   });
@@ -201,12 +203,13 @@ async function pull() {
   for (;;) {
     const res = await apiGet(`/api/sync/pull?since=${since}`);
     await updateSession({ token: res.token, user: res.user });
-    // Role or farm changed on the server: start over with the new scope.
-    const scope = res.user.role === 'admin' ? 'admin' : `farm:${res.user.farm_id}`;
+    // Farms or roles changed on the server: start over with the new scope, since the
+    // phone may now hold rows or columns it must no longer have, or lack some it needs.
+    const scope = res.scope;
     if (scope !== (await getMeta('scope'))) {
       // The wipe below clears file bytes too, so nothing unsent may remain.
       if ((await count('outbox')) || (await unsentFileIds()).length)
-        throw new Error('Your farm changed. Unsent work must be sent or discarded first (Account, Sign out).');
+        throw Object.assign(new Error('Your farms changed. Unsent work must be sent or discarded first (Account, Sign out).'), { code: 'scope_changed_unsent' });
       await resetData();
       await setMeta('scope', scope);
       since = 0;
@@ -242,16 +245,20 @@ export async function syncNow() {
     await push();
     const failedUploads = await uploadFiles();
     await pull();
+    // A language chosen while offline is saved to the profile now.
+    const lang = await getMeta('langPending');
+    if (lang) await apiPatch('/api/auth/me', { lang }).then(() => setMeta('langPending', null));
     state.lastSync = Date.now();
     await setMeta('lastSync', state.lastSync);
-    if (failedUploads) throw new Error(`${failedUploads} file${failedUploads > 1 ? 's' : ''} could not be uploaded yet. Retrying soon.`);
+    if (failedUploads) throw Object.assign(new Error(`${failedUploads} file(s) could not be uploaded yet. Retrying soon.`), { code: 'uploads_failed', count: failedUploads });
     backoff = 10000;
   } catch (e) {
+    // state.error = { code, message }: the UI translates the code, the message is a fallback.
     if (e instanceof ApiError && e.status === 401) {
       state.authRequired = true;
-      state.error = 'Session expired. Sign in again to sync.';
+      state.error = { code: 'session_expired', message: 'Session expired. Sign in again to sync.' };
     } else {
-      state.error = e instanceof OfflineError ? 'No connection. Changes are saved on this phone.' : e.message;
+      state.error = e instanceof OfflineError ? { code: 'offline', message: 'No connection. Changes are saved on this phone.' } : { code: e.code || 'sync_failed', message: e.message, count: e.count };
       scheduleSync(backoff);
       backoff = Math.min(backoff * 2, 300000);
     }

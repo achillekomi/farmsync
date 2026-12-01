@@ -71,3 +71,41 @@ export async function person(by, { farm_id, role = 'manager', kind, ...rest } = 
   if (login.status !== 200) throw new Error(`login failed: ${login.text}`);
   return { id: r.body.id, identifier, secret, token: login.body.token, user: login.body.user };
 }
+
+// ---------- sync helpers ----------
+export const uuid = () => crypto.randomUUID();
+export const mut = (table, row_id, fields) => ({ id: uuid(), table, row_id, fields });
+
+export async function push(who, mutations) {
+  return call('POST', '/api/sync/push', { token: who.token, body: { mutations } });
+}
+
+// Pulls everything from `since` until hasMore is false. Returns the rows and the calls made.
+export async function pullAll(who, since = 0) {
+  const rows = [];
+  let cursor = since;
+  let pages = 0;
+  let last;
+  for (;;) {
+    const r = await call('GET', `/api/sync/pull?since=${cursor}`, { token: who.token });
+    if (r.status !== 200) throw new Error(`pull failed: ${r.text}`);
+    last = r.body;
+    rows.push(...r.body.rows);
+    cursor = r.body.cursor;
+    pages++;
+    if (!r.body.hasMore) break;
+  }
+  return { rows, cursor, pages, last };
+}
+
+export const ofTable = (rows, t) => rows.filter((r) => r._t === t);
+
+// A farm with an owner and a manager, created by the admin through sync.
+export async function farmTeam(a) {
+  const farm_id = uuid();
+  const r = await push(a, [mut('farms', farm_id, { name: `Farm ${rnd()}` })]);
+  if (r.body.rejected.length) throw new Error(JSON.stringify(r.body.rejected));
+  const owner = await person(a, { farm_id, role: 'owner' });
+  const manager = await person(a, { farm_id, role: 'manager' });
+  return { farm_id, owner, manager };
+}

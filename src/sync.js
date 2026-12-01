@@ -1,0 +1,359 @@
+// Sync protocol, generic over the table registry (shared/tables.js).
+//
+// PUSH  POST /api/sync/push  { mutations: [{ id, table, row_id, fields, ts }] }
+//   Each mutation is a partial patch (only the fields the person changed). The server
+//   merges field by field: concurrent edits to different fields of a row both survive;
+//   for the same field, the last change to reach the server wins. Mutations are
+//   processed in order against an in-memory state, so a phone can create a parent and
+//   its children in one push. Every accepted change gets a new global `seq`, and all of
+//   them are written in one atomic DB.batch().
+//
+// PULL  GET /api/sync/pull?since=<seq>
+//   Every row of the person's farms with seq > since, paginated across tables, without
+//   the tables and columns their role on that farm may not see.
+
+import { TABLES, SYNCED_TABLES, can, visibleTo, hiddenFor, childrenOf } from '../shared/tables.js';
+import { check, isId } from '../shared/validate.js';
+import { signToken, profile, TOKEN_RENEW_BEFORE_MS } from './auth.js';
+import { NEXT_SEQ, CUR_SEQ, selectIn } from './http.js';
+
+export const MAX_MUTATIONS = 200;
+export const PULL_PAGE = 500;
+const MAX_BACKDATE_MS = 90 * 24 * 3600 * 1000;
+const APPLIED_TTL_MS = 180 * 24 * 3600 * 1000; // idempotency records older than this are pruned
+
+const label = (col) => col.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+const farmOf = (table, rowId, row) => (TABLES[table].scope === 'id' ? rowId : row?.[TABLES[table].scope]);
+
+// The parent table of a row, for fixed and polymorphic parents.
+function parentTable(def, row) {
+  const p = def.parent;
+  if (!p) return null;
+  if (p.table) return p.table;
+  return p.tables.includes(row?.[p.tableCol]) ? row[p.tableCol] : null;
+}
+
+// A row as this person may see it: null when their role on its farm can't read the
+// table, otherwise without the columns hidden from that role.
+export function visibleRow(ctx, table, row) {
+  if (!row) return null;
+  const role = ctx.roleOn(farmOf(table, row.id, row));
+  if (!can(table, role, 'read')) return null;
+  const hidden = hiddenFor(table, role);
+  if (!hidden.length) return row;
+  const out = { ...row };
+  for (const c of hidden) delete out[c];
+  return out;
+}
+
+// created_at is when the person did it on their phone (shown in the UI), not when it
+// reached the server. It is display-only: ordering and sync use `seq`. A clock that is
+// ahead, or more than MAX_BACKDATE_MS behind, is replaced by server time.
+const clampTs = (ts, now) => (Number.isInteger(ts) && ts <= now && ts >= now - MAX_BACKDATE_MS ? ts : now);
+
+// Errors D1 raises for one specific bad statement (as opposed to an outage).
+const isDataError = (err) => /SQLITE_CONSTRAINT|D1_TYPE_ERROR/.test(`${err?.message} ${err?.cause?.message}`);
+
+class Reject {
+  constructor(code, reason) {
+    this.code = code;
+    this.reason = reason;
+  }
+}
+const no = (code, reason) => new Reject(code, reason);
+
+// Field checks that need nothing but the patch itself.
+function validateFields(table, fields) {
+  const def = TABLES[table];
+  for (const [col, value] of Object.entries(fields)) {
+    if (col === 'deleted') {
+      if (value !== 0 && value !== 1) return no('invalid', 'Invalid deleted flag');
+      continue;
+    }
+    const rule = def.cols[col];
+    if (!rule) return no('readonly_field', `${label(col)} can’t be changed from the app`);
+    const err = check(rule, value, label(col));
+    if (err) return no('invalid', err);
+    if ((def.required || []).includes(col) && (value === null || value === '')) return no('invalid', `${label(col)} is required`);
+  }
+  return null;
+}
+
+export async function handlePush(body, env, ctx) {
+  const all = Array.isArray(body?.mutations) ? body.mutations : [];
+  if (all.length > MAX_MUTATIONS) return { status: 413, body: { error: `Send at most ${MAX_MUTATIONS} changes per request`, code: 'too_many' } };
+  const db = env.DB;
+  const user = ctx.user;
+
+  const ok = (m) =>
+    m && isId(m.id) && typeof m.table === 'string' && Object.hasOwn(TABLES, m.table) && isId(m.row_id) && m.fields && typeof m.fields === 'object' && !Array.isArray(m.fields);
+  const muts = all.filter(ok);
+  const rejected = all
+    .filter((m) => !ok(m))
+    .map((m) => ({ id: typeof m?.id === 'string' ? m.id : null, reason: 'This change could not be read', code: 'malformed', table: null, row_id: null, row: null }));
+
+  // 1. Idempotency: skip mutations already applied (retries after a dropped connection).
+  const already = new Set((await selectIn(db, 'SELECT id FROM applied_mutations WHERE id IN (?)', muts.map((m) => m.id))).map((r) => r.id));
+
+  // 2. Load, in bulk, every row touched, their parents, the farms involved and, for
+  //    deletions, the live children that a cascade will reach.
+  const state = Object.fromEntries(SYNCED_TABLES.map((t) => [t, new Map()]));
+  const want = Object.fromEntries(SYNCED_TABLES.map((t) => [t, new Set()]));
+  const load = async (table) => {
+    const ids = [...want[table]].filter((id) => !state[table].has(id));
+    want[table].clear();
+    for (const r of await selectIn(db, `SELECT * FROM ${table} WHERE id IN (?)`, ids)) state[table].set(r.id, r);
+  };
+  const wantRefs = (table, row) => {
+    const def = TABLES[table];
+    const farm = def.scope === 'id' ? row.id : row[def.scope];
+    if (isId(farm)) want.farms.add(farm);
+    const pt = parentTable(def, row);
+    if (pt && isId(row[def.parent.col])) want[pt].add(row[def.parent.col]);
+  };
+  for (const m of muts) {
+    want[m.table].add(m.row_id);
+    wantRefs(m.table, { id: m.row_id, ...m.fields });
+  }
+  // Two rounds reach rows, then the parents and farms of rows already on the server.
+  for (let round = 0; round < 3; round++) {
+    for (const t of SYNCED_TABLES) await load(t);
+    for (const t of SYNCED_TABLES) for (const r of state[t].values()) wantRefs(t, r);
+  }
+  // Live descendants of rows being deleted, level by level.
+  let deleting = new Map(); // table -> Set of ids
+  for (const m of muts) if (m.fields.deleted === 1) (deleting.get(m.table) || deleting.set(m.table, new Set()).get(m.table)).add(m.row_id);
+  while (deleting.size) {
+    const next = new Map();
+    for (const [table, ids] of deleting)
+      for (const child of childrenOf(table)) {
+        const p = TABLES[child].parent;
+        const extra = p.tables ? ` AND ${p.tableCol} = ?` : '';
+        const rows = await selectIn(db, `SELECT * FROM ${child} WHERE deleted = 0 AND ${p.col} IN (?)${extra}`, ids, p.tables ? [table] : []);
+        for (const r of rows) {
+          if (state[child].has(r.id)) continue;
+          state[child].set(r.id, r);
+          (next.get(child) || next.set(child, new Set()).get(child)).add(r.id);
+        }
+      }
+    deleting = next;
+  }
+  // A farm with people still on it can't be deleted.
+  const farmDeletes = muts.filter((m) => m.table === 'farms' && m.fields.deleted === 1).map((m) => m.row_id);
+  const farmsWithPeople = new Set(
+    (await selectIn(db, 'SELECT DISTINCT farm_id FROM farm_members WHERE deleted = 0 AND farm_id IN (?)', farmDeletes)).map((r) => r.farm_id)
+  );
+
+  // 3. Validate, authorize and build one atomic batch.
+  const now = Date.now();
+  const stmts = [];
+  const applied = [];
+  const fresh = []; // mutations in this batch that write something
+  const goneFiles = []; // R2 keys of files deleted by this batch
+
+  const tombstone = (table, id) => {
+    const row = state[table].get(id);
+    if (!row || row.deleted) return;
+    stmts.push(db.prepare(NEXT_SEQ));
+    stmts.push(db.prepare(`UPDATE ${table} SET deleted = 1, updated_by = ?, updated_at = ?, seq = ${CUR_SEQ} WHERE id = ?`).bind(user.id, now, id));
+    state[table].set(id, { ...row, deleted: 1 });
+    if (TABLES[table].files) goneFiles.push(`att/${id}`);
+    cascade(table, id);
+  };
+  // Each child gets its own seq so the tombstone reaches every phone.
+  const cascade = (table, id) => {
+    for (const child of childrenOf(table)) {
+      const p = TABLES[child].parent;
+      for (const r of state[child].values())
+        if (!r.deleted && r[p.col] === id && (!p.tables || r[p.tableCol] === table)) tombstone(child, r.id);
+    }
+  };
+
+  function decide(m, existing, fields) {
+    const def = TABLES[m.table];
+    if (def.serverManaged) return no('readonly_table', 'This can only be changed by an admin or the farm owner, online');
+    const bad = validateFields(m.table, fields);
+    if (bad) return bad;
+    if (existing?.deleted) return no('deleted', 'This item was deleted');
+
+    const merged = { ...(existing || {}), ...fields, id: m.row_id };
+    if (!existing) {
+      for (const [c, v] of Object.entries(def.defaults || {})) if (merged[c] === undefined || merged[c] === null) merged[c] = v;
+      const missing = (def.required || []).find((c) => merged[c] === undefined || merged[c] === null || merged[c] === '');
+      if (missing) return no('invalid', `${label(missing)} is required`);
+    } else {
+      for (const c of def.immutableAfterCreate || [])
+        if (c in fields && fields[c] !== existing[c]) return no('immutable', `${label(c)} can’t be changed once saved`);
+    }
+
+    const farmId = farmOf(m.table, m.row_id, merged);
+    const role = ctx.roleOn(farmId);
+    if (m.table !== 'farms') {
+      const farm = state.farms.get(farmId);
+      if (!farm || farm.deleted) return no('no_farm', 'Farm not found');
+    }
+    const op = !existing ? 'create' : fields.deleted === 1 ? 'delete' : 'update';
+    const allowed = can(m.table, role, op);
+    if (!role || !can(m.table, role, 'read')) return no('forbidden', 'This belongs to a farm you don’t have access to');
+    if (!allowed) return no('forbidden', { create: 'You aren’t allowed to add this', update: 'You aren’t allowed to change this', delete: 'You aren’t allowed to delete this' }[op]);
+    if (allowed === 'own' && existing.created_by !== user.id) return no('forbidden', 'You can only change what you added');
+    const hidden = hiddenFor(m.table, role).find((c) => c in fields);
+    if (hidden) return no('forbidden', `You aren’t allowed to change ${label(hidden).toLowerCase()}`);
+
+    if (def.parent && op !== 'delete') {
+      const pt = parentTable(def, merged);
+      const parent = pt && state[pt].get(merged[def.parent.col]);
+      if (!parent || parent.deleted) return no('no_parent', 'The item this belongs to was not found');
+      if (farmOf(pt, parent.id, parent) !== farmId) return no('invalid', 'Farm does not match the item this belongs to');
+      if (!can(pt, role, 'read')) return no('forbidden', 'This belongs to a farm you don’t have access to');
+    }
+    if (op === 'delete' && m.table === 'farms' && farmsWithPeople.has(m.row_id)) return no('farm_has_people', 'Remove the people of this farm first');
+    return { op, merged };
+  }
+
+  for (const m of muts) {
+    if (already.has(m.id)) {
+      applied.push(m.id);
+      continue;
+    }
+    const def = TABLES[m.table];
+    const fields = {};
+    for (const [k, v] of Object.entries(m.fields)) fields[k] = v === undefined ? null : v;
+    const existing = state[m.table].get(m.row_id) || null;
+
+    // Created and deleted on the phone before it was ever sent: nothing to store.
+    if (!existing && fields.deleted === 1) {
+      stmts.push(db.prepare('INSERT INTO applied_mutations (id, applied_at) VALUES (?, ?)').bind(m.id, now));
+      applied.push(m.id);
+      continue;
+    }
+
+    const res = decide(m, existing, fields);
+    if (res instanceof Reject) {
+      rejected.push({ id: m.id, reason: res.reason, code: res.code, table: m.table, row_id: m.row_id, row: visibleRow(ctx, m.table, existing) });
+      continue;
+    }
+
+    stmts.push(db.prepare(NEXT_SEQ));
+    if (res.op === 'delete') {
+      stmts.push(db.prepare(`UPDATE ${m.table} SET deleted = 1, updated_by = ?, updated_at = ?, seq = ${CUR_SEQ} WHERE id = ?`).bind(user.id, now, m.row_id));
+      if (def.files) goneFiles.push(`att/${m.row_id}`);
+      state[m.table].set(m.row_id, { ...existing, deleted: 1 });
+      cascade(m.table, m.row_id);
+    } else if (existing) {
+      const cols = Object.keys(fields).filter((c) => c !== 'deleted');
+      const sets = cols.map((c) => `${c} = ?`).join(', ');
+      stmts.push(
+        db.prepare(`UPDATE ${m.table} SET ${sets}${sets ? ', ' : ''}updated_by = ?, updated_at = ?, seq = ${CUR_SEQ} WHERE id = ?`).bind(
+          ...cols.map((c) => fields[c]),
+          user.id,
+          now,
+          m.row_id
+        )
+      );
+      state[m.table].set(m.row_id, { ...res.merged, updated_by: user.id, updated_at: now });
+    } else {
+      const cols = Object.keys(def.cols).filter((c) => res.merged[c] !== undefined);
+      const names = ['id', ...cols, 'created_by', 'created_at', 'updated_by', 'updated_at'];
+      stmts.push(
+        db.prepare(`INSERT INTO ${m.table} (${names.join(', ')}, seq) VALUES (${names.map(() => '?').join(', ')}, ${CUR_SEQ})`).bind(
+          m.row_id,
+          ...cols.map((c) => res.merged[c]),
+          user.id,
+          clampTs(m.ts, now),
+          user.id,
+          now
+        )
+      );
+      state[m.table].set(m.row_id, { ...res.merged, deleted: 0, created_by: user.id, updated_by: user.id });
+    }
+    stmts.push(db.prepare('INSERT INTO applied_mutations (id, applied_at) VALUES (?, ?)').bind(m.id, now));
+    applied.push(m.id);
+    fresh.push({ m, existing });
+  }
+
+  if (stmts.length) {
+    try {
+      await db.batch(stmts); // all-or-nothing transaction
+    } catch (err) {
+      // A single change the database itself refuses is rejected, so it can't block the
+      // phone's queue forever (the phone retries a failed batch in halves until the bad
+      // change is alone). Anything else stays a 500 and the phone keeps its changes.
+      if (fresh.length !== 1 || !isDataError(err)) throw err;
+      console.error('Rejected change', fresh[0].m.id, err);
+      const { m, existing } = fresh[0];
+      applied.splice(applied.indexOf(m.id), 1);
+      rejected.push({ id: m.id, reason: 'The server could not save this change', code: 'server_refused', table: m.table, row_id: m.row_id, row: visibleRow(ctx, m.table, existing) });
+      return { status: 200, body: { applied, rejected } };
+    }
+  }
+
+  // Best effort from here on: the changes are committed, so nothing below may fail the push.
+  if (goneFiles.length) await env.FILES.delete(goneFiles).catch((e) => console.error('R2 cleanup failed', e));
+  if (Math.random() < 0.02) await db.prepare('DELETE FROM applied_mutations WHERE applied_at < ?').bind(now - APPLIED_TTL_MS).run().catch(() => {});
+  return { status: 200, body: { applied, rejected } };
+}
+
+// Farms this person receives `table` for: those where their role may read it.
+// null = every farm (platform admin). The pull query is built so a date or farm filter
+// for admins can be added here later without changing the protocol.
+function readableFarms(ctx, table) {
+  if (ctx.isAdmin) return can(table, 'admin', 'read') ? null : [];
+  return [...ctx.roles].filter(([, role]) => visibleTo(table).includes(role) && can(table, role, 'read')).map(([f]) => f);
+}
+
+export async function handlePull(url, env, ctx) {
+  const since = Math.max(0, parseInt(url.searchParams.get('since'), 10) || 0);
+  // First sync: don't send tombstones, the device never had those rows.
+  const live = since === 0 ? ' AND deleted = 0' : '';
+  const params = (farms) => farms.map((_, i) => `?${i + 3}`).join(',');
+
+  const names = [];
+  const stmts = [];
+  for (const table of SYNCED_TABLES) {
+    const farms = readableFarms(ctx, table);
+    if (farms && !farms.length) continue;
+    const col = TABLES[table].scope;
+    const where = farms ? ` AND ${col} IN (${params(farms)})` : '';
+    names.push(table);
+    stmts.push(env.DB.prepare(`SELECT * FROM ${table} WHERE seq > ?1${live}${where} ORDER BY seq LIMIT ?2`).bind(since, PULL_PAGE, ...(farms || [])));
+  }
+  // People: a read-only projection (names for the UI), never secrets or contact details.
+  const myFarms = [...ctx.roles.keys()];
+  names.push('users');
+  stmts.push(
+    ctx.isAdmin
+      ? env.DB.prepare('SELECT id, name, is_admin, active, seq FROM users WHERE seq > ?1 ORDER BY seq LIMIT ?2').bind(since, PULL_PAGE)
+      : env.DB.prepare(
+          `SELECT id, name, is_admin, active, seq FROM users WHERE seq > ?1 AND (id = ?3${
+            myFarms.length ? ` OR id IN (SELECT user_id FROM farm_members WHERE deleted = 0 AND farm_id IN (${myFarms.map((_, i) => `?${i + 4}`).join(',')}))` : ''
+          }) ORDER BY seq LIMIT ?2`
+        ).bind(since, PULL_PAGE, ctx.user.id, ...myFarms)
+  );
+  // Read in the same batch (one consistent snapshot): when nothing hit the page limit,
+  // every row up to this value has been seen, tombstones skipped on a first sync included.
+  stmts.push(env.DB.prepare("SELECT value FROM counters WHERE name = 'seq'"));
+  const results = await env.DB.batch(stmts);
+  const head = results.pop().results[0].value;
+
+  // Pagination across tables: only rows up to the smallest "last seq" of any table
+  // that hit the page limit are guaranteed complete.
+  let cutoff = Infinity;
+  const rows = [];
+  results.forEach((r, i) => {
+    const list = r.results || [];
+    if (list.length === PULL_PAGE) cutoff = Math.min(cutoff, list[list.length - 1].seq);
+    for (const row of list) {
+      const shown = names[i] === 'users' ? row : visibleRow(ctx, names[i], row);
+      if (shown) rows.push({ _t: names[i], ...shown });
+    }
+  });
+  const page = rows.filter((r) => r.seq <= cutoff).sort((a, b) => a.seq - b.seq);
+  const hasMore = cutoff !== Infinity;
+  const cursor = hasMore ? cutoff : Math.max(head, since);
+
+  const memberships = [...ctx.roles].map(([farm_id, role]) => ({ farm_id, role }));
+  const body = { rows: page, cursor, hasMore, user: profile(ctx.user, memberships), scope: ctx.scopeKey };
+  if (ctx.payload && ctx.payload.exp - Date.now() < TOKEN_RENEW_BEFORE_MS) body.token = await signToken(ctx.user, env.AUTH_SECRET);
+  return body;
+}
