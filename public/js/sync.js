@@ -11,7 +11,7 @@
 //                Failures retry with exponential backoff (10 s → 5 min).
 
 import { tx, req, getAll, get, put, count, getMeta, setMeta, resetData, DATA_STORES } from './db.js';
-import { apiGet, apiPost, apiPatch, request, isOnline, OfflineError, ApiError, setSimulateOffline } from './api.js';
+import { apiGet, apiPost, apiPatch, request, isOnline, isSimulatedOffline, OfflineError, ApiError, setSimulateOffline, getClockSkew, setClockSkew } from './api.js';
 import { TABLES, childrenOf } from '../shared/tables.js';
 import { currentUser, updateSession } from './auth.js';
 import { unpinBlob, unsentFileIds, revokeUrl, FILE_TABLE } from './files.js';
@@ -98,6 +98,7 @@ export async function mutate(table, rowId, fields, opts = {}) {
 
 // ---------- push ----------
 const MAX_BATCH = 100;
+const MAX_REFUSED = 50;
 let batchSize = MAX_BATCH;
 
 async function push() {
@@ -128,8 +129,19 @@ async function push() {
         throw e;
       }
       batchSize = Math.min(MAX_BATCH, batchSize * 2);
-      await tx([...DATA_STORES, 'outbox', 'blobs'], 'readwrite', (t) => {
+      await tx([...DATA_STORES, 'outbox', 'blobs', 'meta'], 'readwrite', async (t) => {
         for (const e of batch) t.objectStore('outbox').delete(e.n);
+        // What the server refused is kept on the phone (Account), with what was typed,
+        // so a refused sale or event is never lost without a trace.
+        if (res.rejected.length) {
+          const sent = new Map(batch.map((e) => [e.id, e]));
+          const kept = (await req(t.objectStore('meta').get('refused')))?.value || [];
+          for (const r of res.rejected) {
+            const e = sent.get(r.id);
+            if (e && !TABLES[e.table]?.files) kept.unshift({ at: Date.now(), user: currentUser()?.id, ts: e.ts, table: e.table, code: r.code, reason: r.reason, details: r.details, fields: e.fields });
+          }
+          t.objectStore('meta').put({ key: 'refused', value: kept.slice(0, MAX_REFUSED) });
+        }
         // Server refused a change: put the server's version back locally.
         for (const r of res.rejected) {
           if (!DATA_STORES.includes(r.table) || !r.row_id) continue;
@@ -238,7 +250,9 @@ export function scheduleSync(delay = 0) {
 export async function syncNow() {
   clearTimeout(timer);
   if (state.syncing || !currentUser() || state.authRequired) return;
-  if (!isOnline()) {
+  // Only the "simulate offline" switch stops a sync. navigator.onLine can stay on
+  // "offline" while the network works; with no network the request fails fast.
+  if (isSimulatedOffline()) {
     emit('status');
     return;
   }
@@ -254,6 +268,7 @@ export async function syncNow() {
     if (lang) await apiPatch('/api/auth/me', { lang }).then(() => setMeta('langPending', null));
     state.lastSync = Date.now();
     await setMeta('lastSync', state.lastSync);
+    await setMeta('clockSkew', getClockSkew()); // the warning stays when the app reopens offline
     if (failedUploads) throw Object.assign(new Error(`${failedUploads} file(s) could not be uploaded yet. Retrying soon.`), { code: 'uploads_failed', count: failedUploads });
     backoff = 10000;
   } catch (e) {
@@ -273,6 +288,16 @@ export async function syncNow() {
   }
 }
 
+// The changes the server refused for the signed-in person, newest first.
+export async function refusedChanges() {
+  const me = currentUser()?.id;
+  return ((await getMeta('refused')) || []).filter((r) => r.user === me);
+}
+export async function clearRefused() {
+  const me = currentUser()?.id;
+  await setMeta('refused', ((await getMeta('refused')) || []).filter((r) => r.user !== me));
+}
+
 export function resumeAfterReauth() {
   state.authRequired = false;
   state.error = null;
@@ -290,6 +315,7 @@ let started = false;
 export async function startSync() {
   setSimulateOffline(!!(await getMeta('simulateOffline')));
   state.lastSync = (await getMeta('lastSync')) || null;
+  setClockSkew(await getMeta('clockSkew'));
   await refreshCounts();
   if (!started) {
     started = true;

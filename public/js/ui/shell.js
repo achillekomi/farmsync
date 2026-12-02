@@ -3,9 +3,9 @@
 import { $, $$, esc, icon } from './dom.js';
 import { openSheet } from './sheet.js';
 import { t } from '../i18n.js';
-import { relTime } from '../format.js';
+import { relTime, formatDate, FARM_TZ } from '../format.js';
 import { syncState, syncNow, onChange, setOfflineSimulation } from '../sync.js';
-import { isOnline } from '../api.js';
+import { isSimulatedOffline, getClockSkew } from '../api.js';
 
 export function mountShell({ onBack }) {
   $('#app').innerHTML = `
@@ -14,6 +14,7 @@ export function mountShell({ onBack }) {
       <h1 id="title"></h1>
       <button class="sync" id="sync" aria-label="${esc(t('sync.title'))}"></button>
     </header>
+    <div class="clock-warn hidden" id="clock-warn" role="alert"></div>
     <main class="content" id="content"></main>
     <button class="fab hidden" id="fab"></button>
     <nav class="tabbar" id="tabbar">
@@ -41,7 +42,7 @@ export function setChrome({ title, back = false, tab = null, fab = null }) {
   }
 }
 
-const isSimOffline = () => navigator.onLine && !isOnline();
+const isSimOffline = isSimulatedOffline;
 const offlineError = (s) => s.error?.code === 'offline';
 
 // The header badge: the app's most visible status.
@@ -60,6 +61,20 @@ export function renderSync() {
   el.className = `sync ${cls}`;
   el.dataset.waiting = waiting;
   el.innerHTML = `<span class="dot"></span>${esc(text)}`;
+  renderClockWarning();
+}
+
+// Every record takes the phone's date. When the phone's clock is more than two hours
+// away from the server's, say so on every screen until it is fixed.
+const CLOCK_TOLERANCE_MS = 2 * 3600 * 1000;
+const dayIn = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: FARM_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+function renderClockWarning() {
+  const el = $('#clock-warn');
+  if (!el) return;
+  const skew = getClockSkew();
+  const wrong = Math.abs(skew) > CLOCK_TOLERANCE_MS;
+  el.classList.toggle('hidden', !wrong);
+  if (wrong) el.textContent = t('clock.wrong', { phone: formatDate(dayIn(Date.now())), real: formatDate(dayIn(Date.now() - skew)) });
 }
 
 export function syncSectionHtml() {
@@ -83,7 +98,7 @@ export function syncSectionHtml() {
     <button class="row" data-sim><span class="label">${esc(t('sync.simulate'))}<small>${esc(t('sync.simulateHint'))}</small></span>
       <span class="switch" role="switch" aria-checked="${isSimOffline()}"></span></button>
   </div>
-  <button class="btn primary block" style="margin-top:12px" data-syncnow ${s.syncing || !s.online ? 'disabled' : ''}>${esc(t('sync.now'))}</button>`;
+  <button class="btn primary block" style="margin-top:12px" data-syncnow ${s.syncing || isSimOffline() ? 'disabled' : ''}>${esc(t('sync.now'))}</button>`;
 }
 
 export function wireSync(el) {

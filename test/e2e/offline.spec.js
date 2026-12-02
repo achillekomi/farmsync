@@ -824,6 +824,26 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(a.locator('#title')).toHaveText('Modèle des fermes');
   await shot(a, '18-admin-template');
 
+  // ---------- a phone whose date is wrong: a warning, and what the server refuses is kept ----------
+  await B.setOffline(false);
+  await syncNow(b);
+  await b.clock.install({ time: new Date(Date.now() + 5 * 86400000) });
+  await b.goto('/#/today');
+  await expect(b.locator('#title')).toHaveText('Aujourd’hui');
+  await syncNow(b);
+  await expect(b.locator('#clock-warn')).toContainText('La date du téléphone est fausse');
+  await b.locator('[data-work^="rain:"]').click();
+  await sheet(b).locator('select[name=strength]').selectOption('light');
+  await confirm();
+  await syncNow(b);
+  await tab(b, 'Compte');
+  await expect(b.locator('.content')).toContainText('Changements refusés (1)');
+  await expect(b.locator('.content')).toContainText('Pluie');
+  await b.locator('[data-clear-refused]').scrollIntoViewIfNeeded();
+  await shot(b, '34-manager-wrong-date');
+  await b.locator('[data-clear-refused]').click();
+  await expect(b.locator('.content')).not.toContainText('Changements refusés');
+
   expect(errors).toEqual([]);
   await A.close();
   await B.close();

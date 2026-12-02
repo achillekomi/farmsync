@@ -286,6 +286,7 @@ h2.section:first-of-type { margin-top: 8px; }
 .btn svg.i { width: 20px; height: 20px; }
 .actions { display: grid; gap: 8px; margin: 4px 0 8px; }
 .callout.bad { background: var(--danger-soft); }
+.clock-warn { flex: none; margin: 0 16px 8px; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--danger-soft); color: var(--ink); font-weight: 600; }
 .verdict { display: flex; gap: 10px; align-items: center; border-radius: var(--radius-sm); padding: 12px 14px; margin: 4px 0 14px; font-weight: 650; }
 .verdict.ok { background: var(--primary-soft); color: var(--primary); }
 .verdict.bad { background: var(--danger-soft); color: var(--danger); }
