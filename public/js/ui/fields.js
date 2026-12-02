@@ -3,7 +3,7 @@
 // Labels: col.<table>.<col>, else col.<col>. Choices: enum.<value>.
 import { esc } from './dom.js';
 import { t, DICTS } from '../i18n.js';
-import { formatMoney, parseMoney, formatNumber } from '../format.js';
+import { formatMoney, parseMoney, formatNumber, formatDate } from '../format.js';
 import { TABLES } from '../../shared/tables.js';
 import { check } from '../../shared/validate.js';
 
@@ -20,13 +20,15 @@ export function rowName(d, table, row) {
   if (table === 'rations') return `${sp(row.species_id)}, ${row.stage}`;
   if (table === 'health_plan') return `${sp(row.species_id)}, ${row.intervention}`;
   if (table === 'feed_formulas') return item(row.feed_id);
+  if (table === 'batches') return row.code;
+  if (table === 'animals') return row.tag;
   return row.id;
 }
 
 // Choices for a reference column: rows of the same farm, by name (the current value
 // stays listed even if it was deleted since).
-function refOptions(d, table, farmId, value) {
-  const list = d.rows[table].filter((r) => r.farm_id === farmId);
+function refOptions(d, table, farmId, value, filter) {
+  const list = d.rows[table].filter((r) => r.farm_id === farmId && (!filter || filter(r)));
   const cur = value && !list.some((r) => r.id === value) ? d.byId[table].get(value) : null;
   return [...list, ...(cur ? [cur] : [])]
     .map((r) => [r.id, rowName(d, table, r)])
@@ -40,21 +42,23 @@ const toInput = (rule, v) => {
   return String(v);
 };
 
-// One labelled input for `col` of `table`, holding `value`.
-export function fieldHtml(d, table, col, value, farmId) {
+// One labelled input for `col` of `table`, holding `value`. Options: label, hint,
+// required (for columns a form needs although the table doesn't), filter (which rows a
+// reference may point to), values (the choices of an enum), name (another form name).
+export function fieldHtml(d, table, col, value, farmId, o = {}) {
   const rule = TABLES[table].cols[col];
-  const name = esc(col);
-  const label = esc(colLabel(table, col) + (rule.percent ? ' (%)' : ''));
-  const hint = colHint(table, col);
+  const name = esc(o.name || col);
+  const label = esc((o.label || colLabel(table, col)) + (rule.percent ? ' (%)' : ''));
+  const hint = o.hint ?? colHint(table, col);
   const hintHtml = hint ? `<small class="hint">${esc(hint)}</small>` : '';
-  const req = (TABLES[table].required || []).includes(col);
+  const req = o.required ?? (TABLES[table].required || []).includes(col);
   let input;
   if (rule.type === 'enum' || rule.type === 'bool' || rule.ref) {
     const opts = rule.ref
-      ? refOptions(d, rule.ref, farmId, value)
+      ? refOptions(d, rule.ref, farmId, value, o.filter)
       : rule.type === 'bool'
         ? [['1', t('common.yes')], ['0', t('common.no')]]
-        : rule.values.map((v) => [v, enumLabel(v)]);
+        : (o.values || rule.values).map((v) => [v, enumLabel(v)]);
     const blank = req && value != null ? '' : `<option value="">${esc(t('common.none'))}</option>`;
     input = `<select class="input" name="${name}">${blank}${opts
       .map(([v, l]) => `<option value="${esc(v)}" ${String(value ?? '') === v ? 'selected' : ''}>${esc(l)}</option>`)
@@ -63,7 +67,7 @@ export function fieldHtml(d, table, col, value, farmId) {
     input = `<textarea class="input" name="${name}" rows="3" maxlength="${rule.type === 'emails' ? 2000 : rule.max}"${rule.type === 'emails' ? ' inputmode="email"' : ''}>${esc(value ?? '')}</textarea>`;
   } else {
     const mode = { int: 'numeric', money: 'numeric', num: 'decimal' }[rule.type];
-    const extra = rule.type === 'text' ? ` maxlength="${rule.max}"` : rule.type === 'date' ? ' type="date"' : '';
+    const extra = rule.type === 'text' ? ` maxlength="${rule.max}"` : rule.type === 'date' ? ` type="date"${o.max ? ` max="${esc(o.max)}"` : ''}` : '';
     input = `<input class="input" name="${name}"${mode ? ` inputmode="${mode}"` : ''}${extra} value="${esc(toInput(rule, value))}"${rule.type === 'money' ? ' placeholder="0 F"' : ''}>`;
   }
   return `<label class="field"><span>${label}${req ? '' : ` <em class="optional">${esc(t('common.optional'))}</em>`}</span>${input}${hintHtml}</label>`;
@@ -72,13 +76,14 @@ export function fieldHtml(d, table, col, value, farmId) {
 const bad = (code, vars = {}) => Object.assign(new Error(code), { code, ...vars });
 
 // Form values (strings) back to stored values, checked with the shared rules.
-// Returns only the columns that changed when `existing` is given.
-export function readFields(table, cols, form, existing) {
+// Returns only the columns that changed when `existing` is given. `required` adds
+// columns a form needs although the table doesn't.
+export function readFields(table, cols, form, existing, required = []) {
   const def = TABLES[table];
   const out = {};
   for (const col of cols) {
     const rule = def.cols[col];
-    const raw = (form[col] ?? '').trim();
+    const raw = String(form[col] ?? '').trim();
     let v = null;
     if (raw !== '') {
       if (rule.type === 'money') v = parseMoney(raw);
@@ -91,11 +96,19 @@ export function readFields(table, cols, form, existing) {
       else v = raw;
       if (v === null || Number.isNaN(v)) throw bad(rule.type === 'money' ? 'bad_money' : 'bad_number', { field: colLabel(table, col) });
     }
-    if (v === null && (def.required || []).includes(col)) throw bad('field_required', { field: colLabel(table, col) });
+    if (v === null && [...(def.required || []), ...required].includes(col)) throw bad('field_required', { field: colLabel(table, col) });
     if (v !== null && check(rule, v)) throw bad('field_invalid', { field: colLabel(table, col) });
     if (!existing || existing[col] !== v) out[col] = v;
   }
   return out;
+}
+
+// A rule across rows (e.g. two batches with the same code), checked on the phone too.
+export function siblingProblem(d, table, row, id) {
+  const sib = TABLES[table].siblings;
+  if (!sib) return null;
+  const others = d.rows[table].filter((r) => r.id !== id && r[sib.col] === row[sib.col]);
+  return sib.check(row, others);
 }
 
 // A stored value as text, for lists and the history.
@@ -108,6 +121,7 @@ export function displayValue(d, table, col, v) {
   if (rule.type === 'money') return formatMoney(v);
   if (rule.type === 'bool') return v ? t('common.yes') : t('common.no');
   if (rule.type === 'enum') return enumLabel(v);
+  if (rule.type === 'date') return formatDate(v);
   if (rule.type === 'int') return formatNumber(v);
   if (rule.type === 'num') return rule.percent ? `${formatNumber(Math.round(v * 10000) / 100)} %` : formatNumber(v);
   return String(v);

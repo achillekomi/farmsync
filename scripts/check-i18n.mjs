@@ -14,12 +14,16 @@ for (const [k, v] of Object.entries(DICTS.fr)) if (!v) errors.push(`fr ${k} is e
 // Labels built from the registry (forms and lists): every catalog column, choice and table.
 const { TABLES, CATALOG_TABLES, ENUMS, LANGS } = await import('../shared/tables.js');
 const has = (k) => k in DICTS.fr;
-for (const table of [...CATALOG_TABLES, 'farms']) {
+const RECORDS = ['batches', 'animals', 'livestock_events', 'control_weighings', 'matings', 'couple_checks', 'egg_collections'];
+for (const table of [...CATALOG_TABLES, 'farms', ...RECORDS]) {
   for (const col of Object.keys(TABLES[table].cols))
     if (col !== 'farm_id' && col !== 'timezone' && !has(`col.${table}.${col}`) && !has(`col.${col}`)) errors.push(`no label for ${table}.${col} (col.${col})`);
-  if (table !== 'farms') for (const k of [`table.${table}`, `table.${table}.hint`, `settings.new.${table}`]) if (!has(k)) errors.push(`missing ${k}`);
+  if (CATALOG_TABLES.includes(table)) for (const k of [`table.${table}`, `table.${table}.hint`, `settings.new.${table}`]) if (!has(k)) errors.push(`missing ${k}`);
 }
 for (const v of [...Object.values(ENUMS).flat(), ...LANGS]) if (!has(`enum.${v}`)) errors.push(`missing enum.${v}`);
+// Every problem code a registry rule or the family check can return has a message.
+const sources = ['shared/tables.js', 'shared/livestock.js'].map((f) => readFileSync(f, 'utf8')).join('\n');
+for (const m of sources.matchAll(/code: '([a-z_]+)'/g)) if (!has(`err.${m[1]}`) && !has(`family.${m[1]}`)) errors.push(`missing err.${m[1]}`);
 
 const files = [];
 (function walk(dir) {

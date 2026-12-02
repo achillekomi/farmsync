@@ -111,3 +111,22 @@ export async function farmTeam(a) {
   const manager = await person(a, { farm_id, role: 'manager' });
   return { farm_id, owner, manager };
 }
+
+// ---------- livestock fixtures ----------
+// A catalog row of a farm by name (farms get the template's catalogs when created).
+export async function catalogId(table, farm_id, name) {
+  const col = table === 'health_plan' ? 'intervention' : 'name';
+  const r = await env.DB.prepare(`SELECT id FROM ${table} WHERE farm_id = ? AND ${col} = ? AND deleted = 0`).bind(farm_id, name).first();
+  if (!r) throw new Error(`no ${table} ${name} on ${farm_id}`);
+  return r.id;
+}
+export const speciesId = (farm_id, name = 'Poulet de chair') => catalogId('species', farm_id, name);
+
+// Fields of a new batch (50 broilers that arrived on 1 November 2026 at 1 day old).
+export const batch = (farm_id, species_id, extra = {}) => ({
+  farm_id, code: `L-${rnd()}`, species_id, arrival_date: '2026-11-01', age_at_arrival_days: 1, initial_headcount: 50, ...extra,
+});
+let tagN = 0;
+export const animal = (farm_id, species_id, extra = {}) => ({
+  farm_id, tag: `P26-${String(++tagN + Math.floor(Math.random() * 9000)).padStart(4, '0')}`, species_id, sex: 'female', origin: 'bought', ...extra,
+});

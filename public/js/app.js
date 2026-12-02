@@ -8,15 +8,16 @@ import { mountShell, renderSync } from './ui/shell.js';
 import { t, applyLanguage } from './i18n.js';
 import { loadAll } from './data.js';
 import { showAuth, openReauth } from './views/auth.js';
-import { tasksView, ui } from './views/tasks.js';
-import { taskView, sendComment } from './views/task.js';
+import { animalsView, ui } from './views/animals.js';
+import { herdView } from './views/herd.js';
+import { breedingView } from './views/breeding.js';
 import { farmsView } from './views/farms.js';
 import { accountView, signOutFlow } from './views/account.js';
 import { settingsView } from './views/settings.js';
 import { reportsView } from './views/reports.js';
 
 let renderId = 0;
-let lastTab = '#/tasks'; // where "Back" goes from a screen opened from a tab
+let lastTab = '#/animals'; // where "Back" goes from a screen opened from a tab
 
 // Back always stays inside the app: one level up from where the person is.
 function goBack() {
@@ -24,16 +25,13 @@ function goBack() {
   const st = hash.match(/^#\/settings\/([^/]+)\/\w+$/);
   if (st) location.hash = `#/settings/${st[1]}`;
   else if (hash.startsWith('#/settings/')) location.hash = '#/farms';
-  else if (hash.startsWith('#/task/') && ui.fromList) history.back();
-  else location.hash = hash.startsWith('#/task/') ? '#/tasks' : lastTab;
+  else if (/^#\/(batch|animal)\//.test(hash) && ui.fromList) history.back();
+  else location.hash = /^#\/(batch|animal)\//.test(hash) || hash === '#/breeding' ? '#/animals' : lastTab;
 }
 const signedOut = () => showAuth(startApp);
 
 const mount = () =>
-  mountShell({
-    onBack: goBack,
-    onComposerSubmit: sendComment,
-  });
+  mountShell({ onBack: goBack });
 
 function startApp() {
   applyLanguage(currentUser()?.lang || null);
@@ -43,13 +41,12 @@ function startApp() {
   iosInstallHint();
 }
 
-// Re-rendering never touches inputs: forms live in sheets and the composer sits
-// outside #content. Scroll position is kept, and a render counter stops a slow render
+// Re-rendering never touches inputs: forms live in sheets, outside #content. Scroll position is kept, and a render counter stops a slow render
 // from overwriting a newer one.
 async function render(navigated) {
   const id = ++renderId;
   const isCurrent = () => id === renderId;
-  const hash = location.hash || '#/tasks';
+  const hash = location.hash || '#/animals';
   const d = await loadAll();
   if (!isCurrent()) return;
   // The language can come from the farm when the person hasn't chosen one.
@@ -58,20 +55,21 @@ async function render(navigated) {
   if (!content) return;
   const scroll = content.scrollTop;
   const rerender = (relabel = false) => (relabel && mount(), render(relabel));
-  const m = hash.match(/^#\/task\/(.+)$/);
+  const m = hash.match(/^#\/(batch|animal)\/(.+)$/);
   const st = hash.match(/^#\/settings\/([^/]+)(?:\/(\w+))?$/);
-  if (['#/tasks', '#/farms', '#/me'].includes(hash)) lastTab = hash;
-  if (m) taskView(d, m[1], content);
+  if (['#/animals', '#/farms', '#/me'].includes(hash)) lastTab = hash;
+  if (m) herdView(d, m[1] === 'batch' ? 'batches' : 'animals', m[2], content);
+  else if (hash === '#/breeding') breedingView(d, content);
   else if (st) settingsView(d, st[1], st[2], content);
   else if (hash === '#/reports') reportsView(d, content);
   else if (hash === '#/farms') farmsView(d, content);
   else if (hash === '#/me') await accountView(d, content, isCurrent, rerender, signedOut);
-  else tasksView(d, content, () => render(false));
+  else animalsView(d, content, () => render(false));
   if (!isCurrent()) return;
   if (navigated) {
     content.scrollTop = 0;
     content.classList.remove('slide-in');
-    if (m || st || hash === '#/reports') void content.offsetWidth, content.classList.add('slide-in');
+    if (m || st || hash === '#/reports' || hash === '#/breeding') void content.offsetWidth, content.classList.add('slide-in');
   } else content.scrollTop = scroll;
 }
 

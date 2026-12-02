@@ -1,6 +1,5 @@
 // The app chrome: header with title, back button and sync badge; bottom tab bar;
-// floating "New …" button; and the persistent comment composer (outside the
-// re-rendered content, so typing survives background syncs).
+// floating "New …" button.
 import { $, $$, esc, icon } from './dom.js';
 import { openSheet } from './sheet.js';
 import { t } from '../i18n.js';
@@ -8,7 +7,7 @@ import { relTime } from '../format.js';
 import { syncState, syncNow, onChange, setOfflineSimulation } from '../sync.js';
 import { isOnline } from '../api.js';
 
-export function mountShell({ onBack, onComposerSubmit }) {
+export function mountShell({ onBack }) {
   $('#app').innerHTML = `
     <header class="header">
       <button class="icon-btn hidden" id="back" aria-label="${esc(t('nav.back'))}">${icon('back')}</button>
@@ -17,37 +16,17 @@ export function mountShell({ onBack, onComposerSubmit }) {
     </header>
     <main class="content" id="content"></main>
     <button class="fab hidden" id="fab"></button>
-    <form class="composer hidden" id="composer">
-      <textarea rows="1" name="body" placeholder="${esc(t('task.commentPlaceholder'))}" aria-label="${esc(t('task.comment'))}" maxlength="2000"></textarea>
-      <button class="send" type="submit" aria-label="${esc(t('task.sendComment'))}" disabled>${icon('send')}</button>
-    </form>
     <nav class="tabbar" id="tabbar">
-      <a class="tab" href="#/tasks" data-tab="tasks"><span class="pill-bg">${icon('list')}</span>${esc(t('nav.tasks'))}</a>
+      <a class="tab" href="#/animals" data-tab="animals"><span class="pill-bg">${icon('paw')}</span>${esc(t('nav.animals'))}</a>
       <a class="tab" href="#/farms" data-tab="farms"><span class="pill-bg">${icon('farm')}</span>${esc(t('nav.farms'))}</a>
       <a class="tab" href="#/me" data-tab="me"><span class="pill-bg">${icon('user')}</span>${esc(t('nav.account'))}</a>
     </nav>`;
   $('#sync').onclick = openSyncSheet;
   $('#back').onclick = onBack;
-  const form = $('#composer');
-  const ta = $('textarea', form);
-  const btn = $('button', form);
-  ta.oninput = () => {
-    btn.disabled = !ta.value.trim();
-    ta.style.height = 'auto';
-    ta.style.height = Math.min(ta.scrollHeight, 120) + 'px';
-  };
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const body = ta.value.trim();
-    if (!body) return;
-    ta.value = '';
-    ta.oninput();
-    await onComposerSubmit(body);
-  };
   renderSync();
 }
 
-export function setChrome({ title, back = false, tab = null, fab = null, composer = false }) {
+export function setChrome({ title, back = false, tab = null, fab = null }) {
   $('#title').textContent = title;
   $('#back').classList.toggle('hidden', !back);
   $('#tabbar').classList.toggle('hidden', !tab);
@@ -58,8 +37,6 @@ export function setChrome({ title, back = false, tab = null, fab = null, compose
     f.innerHTML = `${icon('plus')}${esc(fab.label)}`;
     f.onclick = fab.onClick;
   }
-  $('#composer').classList.toggle('hidden', !composer);
-  $('#content').classList.toggle('detail', composer);
 }
 
 const isSimOffline = () => navigator.onLine && !isOnline();

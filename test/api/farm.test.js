@@ -1,6 +1,6 @@
 // Farm settings, catalogs, the template farm, change history and error reports.
 import { describe, it, expect } from 'vitest';
-import { call, admin, person, push, pullAll, mut, del, uuid, ofTable, farmTeam, env } from './helpers.js';
+import { call, admin, person, push, pullAll, mut, del, uuid, ofTable, farmTeam, env, speciesId, batch } from './helpers.js';
 import { CATALOG_TABLES, TEMPLATE_FARM_ID } from '../../shared/tables.js';
 
 const rowsOf = async (table, farmId) => (await env.DB.prepare(`SELECT * FROM ${table} WHERE farm_id = ? AND deleted = 0`).bind(farmId).all()).results;
@@ -158,10 +158,11 @@ describe('error reports', () => {
   it('the manager reports, the owner answers, the manager sees the answer', async () => {
     const a = await admin();
     const { farm_id, owner, manager } = await farmTeam(a);
-    const task = uuid();
-    await push(manager, [mut('tasks', task, { farm_id, title: 'Vente de 10 kg' })]);
+    const ev = uuid();
+    const b = uuid();
+    await push(manager, [mut('batches', b, batch(farm_id, await speciesId(farm_id))), mut('livestock_events', ev, { farm_id, batch_id: b, date: '2026-11-20', type: 'weighing', average_weight_kg: 10 })]);
     const req = uuid();
-    const report = { farm_id, record_table: 'tasks', record_id: task, message: 'J’ai tapé 10 kg au lieu de 7 kg', proposed_value: '7 kg' };
+    const report = { farm_id, record_table: 'livestock_events', record_id: ev, message: 'J’ai tapé 10 kg au lieu de 7 kg', proposed_value: '7 kg' };
     // The manager can't set the status or answer, or change the report once sent.
     expect(rejectedCode(await push(manager, [mut('correction_requests', uuid(), { ...report, status: 'corrected' })]))).toBe('forbidden');
     expect((await push(manager, [mut('correction_requests', req, report)])).body.rejected).toEqual([]);
@@ -184,9 +185,9 @@ describe('error reports', () => {
     const { farm_id, manager } = await farmTeam(a);
     const other = await farmTeam(a);
     const task = uuid();
-    await push(other.owner, [mut('tasks', task, { farm_id: other.farm_id, title: 'Ailleurs' })]);
-    const r = await push(manager, [mut('correction_requests', uuid(), { farm_id, record_table: 'tasks', record_id: task, message: 'Erreur' })]);
+    await push(other.owner, [mut('batches', task, batch(other.farm_id, await speciesId(other.farm_id)))]);
+    const r = await push(manager, [mut('correction_requests', uuid(), { farm_id, record_table: 'batches', record_id: task, message: 'Erreur' })]);
     expect(rejectedCode(r)).toBe('invalid');
-    expect(rejectedCode(await push(manager, [mut('correction_requests', uuid(), { farm_id, record_table: 'tasks', record_id: uuid(), message: 'Erreur' })]))).toBe('no_parent');
+    expect(rejectedCode(await push(manager, [mut('correction_requests', uuid(), { farm_id, record_table: 'batches', record_id: uuid(), message: 'Erreur' })]))).toBe('no_parent');
   });
 });

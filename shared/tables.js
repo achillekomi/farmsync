@@ -63,7 +63,18 @@ export const ENUMS = {
   worker_role: ['manager', 'worker', 'guard'],
   pay_type: ['daily', 'monthly'],
   correction_status: ['open', 'corrected', 'refused'],
+  batch_status: ['active', 'sold_out', 'closed'],
+  sex: ['female', 'male'],
+  origin: ['born_here', 'bought', 'gift'],
+  animal_status: ['present', 'sold', 'dead', 'culled', 'consumed_or_given'],
+  // Sales lower the headcount from the sales table (money), so they are not events here;
+  // the owner's control weighings have their own table.
+  event_type: ['birth', 'death', 'illness', 'vaccine', 'deworming', 'care', 'weighing', 'purchase', 'culling', 'consumed_or_given'],
+  check_result: ['ok', 'refused'],
 };
+
+// Events that need a number of heads, and those that must say which animal or batch.
+export const COUNT_EVENTS = ['birth', 'death', 'purchase', 'culling', 'consumed_or_given'];
 
 // Formula percentage columns, in the order of the ingredient list.
 export const FORMULA_COLS = ENUMS.ingredient.map((i) => `pct_${i}`);
@@ -84,7 +95,41 @@ const name = (max = 80) => R.text(max, { min: 1 });
 const ref = (table) => R.id({ ref: table });
 
 // Records the manager's report of a mistake can point to. Grows with each business table.
-export const CORRECTABLE = ['tasks'];
+export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections'];
+// Records photos can be added to.
+export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'correction_requests'];
+
+// Business records: the manager adds them and never changes them afterwards (he
+// reports an error instead); the owner and the admin correct and delete, with history.
+const RECORD_PERMISSIONS = { admin: 'crud', owner: 'crud', manager: 'cr', viewer: 'r' };
+// The owner's control data: never sent to managers or viewers.
+const OWNER_ONLY = { permissions: { admin: 'crud', owner: 'crud' }, visibleTo: ['admin', 'owner'] };
+const record = (cols, extra = {}) => ({
+  scope: 'farm_id',
+  cols: { farm_id: R.id(), ...cols },
+  immutableAfterCreate: ['farm_id'],
+  permissions: RECORD_PERMISSIONS,
+  indexes: ['farm_id'],
+  ...extra,
+  required: ['farm_id', ...(extra.required || [])],
+});
+// A record is about one batch or one animal, never both.
+const oneTarget = (r) =>
+  !r.batch_id === !r.animal_id ? { code: 'one_target', message: 'Choose either a batch or an animal' } : null;
+// Dates of things that happened: not after tomorrow (time zones, phone clocks).
+const notFuture = (date) => {
+  if (!date) return null;
+  const limit = new Date(Date.now() + 36 * 3600 * 1000).toISOString().slice(0, 10);
+  return date > limit ? { code: 'future_date', message: 'This date is in the future' } : null;
+};
+const unique = (col, code) => ({
+  col: 'farm_id',
+  check: (r, others) => {
+    const v = String(r[col] ?? '').trim().toLowerCase();
+    const o = v && others.find((x) => String(x[col] ?? '').trim().toLowerCase() === v);
+    return o ? { code, value: o[col], message: `${o[col]} is already used on this farm` } : null;
+  },
+});
 
 export const TABLES = {
   farms: {
@@ -251,6 +296,124 @@ export const TABLES = {
   ),
   suppliers: catalog({ name: name(), phone: R.text(30) }),
 
+  // ---------- livestock ----------
+
+  // A group of animals raised together (mostly poultry). The headcount is never stored:
+  // it is the initial headcount plus births and purchases, minus deaths, culling,
+  // consumed or given, and sales (shared/livestock.js).
+  batches: record(
+    {
+      code: R.text(40, { min: 1 }),
+      species_id: ref('species'),
+      plot_id: ref('plots'),
+      arrival_date: R.date(),
+      age_at_arrival_days: R.int(0, 10000),
+      initial_headcount: R.int(1, 1000000),
+      purchase_cost: R.money(),
+      status: R.enum(ENUMS.batch_status),
+      note: R.text(500),
+    },
+    {
+      required: ['code', 'species_id', 'arrival_date', 'initial_headcount', 'status'],
+      defaults: { status: 'active', age_at_arrival_days: 0 },
+      money: ['purchase_cost'],
+      check: (r) => notFuture(r.arrival_date),
+      siblings: unique('code', 'code_taken'),
+    }
+  ),
+
+  // Animals followed one by one (pigs, goats, sheep, rabbits, breeders). Tag "P26-07":
+  // species letter, birth year, number. Its status is what the owner set; a death,
+  // culling or "consumed or given" event also takes it out of the herd.
+  animals: record(
+    {
+      tag: R.text(16, { min: 1, pattern: '^[A-Z]{1,2}\\d{2}-\\d{2,4}$' }),
+      species_id: ref('species'),
+      sex: R.enum(ENUMS.sex),
+      birth_date: R.date(),
+      mother_id: ref('animals'),
+      father_id: ref('animals'),
+      origin: R.enum(ENUMS.origin),
+      line_colour_id: ref('collar_colours'),
+      pen: R.text(40),
+      status: R.enum(ENUMS.animal_status),
+      note: R.text(500),
+    },
+    {
+      required: ['tag', 'species_id', 'sex', 'origin', 'status'],
+      defaults: { status: 'present', origin: 'born_here' },
+      indexes: ['farm_id', 'mother_id'],
+      check: (r) =>
+        (r.mother_id && r.mother_id === r.id) || (r.father_id && r.father_id === r.id) || (r.mother_id && r.mother_id === r.father_id)
+          ? { code: 'own_parent', message: 'An animal can’t be its own parent' }
+          : notFuture(r.birth_date),
+      siblings: unique('tag', 'tag_taken'),
+    }
+  ),
+
+  // Everything that happens to a batch or an animal, one row per event.
+  livestock_events: record(
+    {
+      batch_id: ref('batches'),
+      animal_id: ref('animals'),
+      date: R.date(),
+      type: R.enum(ENUMS.event_type),
+      count: R.int(1, 1000000),
+      average_weight_kg: R.num(0, 2000),
+      health_plan_id: ref('health_plan'),
+      product_id: ref('items'),
+      cost: R.money(),
+      disease_id: ref('diseases'),
+      symptoms: R.text(500),
+      withdrawal_until: R.date(),
+      note: R.text(500),
+    },
+    {
+      required: ['date', 'type'],
+      money: ['cost'],
+      indexes: ['farm_id', 'batch_id', 'animal_id'],
+      check: (r) => {
+        const target = oneTarget(r);
+        if (target) return target;
+        if (COUNT_EVENTS.includes(r.type) && r.batch_id && !r.count) return { code: 'count_required', message: 'Say how many animals' };
+        if (r.type === 'birth' && !r.count) return { code: 'count_required', message: 'Say how many young were born' };
+        if (r.type === 'weighing' && !r.average_weight_kg) return { code: 'weight_required', message: 'Give the average weight' };
+        if (r.withdrawal_until && r.date && r.withdrawal_until < r.date) return { code: 'withdrawal_before', message: 'The end of the withdrawal period is before the event' };
+        return notFuture(r.date);
+      },
+    }
+  ),
+
+  // The owner's Saturday weighings, compared with the manager's last weighing.
+  control_weighings: record(
+    { batch_id: ref('batches'), animal_id: ref('animals'), date: R.date(), sample_count: R.int(1, 100000), average_weight_kg: R.num(0.01, 2000), note: R.text(500) },
+    { ...OWNER_ONLY, required: ['date', 'average_weight_kg'], indexes: ['farm_id', 'batch_id', 'animal_id'], check: (r) => oneTarget(r) || notFuture(r.date) }
+  ),
+
+  // A female and a male put together. The family check is done on the phone before
+  // saving; a mating that really happened is kept even if the check fails (alert).
+  matings: record(
+    { date: R.date(), female_id: ref('animals'), male_id: ref('animals'), note: R.text(500) },
+    { required: ['date', 'female_id', 'male_id'], indexes: ['farm_id', 'female_id'], check: (r) => notFuture(r.date) }
+  ),
+
+  // "Check a couple" before a mating (owner): what the check answered, and when.
+  couple_checks: record(
+    { date: R.date(), female_id: ref('animals'), male_id: ref('animals'), result: R.enum(ENUMS.check_result), problem: R.text(40) },
+    { ...OWNER_ONLY, required: ['date', 'female_id', 'male_id', 'result'] }
+  ),
+
+  // Layers only (the module can be off for a farm).
+  egg_collections: record(
+    { batch_id: ref('batches'), date: R.date(), eggs_collected: R.int(0, 1000000), eggs_broken: R.int(0, 1000000), note: R.text(500) },
+    {
+      required: ['batch_id', 'date', 'eggs_collected'],
+      defaults: { eggs_broken: 0 },
+      indexes: ['farm_id', 'batch_id'],
+      check: (r) => (r.eggs_broken > r.eggs_collected ? { code: 'broken_more', message: 'More broken eggs than eggs collected' } : notFuture(r.date)),
+    }
+  ),
+
   // ---------- control ----------
 
   // The manager's only way to fix a mistake: "Report an error" on a record. The owner
@@ -293,66 +456,16 @@ export const TABLES = {
     indexes: ['farm_id', 'row_id'],
   },
 
-  // ---------- example entities (removed when the livestock screens arrive) ----------
-
-  tasks: {
-    scope: 'farm_id',
-    cols: {
-      farm_id: R.id(),
-      title: R.text(200, { min: 1 }),
-      notes: R.text(5000),
-      status: R.enum(['open', 'doing', 'done']),
-      priority: R.enum(['low', 'normal', 'high']),
-      due_date: R.date(),
-      assigned_to: R.id(),
-      cost: R.money(), // example of an owner-only column
-    },
-    required: ['farm_id', 'title'],
-    defaults: { status: 'open', priority: 'normal' },
-    immutableAfterCreate: ['farm_id'],
-    money: ['cost'],
-    permissions: { admin: 'crud', owner: 'crud', manager: 'cru', viewer: 'r' },
-    hiddenColumns: { manager: ['cost'] },
-    indexes: ['farm_id'],
-  },
-
-  comments: {
-    scope: 'farm_id',
-    parent: { table: 'tasks', col: 'task_id', cascade: true },
-    cols: { farm_id: R.id(), task_id: R.id(), body: R.text(2000, { min: 1 }) },
-    required: ['farm_id', 'task_id', 'body'],
-    immutableAfterCreate: ['farm_id', 'task_id'],
-    permissions: {
-      admin: 'crud',
-      owner: { read: true, create: true, update: 'own', delete: true },
-      manager: { read: true, create: true, update: 'own', delete: 'own' },
-      viewer: 'r',
-    },
-    keepDeleteReason: false,
-    indexes: ['farm_id', 'task_id'],
-  },
-
-  // Owner-only table: never sent to managers or viewers.
-  farm_notes: {
-    scope: 'farm_id',
-    cols: { farm_id: R.id(), body: R.text(5000, { min: 1 }) },
-    required: ['farm_id', 'body'],
-    immutableAfterCreate: ['farm_id'],
-    permissions: { admin: 'crud', owner: 'crud' },
-    visibleTo: ['admin', 'owner'],
-    indexes: ['farm_id'],
-  },
-
   // Photo and file metadata. The bytes live in R2 under att/<id>; `uploaded` is set
   // by the server once they arrive. Photos never change once taken: the manager can
   // add one to any record, only the owner (or admin) removes one.
   attachments: {
     scope: 'farm_id',
     files: true,
-    parent: { tables: ['tasks', 'correction_requests'], tableCol: 'parent_table', col: 'parent_id', cascade: true },
+    parent: { tables: WITH_PHOTOS, tableCol: 'parent_table', col: 'parent_id', cascade: true },
     cols: {
       farm_id: R.id(),
-      parent_table: R.enum(['tasks', 'correction_requests']),
+      parent_table: R.enum(WITH_PHOTOS),
       parent_id: R.id(),
       name: R.text(200, { min: 1 }),
       mime: R.text(100, { min: 1 }),

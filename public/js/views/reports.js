@@ -5,7 +5,7 @@ import { setChrome } from '../ui/shell.js';
 import { formSheet, closeSheet, openSheet } from '../ui/sheet.js';
 import { toast } from '../ui/toast.js';
 import { t, errorText } from '../i18n.js';
-import { relTime, formatBytes } from '../format.js';
+import { relTime, formatBytes, formatDate } from '../format.js';
 import { userName, byCreated } from '../data.js';
 import { currentUser, roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
@@ -13,11 +13,26 @@ import { prepareFile, storeBlob, evictCache } from '../files.js';
 import { can, CORRECTABLE } from '../../shared/tables.js';
 
 const STATUS_CLASS = { open: 'pending', corrected: 'done', refused: 'refused' };
-// Where each kind of record opens (grows with the business tables).
-const RECORD_HREF = { tasks: (id) => `#/task/${id}` };
+// Where each kind of record opens (grows with the business tables): events, matings and
+// egg collections open on their batch or animal.
+const RECORD_HREF = {
+  batches: (r) => `#/batch/${r.id}`,
+  animals: (r) => `#/animal/${r.id}`,
+  livestock_events: (r) => (r.batch_id ? `#/batch/${r.batch_id}` : `#/animal/${r.animal_id}`),
+  matings: (r) => `#/animal/${r.female_id}`,
+  egg_collections: (r) => `#/batch/${r.batch_id}`,
+};
 const recordName = (d, table, id) => {
   const r = d.byId[table]?.get(id);
-  return r ? r.title || r.name || t(`table.${table}`) : t('reports.recordGone');
+  if (!r) return t('reports.recordGone');
+  const tag = (aid) => d.byId.animals.get(aid)?.tag || '?';
+  const of = (x) => (x.batch_id ? d.byId.batches.get(x.batch_id)?.code : tag(x.animal_id)) || '?';
+  if (table === 'batches') return t('herd.batchTitle', { code: r.code });
+  if (table === 'animals') return t('herd.animalTitle', { tag: r.tag });
+  if (table === 'livestock_events') return `${t(`enum.${r.type}`)}, ${formatDate(r.date)}, ${of(r)}`;
+  if (table === 'matings') return `${t('breeding.mating')} ${tag(r.female_id)} × ${tag(r.male_id)}, ${formatDate(r.date)}`;
+  if (table === 'egg_collections') return `${t('eggs.title')}, ${formatDate(r.date)}, ${of(r)}`;
+  return r.name || t(`table.${table}`);
 };
 
 export const canAnswer = (farmId) => can('correction_requests', roleOn(farmId), 'update');
@@ -74,7 +89,7 @@ export function reportSheet(table, record) {
           await mutate('attachments', att, {
             farm_id: record.farm_id, parent_table: 'correction_requests', parent_id: id, name: p.name, mime: p.mime, size: p.blob.size, width: p.width, height: p.height,
           });
-          toast(t('task.fileSaved', { size: formatBytes(p.blob.size) }));
+          toast(t('photos.saved', { size: formatBytes(p.blob.size) }));
           evictCache();
         } catch (e) {
           toast(errorText(e));
@@ -90,7 +105,8 @@ export function reportSheet(table, record) {
 function reportDetail(d, r) {
   if (!r) return;
   const photos = d.attachments.filter((a) => a.parent_table === 'correction_requests' && a.parent_id === r.id);
-  const href = RECORD_HREF[r.record_table]?.(r.record_id);
+  const rec = d.byId[r.record_table]?.get(r.record_id);
+  const href = rec && RECORD_HREF[r.record_table]?.(rec);
   const info = `<div class="card rows">
       <div class="row"><span class="label">${esc(t('reports.record'))}</span><span class="value">${esc(recordName(d, r.record_table, r.record_id))}</span></div>
       <div class="row"><span class="label">${esc(t('reports.by'))}</span><span class="value">${esc(userName(d, r.created_by))}, ${esc(relTime(r.created_at))}</span></div>

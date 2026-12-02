@@ -8,7 +8,7 @@ import { t } from '../i18n.js';
 import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
 import { TABLES, CATALOG_TABLES, FORMULA_COLS, can, hiddenFor, formulaTotal } from '../../shared/tables.js';
-import { fieldHtml, readFields, displayValue, colLabel, rowName } from '../ui/fields.js';
+import { fieldHtml, readFields, displayValue, colLabel, rowName, siblingProblem } from '../ui/fields.js';
 import { deleteSheet, historyHtml } from './history.js';
 import { formatNumber } from '../format.js';
 
@@ -188,11 +188,4 @@ function rowSheet(d, farm, table, row) {
     FORMULA_COLS.forEach((c) => $(`[name=${c}]`, sh).addEventListener('input', show));
     show();
   }
-}
-
-function siblingProblem(d, table, row, id) {
-  const sib = TABLES[table].siblings;
-  if (!sib) return null;
-  const others = d.rows[table].filter((r) => r.id !== id && r[sib.col] === row[sib.col]);
-  return sib.check(row, others);
 }
