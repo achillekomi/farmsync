@@ -2,6 +2,15 @@ name = "farmsync"
 main = "src/index.js"
 compatibility_date = "2025-09-01"
 
+# Addresses of the app. The workers.dev address stays on (older phones and printed
+# QR labels use it); each farm can also have its own sub-domain of efermes.com.
+# A phone keeps its offline data per address: on a new address, sign in once with
+# a connection.
+workers_dev = true
+routes = [
+  { pattern = "sepopo.efermes.com", custom_domain = true },
+]
+
 # Copies shared/ (the table registry and field rules) into public/shared/ so the
 # phone loads the very same files as the Worker. Runs before `wrangler dev` and `wrangler deploy`.
 [build]
