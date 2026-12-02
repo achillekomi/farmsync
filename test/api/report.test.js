@@ -3,6 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { env, admin, push, mut, uuid, farmTeam, speciesId, catalogId, batch } from './helpers.js';
 import { margins, weeklyReport, alertsOf, readyToSell, fmtMoney, fmtNumber } from '../../shared/report.js';
+import { supplierDebt, managerCash } from '../../shared/money.js';
 import { weeklyReports, weeklyBackup, pruneBackups, translator } from '../../src/cron.js';
 
 const t = translator('fr');
@@ -102,6 +103,12 @@ describe('margins and the Sunday report', () => {
     expect(readyToSell(d, 'batches', b, '2026-12-01', 90)).toBe(null);
     d.rows.stock_movements[0].total_cost = 120000;
     expect(readyToSell(d, 'batches', b, '2026-12-01', 90)).toMatchObject({ reason: 'cost', gainValue: 75, feedCost: 90 });
+  });
+
+  it('a feed mill debt on the first day is typed as the amount owed', () => {
+    const d = farmData({ ...base(), money_accounts: [...base().money_accounts, { id: 'mill', farm_id: F, name: 'Dette provenderie', kind: 'supplier_debt', opening_balance: 40000 }] });
+    expect(supplierDebt(d, F, '2026-11-29')).toBe(40000);
+    expect(managerCash(d, F, '2026-11-29')).toBe(60000); // the debt is not the manager's money
   });
 
   it('numbers and money are written the French way', () => {
