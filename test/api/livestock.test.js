@@ -49,6 +49,11 @@ describe('livestock records', () => {
     expect(codes(await push(manager, [mut('animals', young, { sex: 'male' })]))).toEqual(['forbidden']);
     expect((await push(owner, [mut('animals', young, { sex: 'male' })])).body.rejected).toEqual([]);
     expect(codes(await push(owner, [mut('animals', young, { mother_id: young })]))).toEqual(['own_parent']);
+    // A father outside the farm: kept by name, never together with a father on the farm.
+    expect((await push(owner, [mut('animals', young, { outside_father: 'Bouc du vendeur' })])).body.rejected).toEqual([]);
+    const buck = uuid();
+    const r2 = await push(owner, [mut('animals', buck, animal(farm_id, pig, { tag: 'P24-09', sex: 'male' })), mut('animals', young, { father_id: buck })]);
+    expect(codes(r2)).toEqual(['two_fathers']);
   });
 
   it('events: one batch or one animal; heads for births and deaths; a weight for weighings', async () => {
@@ -256,6 +261,22 @@ describe('livestock calculations', () => {
     // An uncle and his niece.
     const d2 = farmData({ animals: [...animals, A('c1', 'female', 'daughter', 'outsider'), A('c2', 'male', 'cousin2', 'f1'), A('cousin2', 'female', 'gm', 'zz')] });
     expect(familyProblem(d2, d2.byId.animals.get('c1'), d2.byId.animals.get('c2'))?.code).toBe('same_grandparent');
+  });
+
+  it('family check: young of the same outside father are half-siblings, whatever the spelling', () => {
+    const G = (id, sex, mother_id, outside_father, species_id = 'sp-goat') => ({ id, sex, mother_id, father_id: null, outside_father, species_id });
+    const d = farmData({
+      animals: [
+        G('doe1', 'female', null, null), G('doe2', 'female', null, null),
+        G('kid1', 'female', 'doe1', 'Bouc du vendeur'), G('kid2', 'male', 'doe2', '  bouc DU vendeur '), G('kid3', 'male', 'doe2', 'Bouc de Kossi'),
+        G('kid4', 'female', 'doe1', null), G('lamb', 'male', null, 'Bouc du vendeur', 'sp-sheep'), G('kid5', 'female', 'kid1', 'Autre bouc'),
+      ],
+    });
+    const p = (f, m) => familyProblem(d, d.byId.animals.get(f), d.byId.animals.get(m))?.code ?? null;
+    expect(p('kid1', 'kid2')).toBe('same_parent'); // different mothers, same outside father
+    expect(p('kid1', 'kid3')).toBe(null); // another outside father
+    expect(p('kid4', 'kid3')).toBe(null);
+    expect(p('kid5', 'kid2')).toBe('same_grandparent'); // kid2 is the half-brother of kid5's mother
   });
 
   it('tags, expected births, fathers and line colours', () => {

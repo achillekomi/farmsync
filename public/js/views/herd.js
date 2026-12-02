@@ -12,7 +12,7 @@ import { mutate, uuid } from '../sync.js';
 import { can, ENUMS, COUNT_EVENTS } from '../../shared/tables.js';
 import {
   headcount, animalStatus, stageAt, rationToday, careDue, withdrawalUntil, lastWeighing, compareControl, birthsToRegister, eventsOf, nextTag,
-  likelyFather, lineColour, eggStats, matingState,
+  likelyFather, lineColour, eggStats, matingState, outsideFathers,
 } from '../../shared/livestock.js';
 import { newRecord, editRecord, detailRows } from '../ui/record.js';
 import { displayValue, rowName } from '../ui/fields.js';
@@ -300,6 +300,9 @@ export function registerYoung(d, mother, birth) {
        <label class="field"><span>${esc(t('herd.father'))}</span><select class="input" name="father_id"><option value="">${esc(t('herd.fatherUnknown'))}</option>
          ${males.map((m) => `<option value="${esc(m.id)}" ${m.id === father ? 'selected' : ''}>${esc(m.tag)}</option>`).join('')}</select>
          <small class="hint" data-colour>${esc(t('herd.lineOfYoung', { colour: father ? colour(father) : t('herd.noLine') }))}</small></label>
+       <label class="field"><span>${esc(t('col.outside_father'))} <em class="optional">${esc(t('common.optional'))}</em></span><input class="input" name="outside_father" maxlength="60" list="dl-young-outside" autocomplete="off">
+         <datalist id="dl-young-outside">${outsideFathers(d, mother.farm_id, mother.species_id).map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
+         <small class="hint">${esc(t('herd.outsideFatherHint'))}</small></label>
        <div class="card rows young">${tags
          .map(
            (tag, i) => `<div class="row"><input class="input tag" name="tag${i}" value="${esc(tag)}" aria-label="${esc(t('col.tag'))} ${i + 1}">
@@ -318,7 +321,7 @@ export function registerYoung(d, mother, birth) {
     const f = Object.fromEntries(new FormData(form));
     const rows = tags.map((_, i) => ({
       farm_id: mother.farm_id, species_id: mother.species_id, tag: f[`tag${i}`].trim().toUpperCase(), sex: f[`sex${i}`], birth_date: f.birth_date || date,
-      mother_id: mother.id, father_id: f.father_id || null, origin: 'born_here', status: 'present',
+      mother_id: mother.id, father_id: f.father_id || null, outside_father: f.father_id ? null : f.outside_father?.trim() || null, origin: 'born_here', status: 'present',
     }));
     const taken = new Set(d.rows.animals.filter((a) => a.farm_id === mother.farm_id).map((a) => a.tag.toUpperCase()));
     const seen = new Set();

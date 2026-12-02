@@ -44,7 +44,8 @@ const toInput = (rule, v) => {
 
 // One labelled input for `col` of `table`, holding `value`. Options: label, hint,
 // required (for columns a form needs although the table doesn't), filter (which rows a
-// reference may point to), values (the choices of an enum), name (another form name).
+// reference may point to), values (the choices of an enum), name (another form name),
+// suggest (names already used, offered under a text input).
 export function fieldHtml(d, table, col, value, farmId, o = {}) {
   const rule = TABLES[table].cols[col];
   const name = esc(o.name || col);
@@ -68,7 +69,10 @@ export function fieldHtml(d, table, col, value, farmId, o = {}) {
   } else {
     const mode = { int: 'numeric', money: 'numeric', num: 'decimal' }[rule.type];
     const extra = rule.type === 'text' ? ` maxlength="${rule.max}"` : rule.type === 'date' ? ` type="date"${o.max ? ` max="${esc(o.max)}"` : ''}` : '';
-    input = `<input class="input" name="${name}"${mode ? ` inputmode="${mode}"` : ''}${extra} value="${esc(toInput(rule, value))}"${rule.type === 'money' ? ' placeholder="0 F"' : ''}>`;
+    const list = o.suggest?.length ? `dl-${name}` : '';
+    input = `<input class="input" name="${name}"${mode ? ` inputmode="${mode}"` : ''}${extra}${list ? ` list="${list}" autocomplete="off"` : ''} value="${esc(toInput(rule, value))}"${rule.type === 'money' ? ' placeholder="0 F"' : ''}>${
+      list ? `<datalist id="${list}">${o.suggest.map((s) => `<option value="${esc(s)}">`).join('')}</datalist>` : ''
+    }`;
   }
   return `<label class="field"><span>${label}${req ? '' : ` <em class="optional">${esc(t('common.optional'))}</em>`}</span>${input}${hintHtml}</label>`;
 }

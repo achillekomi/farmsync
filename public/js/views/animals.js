@@ -8,7 +8,7 @@ import { today, formatAge, formatNumber } from '../format.js';
 import { isAdmin, roleOn } from '../auth.js';
 import { can, ENUMS } from '../../shared/tables.js';
 import {
-  headcount, animalStatus, stageAt, careDue, birthsToRegister, isActiveBatch, nextTag, lineColour, deathsSince,
+  headcount, animalStatus, stageAt, careDue, birthsToRegister, isActiveBatch, nextTag, lineColour, deathsSince, outsideFathers,
 } from '../../shared/livestock.js';
 import { newRecord } from '../ui/record.js';
 import { rowName } from '../ui/fields.js';

@@ -349,6 +349,9 @@ export const TABLES = {
       birth_date: R.date(),
       mother_id: ref('animals'),
       father_id: ref('animals'),
+      // A father that never lived on the farm (a mother bought already pregnant, a
+      // borrowed male): his name. Young with the same outside father are half-siblings.
+      outside_father: R.text(60),
       origin: R.enum(ENUMS.origin),
       line_colour_id: ref('collar_colours'),
       pen: R.text(40),
@@ -362,7 +365,9 @@ export const TABLES = {
       check: (r) =>
         (r.mother_id && r.mother_id === r.id) || (r.father_id && r.father_id === r.id) || (r.mother_id && r.mother_id === r.father_id)
           ? { code: 'own_parent', message: 'An animal can’t be its own parent' }
-          : notFuture(r.birth_date),
+          : r.father_id && r.outside_father?.trim()
+            ? { code: 'two_fathers', message: 'Choose a father on the farm or a father outside the farm, not both' }
+            : notFuture(r.birth_date),
       siblings: unique('tag', 'tag_taken'),
     }
   ),
