@@ -45,7 +45,9 @@ export const customerCredit = (d, farmId, customerId, day) => receivables(d, far
 // and wages paid from an account go out.
 export function balances(d, farmId, day = null) {
   const upTo = (r) => !day || r.date <= day;
-  const bal = new Map(rowsOf(d, 'money_accounts', farmId).map((a) => [a.id, a.opening_balance || 0]));
+  // A debt account's opening balance is the amount owed on the first day (typed as a
+  // positive amount), so it starts below zero.
+  const bal = new Map(rowsOf(d, 'money_accounts', farmId).map((a) => [a.id, (a.kind === 'supplier_debt' ? -1 : 1) * (a.opening_balance || 0)]));
   const add = (id, n) => id && bal.has(id) && bal.set(id, bal.get(id) + n);
   for (const s of rowsOf(d, 'sales', farmId)) if (upTo(s)) add(s.account_id, s.paid_now || 0);
   for (const r of rowsOf(d, 'repayments', farmId)) if (upTo(r)) add(r.account_id, r.amount);
