@@ -310,3 +310,12 @@ small.warn { color: var(--sun-ink); font-weight: 600; }
 .handover select.input { flex: 1; min-width: 0; }
 .bag-state { flex-wrap: wrap; }
 .bag-state button { flex: 1 1 40%; }
+
+/* Money */
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 16px; }
+.tile-btn { display: flex; align-items: center; gap: 10px; padding: 14px; min-height: 56px; font: inherit; font-weight: 600; color: var(--ink); text-align: left; }
+.tile-btn .i { color: var(--primary); flex: none; }
+.stat b.neg, .row .value.neg { color: var(--danger); }
+.row .value.pos { color: var(--primary); }
+.total { margin: 0 4px 14px; font-weight: 600; }
+.total b.late { color: var(--danger); }

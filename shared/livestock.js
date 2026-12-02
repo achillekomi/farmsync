@@ -111,12 +111,14 @@ export function compareControl(d, target, row, control) {
 // ---------- health plan ----------
 
 // The next care of each line of the health plan: done earlier (and when), due, overdue
-// or soon. A care due before the animal arrived counts as done before arrival.
+// or soon. A care due before a batch arrived, or before a bought animal was recorded,
+// counts as done before.
 export function careDue(d, target, row, day, soonDays = 7) {
   const age = ageOn(target, row, day);
   if (age === null) return [];
   const start = birthDay(target, row);
   const arrivedAt = target === 'batches' ? row.age_at_arrival_days || 0 : 0;
+  const since = target === 'animals' && row.origin !== 'born_here' && row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : null;
   const events = eventsOf(d, target, row.id);
   const out = [];
   for (const plan of d.rows.health_plan.filter((p) => p.species_id === row.species_id)) {
@@ -128,6 +130,13 @@ export function careDue(d, target, row, day, soonDays = 7) {
     } else {
       if (plan.age_days < arrivedAt) continue;
       due = addDays(start, plan.age_days);
+      // An animal bought or recorded when already grown: care that fell before it was
+      // recorded was done elsewhere (or no longer applies); a repeated care comes back
+      // at its next date after that.
+      if (since && due < since) {
+        if (!plan.repeat_every_days) continue;
+        due = addDays(due, Math.ceil(daysBetween(due, since) / plan.repeat_every_days) * plan.repeat_every_days);
+      }
     }
     const left = daysBetween(day, due);
     if (left > soonDays) continue;

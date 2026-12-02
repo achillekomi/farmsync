@@ -14,10 +14,11 @@ import { today } from '../format.js';
 // A new record. `fields` are [column, options] pairs (options as for fieldHtml);
 // `fixed` holds the columns set by the screen (farm, batch, animal…). `prepare(form,
 // row, sheet)` may complete the row or refuse it (throw) before the summary; what it
-// returns is passed to `after(id, row, prepared)`. `mount(sheet)` runs each time the form
-// is shown (also after "Correct").
+// returns is passed to `before(row, prepared)` (rows the record needs, written first)
+// and `after(id, row, prepared)`. `mount(sheet)` runs each time the form is shown (also
+// after "Correct").
 export function newRecord(d, opts) {
-  const { table, farmId, title, intro = '', fields, fixed = {}, values = {}, submit, saved, after, extra = '', prepare, mount } = opts;
+  const { table, farmId, title, intro = '', fields, fixed = {}, values = {}, submit, saved, after, before, extra = '', prepare, mount } = opts;
   const cols = fields.map(([c]) => c);
   const required = fields.filter(([, o]) => o?.required).map(([c]) => c);
   const confirm = !can(table, roleOn(farmId), 'update');
@@ -33,6 +34,7 @@ export function newRecord(d, opts) {
       if (problem) throw problem;
       const save = async () => {
         const id = uuid();
+        await before?.(row, prepared);
         const { farm_id, ...rest } = row;
         await mutate(table, id, { farm_id, ...rest });
         closeSheet();

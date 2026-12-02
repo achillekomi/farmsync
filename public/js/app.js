@@ -14,6 +14,7 @@ import { breedingView } from './views/breeding.js';
 import { todayView } from './views/today.js';
 import { stockView, itemView } from './views/stock.js';
 import { controlView } from './views/control.js';
+import { moneyView, customerView } from './views/money.js';
 import { farmsView } from './views/farms.js';
 import { accountView, signOutFlow } from './views/account.js';
 import { settingsView } from './views/settings.js';
@@ -28,6 +29,8 @@ function goBack() {
   const st = hash.match(/^#\/settings\/([^/]+)\/\w+$/);
   if (st) location.hash = `#/settings/${st[1]}`;
   else if (hash.startsWith('#/settings/')) location.hash = '#/farms';
+  else if (hash === '#/farms') location.hash = '#/me';
+  else if (hash.startsWith('#/customer/')) location.hash = '#/money';
   else if (/^#\/(batch|animal)\//.test(hash) && ui.fromList) history.back();
   else if (hash.startsWith('#/item/')) location.hash = lastTab === '#/today' ? '#/stock' : lastTab;
   else location.hash = (/^#\/(batch|animal)\//.test(hash) && lastTab !== '#/today') || hash === '#/breeding' ? '#/animals' : lastTab;
@@ -62,11 +65,14 @@ async function render(navigated) {
   const m = hash.match(/^#\/(batch|animal)\/(.+)$/);
   const st = hash.match(/^#\/settings\/([^/]+)(?:\/(\w+))?$/);
   const item = hash.match(/^#\/item\/(.+)$/);
-  if (['#/today', '#/animals', '#/stock', '#/farms', '#/me'].includes(hash)) lastTab = hash;
+  const cust = hash.match(/^#\/customer\/(.+)$/);
+  if (['#/today', '#/animals', '#/stock', '#/money', '#/me'].includes(hash)) lastTab = hash;
   if (m) herdView(d, m[1] === 'batch' ? 'batches' : 'animals', m[2], content);
   else if (hash === '#/breeding') breedingView(d, content);
   else if (item) itemView(d, item[1], content);
   else if (hash === '#/control') controlView(d, content);
+  else if (cust) customerView(d, cust[1], content);
+  else if (hash === '#/money') moneyView(d, content);
   else if (hash === '#/stock') stockView(d, content, () => render(false));
   else if (hash === '#/animals') animalsView(d, content, () => render(false));
   else if (st) settingsView(d, st[1], st[2], content);
@@ -78,7 +84,7 @@ async function render(navigated) {
   if (navigated) {
     content.scrollTop = 0;
     content.classList.remove('slide-in');
-    if (m || st || item || hash === '#/reports' || hash === '#/breeding' || hash === '#/control') void content.offsetWidth, content.classList.add('slide-in');
+    if (m || st || item || cust || hash === '#/farms' || hash === '#/reports' || hash === '#/breeding' || hash === '#/control') void content.offsetWidth, content.classList.add('slide-in');
   } else content.scrollTop = scroll;
 }
 
