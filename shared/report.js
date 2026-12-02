@@ -1,0 +1,297 @@
+// The owner's dashboard and the Sunday report, shared by the phone (dashboard, preview,
+// "Share on WhatsApp") and the Worker (the e-mail every Sunday at 19:00). Pure functions
+// over plain rows; texts come from a `t(key, vars)` given by the caller, and numbers are
+// formatted here (French style), so the phone and the e-mail always say the same thing.
+//
+// `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
+
+import { addDays, daysBetween, headcount, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf } from './livestock.js';
+import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit } from './stock.js';
+import { saleAmount, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold } from './money.js';
+import { cycleState, rainBetween, fuelStock, pumpings, labourByActivity } from './fieldwork.js';
+
+const rowsOf = (d, table, farmId) => (d.rows[table] || []).filter((r) => r.farm_id === farmId);
+const round = (n, p = 100) => Math.round(n * p) / p;
+
+// ---------- formats (French style, also used in English: the farm is in Togo) ----------
+
+const group3 = (s) => s.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+export function fmtNumber(n) {
+  if (n === null || n === undefined || !Number.isFinite(Number(n))) return '';
+  const v = round(Number(n));
+  const [i, dec] = String(Math.abs(v)).split('.');
+  return `${v < 0 ? '-' : ''}${group3(i)}${dec ? `,${dec}` : ''}`;
+}
+export const fmtMoney = (n) => `${fmtNumber(Math.round(n || 0))} F`;
+export const fmtDate = (s) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s.split('-').reverse().join('/') : '');
+
+// ---------- activities and margins ----------
+
+// An activity is a species, a crop, or the farm as a whole.
+export const activityKey = (row) => (row?.species_id ? `species:${row.species_id}` : row?.crop_id ? `crop:${row.crop_id}` : 'general');
+export function activityName(d, key, t) {
+  if (key === 'general') return t('report.general');
+  const [kind, id] = key.split(':');
+  return (kind === 'species' ? d.byId.species : d.byId.crops)?.get(id)?.name || '?';
+}
+// Categories that are not costs of an activity: money moved between accounts, the owner
+// putting money in or taking it out, and feed (counted when it is given, at its cost).
+const NOT_A_COST = /transfert|transfer|apport|retrait|contribution|withdrawal/i;
+const FEED_CATEGORY = /aliment|feed/i;
+
+const targetOf = (d, row) => (row.batch_id ? d.byId.batches?.get(row.batch_id) : row.animal_id ? d.byId.animals?.get(row.animal_id) : null);
+
+// The activity a sale belongs to: the species of its batch or animal, the species of the
+// same name as an animal product, else the crop that produced the item, else the farm.
+function saleActivity(d, s) {
+  const target = targetOf(d, s);
+  if (target) return `species:${target.species_id}`;
+  const item = d.byId.items?.get(s.item_id);
+  if (item?.type === 'animal') {
+    const sp = (d.rows.species || []).find((x) => x.farm_id === s.farm_id && x.name === item.name);
+    if (sp) return `species:${sp.id}`;
+  }
+  const h = (d.rows.harvests || []).find((x) => x.item_id === s.item_id);
+  const cycle = h && d.byId.crop_cycles?.get(h.cycle_id);
+  return cycle ? `crop:${cycle.crop_id}` : 'general';
+}
+
+// Income, costs and margin of every activity from the start until `day`. Costs: money
+// spent for the activity, animals bought, feed given (at its average cost), days of work,
+// its share of the pumping fuel, fixed charges due and the investments' share so far.
+// What is for no activity in particular is the "whole farm" line.
+export function margins(d, farm, day) {
+  const out = new Map();
+  const get = (key) => {
+    if (!out.has(key)) out.set(key, { key, income: 0, spent: 0, purchase: 0, feed: 0, labour: 0, water: 0, fixed: 0, investment: 0 });
+    return out.get(key);
+  };
+  const upTo = (r) => !r.date || r.date <= day;
+  for (const s of rowsOf(d, 'sales', farm.id).filter(upTo)) get(saleActivity(d, s)).income += saleAmount(s);
+  for (const c of [...rowsOf(d, 'cash_entries', farm.id), ...rowsOf(d, 'owner_expenses', farm.id)].filter(upTo)) {
+    if (c.direction === 'in' || c.fixed_charge_id) continue; // a fixed charge counts once, as due
+    const cat = d.byId.categories?.get(c.category_id)?.name || '';
+    if (NOT_A_COST.test(cat) || FEED_CATEGORY.test(cat)) continue;
+    get(activityKey(c)).spent += c.amount;
+  }
+  for (const b of rowsOf(d, 'batches', farm.id)) if (b.purchase_cost && (!b.arrival_date || b.arrival_date <= day)) get(`species:${b.species_id}`).purchase += b.purchase_cost;
+  const costs = new Map();
+  for (const m of rowsOf(d, 'stock_movements', farm.id).filter(upTo)) {
+    if (m.type !== 'exit' || !(m.batch_id || m.animal_id)) continue;
+    const item = d.byId.items?.get(m.item_id);
+    if (!isFeed(item)) continue;
+    if (!costs.has(item.id)) costs.set(item.id, averageCost(d, item));
+    const per = costs.get(item.id);
+    const kg = toKg(d, m.unit_id, m.quantity);
+    const target = targetOf(d, m);
+    if (per !== null && kg !== null && target) get(`species:${target.species_id}`).feed += Math.round((kgPerUnit(d, item.usual_unit_id) ? kg : m.quantity) * per);
+  }
+  for (const [key, v] of labourByActivity(d, farm.id, '0000-00-00', day)) get(key).labour += v.cost;
+  for (const c of rowsOf(d, 'fixed_charges', farm.id)) get(activityKey(c)).fixed += chargeState(d, c, day).dueTotal;
+  for (const i of rowsOf(d, 'investments', farm.id)) get(activityKey(i)).investment += investmentShare(i, day).already;
+  // Pumping fuel: the livestock share by the water each species needs, the rest equally
+  // between the irrigated crops growing; nobody to share it with → the whole farm.
+  const fuel = pumpings(d, farm).filter((p) => p.row.date <= day && p.cost).reduce((n, p) => n + p.cost, 0);
+  if (fuel) {
+    const share = farm.livestock_water_share ?? 0.85;
+    const need = new Map();
+    for (const b of rowsOf(d, 'batches', farm.id).filter(isActiveBatch)) need.set(b.species_id, (need.get(b.species_id) || 0) + headcount(d, b));
+    for (const a of rowsOf(d, 'animals', farm.id).filter((x) => isPresent(d, x))) need.set(a.species_id, (need.get(a.species_id) || 0) + 1);
+    const litres = [...need].map(([sp, heads]) => [sp, heads * (d.byId.species?.get(sp)?.water_l_per_head ?? 1)]).filter(([, l]) => l > 0);
+    const total = litres.reduce((n, [, l]) => n + l, 0);
+    const crops = [...new Set(rowsOf(d, 'crop_cycles', farm.id).filter((c) => c.status === 'in_progress' && d.byId.crops?.get(c.crop_id)?.irrigated).map((c) => c.crop_id))];
+    const forAnimals = total ? Math.round(fuel * (crops.length ? share : 1)) : 0;
+    for (const [sp, l] of litres) get(`species:${sp}`).water += Math.round((forAnimals * l) / total);
+    const rest = fuel - forAnimals;
+    if (crops.length) for (const c of crops) get(`crop:${c}`).water += Math.round(rest / crops.length);
+    else if (rest) get('general').water += rest;
+  }
+  return [...out.values()]
+    .map((a) => ({ ...a, costs: a.spent + a.purchase + a.feed + a.labour + a.water + a.fixed + a.investment }))
+    .map((a) => ({ ...a, margin: a.income - a.costs }))
+    .sort((a, b) => (a.key === 'general') - (b.key === 'general') || b.income - a.income);
+}
+
+// ---------- livestock ----------
+
+// A batch's cost per head so far (purchase + feed given at its cost) and its sales.
+export function batchMoney(d, batch, day) {
+  const exits = rowsOf(d, 'stock_movements', batch.farm_id).filter((m) => m.batch_id === batch.id && m.type === 'exit' && m.date <= day);
+  let feed = 0;
+  for (const m of exits) {
+    const item = d.byId.items?.get(m.item_id);
+    const per = item ? averageCost(d, item) : null;
+    const kg = toKg(d, m.unit_id, m.quantity);
+    if (per !== null && kg !== null) feed += kg * per;
+  }
+  const sales = rowsOf(d, 'sales', batch.farm_id).filter((s) => s.batch_id === batch.id && s.date <= day);
+  const cost = (batch.purchase_cost || 0) + Math.round(feed);
+  const heads = batch.initial_headcount + eventsOf(d, 'batches', batch.id).filter((e) => ['birth', 'purchase'].includes(e.type)).reduce((n, e) => n + (e.count || 0), 0);
+  return { cost, feed: Math.round(feed), perHead: heads ? Math.round(cost / heads) : null, sold: sales.reduce((n, s) => n + saleAmount(s), 0), headsSold: sales.reduce((n, s) => n + headsSold(s), 0) };
+}
+
+// "Ready to sell": the target age is reached, or keeping the animals one more day costs
+// more feed than the weight they gain is worth (gain per day × price per kg live).
+export function readyToSell(d, target, row, day, heads) {
+  const sp = d.byId.species?.get(row.species_id);
+  const age = ageOn(target, row, day);
+  if (!sp || age === null) return null;
+  if (sp.target_sale_age_days && age >= sp.target_sale_age_days) return { reason: 'age', age };
+  const ration = rationToday(d, target, row, day, heads);
+  const w0 = expectedWeight(d, row.species_id, age);
+  const w1 = expectedWeight(d, row.species_id, age + 1);
+  const feed = ration?.feedId ? d.byId.items?.get(ration.feedId) : null;
+  const per = feed ? averageCost(d, feed) : null;
+  if (!sp.sale_price_per_kg || w0 === null || w1 === null || per === null || !ration) return null;
+  const gainValue = (w1 - w0) * sp.sale_price_per_kg;
+  const feedCost = (ration.grams / 1000) * per;
+  return feedCost > gainValue ? { reason: 'cost', age, gainValue: Math.round(gainValue), feedCost: Math.round(feedCost) } : null;
+}
+
+// The herd by group then species: heads, births, deaths and sales of the period.
+export function herdSummary(d, farmId, from, to) {
+  const species = rowsOf(d, 'species', farmId);
+  const out = [];
+  for (const sp of species) {
+    const batches = rowsOf(d, 'batches', farmId).filter((b) => b.species_id === sp.id);
+    const animals = rowsOf(d, 'animals', farmId).filter((a) => a.species_id === sp.id);
+    const heads = batches.filter(isActiveBatch).reduce((n, b) => n + headcount(d, b), 0) + animals.filter((a) => isPresent(d, a)).length;
+    const ids = new Set([...batches, ...animals].map((r) => r.id));
+    const events = rowsOf(d, 'livestock_events', farmId).filter((e) => ids.has(e.batch_id || e.animal_id) && e.date >= from && e.date <= to);
+    const count = (type) => events.filter((e) => e.type === type).reduce((n, e) => n + (e.count || 1), 0);
+    const sold = rowsOf(d, 'sales', farmId).filter((s) => ids.has(s.batch_id || s.animal_id) && s.date >= from && s.date <= to).reduce((n, s) => n + headsSold(s), 0);
+    if (!heads && !events.length && !sold) continue;
+    out.push({ species: sp, group: sp.group_name, heads, births: count('birth'), deaths: count('death'), sold });
+  }
+  return out.sort((a, b) => a.group.localeCompare(b.group) || a.species.name.localeCompare(b.species.name));
+}
+
+// ---------- the alerts ----------
+
+// Everything that needs the owner's eye, as { level, text, href } lines.
+export function alertsOf(d, farm, day, t) {
+  const out = [];
+  const add = (text, href = null, level = 'bad') => out.push({ level, text, href });
+  const cash = managerCash(d, farm.id, day);
+  if (farm.cash_alert_threshold != null && cash < farm.cash_alert_threshold) add(t('report.a.cash', { n: fmtMoney(cash), min: fmtMoney(farm.cash_alert_threshold) }), '#/money');
+  for (const r of receivables(d, farm.id, day).filter((x) => x.alert)) add(t('report.a.credit', { name: r.customer.name, n: fmtMoney(r.credit) }), `#/customer/${r.customer.id}`, 'warn');
+  const herd = [
+    ...rowsOf(d, 'batches', farm.id).filter(isActiveBatch).map((b) => ['batches', b, b.code]),
+    ...rowsOf(d, 'animals', farm.id).filter((a) => isPresent(d, a)).map((a) => ['animals', a, a.tag]),
+  ];
+  for (const [target, row, name] of herd) {
+    const href = `#/${target === 'batches' ? 'batch' : 'animal'}/${row.id}`;
+    for (const c of careDue(d, target, row, day).filter((x) => x.state === 'overdue')) add(t('report.a.care', { name, care: c.plan.intervention, date: fmtDate(c.due) }), href);
+    const deaths = deathsSince(d, target, row, day, 7);
+    if (deaths && target === 'batches') add(t('report.a.deaths', { name, n: deaths }), href, 'warn');
+    if (target === 'animals') {
+      const b = birthsToRegister(d, row, day);
+      if (b?.late) add(t('report.a.births', { name, n: b.missing }), href, 'warn');
+    }
+    const ready = readyToSell(d, target, row, day, target === 'batches' ? headcount(d, row) : 1);
+    if (ready) add(t('report.a.ready', { name }), href, 'info');
+  }
+  for (const e of rowsOf(d, 'livestock_events', farm.id).filter((x) => x.date > addDays(day, -7) && x.disease_id && d.byId.diseases?.get(x.disease_id)?.alert))
+    add(t('report.a.disease', { name: d.byId.diseases.get(e.disease_id).name, date: fmtDate(e.date) }), null);
+  const fc = feedControl(d, farm.id, addDays(day, -7));
+  if (fc.length) add(t('report.a.feed', { n: fc.length }), '#/control');
+  // Low stock: one line, however many items (a long list would hide the rest).
+  const moved = new Set(rowsOf(d, 'stock_movements', farm.id).map((m) => m.item_id));
+  const low = rowsOf(d, 'items', farm.id).filter((item) => moved.has(item.id) && stockLevel(d, item, day).low).sort((a, b) => a.name.localeCompare(b.name));
+  if (low.length === 1) add(t('report.a.stock', { name: low[0].name }), `#/item/${low[0].id}`, 'warn');
+  else if (low.length) add(t('report.a.stockMany', { n: low.length, names: low.map((i) => i.name).join(', ') }), '#/stock', 'warn');
+  const fuel = fuelStock(d, farm);
+  if (fuel.low) add(t('report.a.fuel', { n: fmtNumber(fuel.left) }), '#/water', 'warn');
+  for (const p of pumpings(d, farm).filter((x) => x.row.date > addDays(day, -7) && (x.fuelAlert || x.gapAlert)))
+    add(t(p.fuelAlert ? 'report.a.pumpFuel' : 'report.a.pumpGap', { date: fmtDate(p.row.date), n: fmtNumber(p.perTank), usual: fmtNumber(p.usualPerTank), gap: p.gap }), '#/water', 'warn');
+  for (const c of rowsOf(d, 'crop_cycles', farm.id).filter((x) => x.status === 'in_progress'))
+    if (cycleState(d, c, day).late) add(t('report.a.harvest', { name: c.code }), `#/cycle/${c.id}`, 'warn');
+  const reports = rowsOf(d, 'correction_requests', farm.id).filter((r) => r.status === 'open').length;
+  if (reports) add(t('report.a.reports', { n: reports }), '#/reports', 'warn');
+  return out;
+}
+
+// ---------- the Sunday report ----------
+
+const TABLES_ENTERED = ['batches', 'animals', 'livestock_events', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments', 'egg_collections'];
+
+// The week's report for a farm: { farm, from, to, alerts, sections: [{ title, lines }],
+// entries, text }. The week is the 7 days ending on `day` (the Sunday).
+export function weeklyReport(d, farm, day, t) {
+  const from = addDays(day, -6);
+  const inWeek = (r) => r.date >= from && r.date <= day;
+  const alerts = alertsOf(d, farm, day, t).filter((a) => a.level !== 'info');
+  const sections = [];
+  const S = (title, lines) => lines.length && sections.push({ title, lines });
+
+  // Money
+  const money = [];
+  for (const b of balances(d, farm.id, day)) if (b.account.kind !== 'owner_paid' && (b.balance || b.account.kind === 'cash')) money.push(`${b.account.name} : ${fmtMoney(b.balance)}`);
+  money.push(t('report.cash', { n: fmtMoney(managerCash(d, farm.id, day)) }));
+  const salesWeek = rowsOf(d, 'sales', farm.id).filter(inWeek);
+  const spentWeek = [...rowsOf(d, 'cash_entries', farm.id).filter((c) => inWeek(c) && c.direction === 'out' && !OUTSIDE_CASH.includes(d.byId.money_accounts?.get(c.account_id)?.kind)), ...rowsOf(d, 'owner_expenses', farm.id).filter(inWeek)];
+  money.push(t('report.salesWeek', { n: fmtMoney(salesWeek.reduce((n, s) => n + saleAmount(s), 0)), count: salesWeek.length }));
+  money.push(t('report.spentWeek', { n: fmtMoney(spentWeek.reduce((n, c) => n + c.amount, 0)) }));
+  const credits = receivables(d, farm.id, day).filter((r) => r.credit > 0);
+  if (credits.length) money.push(t('report.credits', { n: fmtMoney(credits.reduce((n, r) => n + r.credit, 0)), list: credits.slice(0, 5).map((r) => `${r.customer.name} ${fmtMoney(r.credit)}`).join(', ') }));
+  const debt = supplierDebt(d, farm.id, day);
+  if (debt) money.push(t('report.debt', { n: fmtMoney(debt) }));
+  const month = `${day.slice(0, 8)}01`;
+  const leftMonth = rowsOf(d, 'fixed_charges', farm.id).map((c) => chargeState(d, c, day)).reduce((n, st) => n + Math.max(0, st.left), 0);
+  if (leftMonth) money.push(t('report.chargesLeft', { n: fmtMoney(leftMonth), month: fmtDate(month).slice(3) }));
+  S(t('report.s.money'), money);
+
+  // Livestock
+  const herd = herdSummary(d, farm.id, from, day).map((h) =>
+    t('report.herdLine', { name: h.species.name, heads: fmtNumber(h.heads) }) +
+    [h.births && t('report.births', { n: h.births }), h.deaths && t('report.deaths', { n: h.deaths }), h.sold && t('report.sold', { n: h.sold })].filter(Boolean).map((x) => `, ${x}`).join('')
+  );
+  const ready = alertsOf(d, farm, day, t).filter((a) => a.level === 'info').map((a) => a.text);
+  S(t('report.s.herd'), [...herd, ...ready]);
+
+  // Feed control
+  const fc = feedControl(d, farm.id, from);
+  const fcCount = (codes) => fc.filter((a) => codes.includes(a.code)).length;
+  const feedLines = [
+    fcCount(['bag_missing']) && t('report.bagsMissing', { n: fcCount(['bag_missing']) }),
+    fcCount(['exit_no_photo', 'exit_no_bag', 'exit_unknown_bag']) && t('report.exitsNoProof', { n: fcCount(['exit_no_photo', 'exit_no_bag', 'exit_unknown_bag']) }),
+    fcCount(['weighing_gap']) && t('report.weighingGaps', { n: fcCount(['weighing_gap']) }),
+    fcCount(['count_gap']) && t('report.countGaps', { n: fcCount(['count_gap']) }),
+    fcCount(['bag_over', 'bag_empty_unexplained', 'bag_full_used', 'bag_other_feed']) && t('report.bagProblems', { n: fcCount(['bag_over', 'bag_empty_unexplained', 'bag_full_used', 'bag_other_feed']) }),
+  ].filter(Boolean);
+  const given = rowsOf(d, 'stock_movements', farm.id).filter((m) => inWeek(m) && m.type === 'exit' && isFeed(d.byId.items?.get(m.item_id))).reduce((n, m) => n + (toKg(d, m.unit_id, m.quantity) || 0), 0);
+  S(t('report.s.feed'), [t('report.feedGiven', { n: fmtNumber(round(given, 10)) }), ...(feedLines.length ? feedLines : [t('report.feedOk')])]);
+
+  // Crops
+  if (farm.module_crops !== 0) {
+    const rain = rainBetween(d, farm.id, from, day);
+    const crops = [rain.days ? t(rain.mm !== null ? 'report.rainMm' : 'report.rain', { n: rain.days, mm: fmtNumber(rain.mm) }) : t('report.noRain')];
+    for (const c of rowsOf(d, 'crop_cycles', farm.id).filter((x) => x.status === 'in_progress')) {
+      const st = cycleState(d, c, day);
+      const week = st.harvests.filter(inWeek).reduce((n, h) => n + (toKg(d, h.unit_id, h.quantity) || 0), 0);
+      crops.push(t('report.cycle', { name: c.code, days: st.age, expected: st.expected ? fmtDate(st.expected) : '—' }) + (week ? `, ${t('report.harvestWeek', { n: fmtNumber(round(week, 10)) })}` : ''));
+    }
+    S(t('report.s.crops'), crops);
+  }
+
+  // Water
+  const pumped = pumpings(d, farm).filter((p) => inWeek(p.row));
+  const fuel = fuelStock(d, farm);
+  const water = [t('report.pumpings', { n: pumped.length, tanks: pumped.reduce((n, p) => n + (p.row.tanks_filled || 0), 0) })];
+  if (fuel.usesFuel) water.push(t('report.fuel', { used: fmtNumber(round(pumped.reduce((n, p) => n + (p.row.litres || 0), 0), 10)), left: fmtNumber(fuel.left) }));
+  S(t('report.s.water'), water);
+
+  // Margins since the start
+  const m = margins(d, farm, day).filter((a) => a.income || a.costs);
+  S(t('report.s.margins'), m.map((a) => t('report.marginLine', { name: activityName(d, a.key, t), income: fmtMoney(a.income), costs: fmtMoney(a.costs), margin: fmtMoney(a.margin) })));
+
+  const entries = TABLES_ENTERED.reduce((n, table) => n + rowsOf(d, table, farm.id).filter((r) => r.created_at && new Date(r.created_at).toISOString().slice(0, 10) >= from).length, 0);
+  const head = [t('report.title', { farm: farm.name, from: fmtDate(from), to: fmtDate(day) }), ''];
+  head.push(alerts.length ? t('report.toCheck', { n: alerts.length }) : t('report.nothingUrgent'));
+  for (const a of alerts) head.push(`• ${a.text}`);
+  const body = sections.flatMap((s) => ['', s.title.toUpperCase(), ...s.lines.map((l) => `• ${l}`)]);
+  const tail = ['', entries ? t('report.entries', { n: entries }) : t('report.noEntries')];
+  return { farm, from, to: day, alerts, sections, entries, text: [...head, ...body, ...tail].join('\n') };
+}
+
+export { daysBetween };

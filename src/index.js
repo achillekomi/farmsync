@@ -4,7 +4,7 @@
 import { fail, HttpError } from './http.js';
 import { authenticate, authRoutes, selfRoutes } from './auth.js';
 import { adminRoutes } from './admin.js';
-import { weeklyReports } from './cron.js';
+import { sundayJobs } from './cron.js';
 import { handlePush, handlePull } from './sync.js';
 import { fileRoutes } from './files.js';
 import { json, readJson } from './http.js';
@@ -50,6 +50,6 @@ export default {
   },
 
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(weeklyReports(env, controller.scheduledTime));
+    ctx.waitUntil(sundayJobs(env, controller.scheduledTime));
   },
 };

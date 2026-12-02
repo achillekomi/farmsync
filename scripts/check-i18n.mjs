@@ -22,7 +22,7 @@ for (const table of [...CATALOG_TABLES, 'farms', ...RECORDS]) {
 }
 for (const v of [...Object.values(ENUMS).flat(), ...LANGS]) if (!has(`enum.${v}`)) errors.push(`missing enum.${v}`);
 // Every problem code a registry rule or the family check can return has a message.
-const sources = ['shared/tables.js', 'shared/livestock.js', 'shared/stock.js', 'shared/money.js', 'shared/fieldwork.js'].map((f) => readFileSync(f, 'utf8')).join('\n');
+const sources = ['shared/tables.js', 'shared/livestock.js', 'shared/stock.js', 'shared/money.js', 'shared/fieldwork.js', 'shared/report.js'].map((f) => readFileSync(f, 'utf8')).join('\n');
 for (const m of sources.matchAll(/code: '([a-z_]+)'/g)) if (!has(`err.${m[1]}`) && !has(`family.${m[1]}`) && !has(`fc.${m[1]}`)) errors.push(`missing err.${m[1]}`);
 
 const files = [];

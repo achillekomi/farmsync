@@ -16,6 +16,8 @@ import { rainSheet, harvestSheet } from './crops.js';
 import { pumpingSheet, waterSummary } from './water.js';
 import { attendanceSheet } from './staff.js';
 import { attendanceOn } from '../../shared/fieldwork.js';
+import { alertsOf } from '../../shared/report.js';
+import { boardFarms } from './board.js';
 
 const shownFarms = (d) => (ui.farm && d.farms.some((f) => f.id === ui.farm) ? d.farms.filter((f) => f.id === ui.farm) : d.farms);
 const nameOf = (target, row) => (target === 'batches' ? row.code : row.tag);
@@ -90,7 +92,13 @@ export function todayView(d, content) {
       ${todo.length ? `<div class="group-title">${esc(t('herd.toDo'))}</div><div class="card rows">${todo.join('')}</div>` : ''}
       ${farmWorkHtml(d, farm, day)}`;
   });
-  content.innerHTML = `<p class="hint" style="margin:4px 4px 0">${esc(formatDate(day))}</p>${sections.join('')}`;
+  // The owner's dashboard, with the number of points to check on the farms shown.
+  const owned = boardFarms(d).filter((f) => shownFarms(d).some((s) => s.id === f.id));
+  const points = owned.reduce((n, f) => n + alertsOf(d, f, day, t).filter((a) => a.level !== 'info').length, 0);
+  const board = owned.length
+    ? `<a class="card row" href="#/board" data-board style="margin:8px 0 4px">${icon('coins')}<span class="label"><b style="font-weight:650">${esc(t('board.open'))}</b><small>${esc(t('board.openHint'))}</small></span>${points ? `<span class="status refused">${esc(t('control.alerts', { n: points }))}</span>` : ''}${icon('chev')}</a>`
+    : '';
+  content.innerHTML = `<p class="hint" style="margin:4px 4px 0">${esc(formatDate(day))}</p>${board}${sections.join('')}`;
   content.onclick = null;
   $$('[data-work]', content).forEach(
     (b) =>

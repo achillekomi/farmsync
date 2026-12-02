@@ -787,6 +787,22 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await c.keyboard.press('Escape');
   await shot(c, '30-owner-water');
 
+  // ---------- the owner's dashboard and the weekly report (the manager has none) ----------
+  await tab(b, 'Aujourd’hui');
+  await expect(b.locator('[data-board]')).toHaveCount(0);
+  await tab(c, 'Aujourd’hui');
+  await c.locator('[data-board]').click();
+  await expect(c.locator('#title')).toHaveText('Tableau de bord');
+  await expect(c.locator('.stat').first()).toContainText('23 000 F');
+  await expect(c.locator('[data-margins]')).toContainText('Toute la ferme');
+  const report = c.locator('[data-report]');
+  await expect(report).toContainText('FarmSync — ');
+  await expect(report).toContainText('Argent du gérant : 23 000 F');
+  await expect(c.getByRole('link', { name: 'Partager sur WhatsApp' })).toHaveAttribute('href', /^https:\/\/wa\.me\/\?text=FarmSync/);
+  await shot(c, '31-owner-board');
+  await report.scrollIntoViewIfNeeded();
+  await shot(c, '32-owner-report');
+
   // ---------- the admin sees the template ----------
   await tab(a, 'Fermes');
   await syncNow(a);
