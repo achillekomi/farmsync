@@ -18,9 +18,8 @@ run_worker_first = ["/api/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "farmsync-db"
-# Filled in at deploy time with the id printed by `wrangler d1 create farmsync-db`.
-# Local development and tests don't need a real id.
-database_id = "00000000-0000-0000-0000-000000000000"
+# Production D1 (Western Europe, closest to Lomé). Not a secret.
+database_id = "ede187be-93e3-4bbb-beb5-6f56db65ed0a"
 migrations_dir = "migrations"
 
 [[r2_buckets]]
