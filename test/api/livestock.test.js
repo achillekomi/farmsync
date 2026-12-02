@@ -207,6 +207,21 @@ describe('livestock calculations', () => {
     expect(withdrawalUntil(farmData({ livestock_events: [{ id: 'v', batch_id: 'b1', withdrawal_until: '2026-11-12' }] }), 'batches', b, '2026-11-08')).toBe('2026-11-12');
   });
 
+  it('a sow bought grown: the piglet care is not late, a repeated care comes back at its next date', () => {
+    const plan = [
+      { id: 'iron', species_id: 'sp-pig', intervention: 'Fer injectable', age_days: 3 },
+      { id: 'worms', species_id: 'sp-pig', intervention: 'Déparasitage', age_days: 60, repeat_every_days: 90 },
+    ];
+    const recorded = Date.parse('2026-10-20T09:00:00Z');
+    const sow = { id: 'a1', species_id: 'sp-pig', birth_date: '2024-03-10', origin: 'bought', created_at: recorded };
+    const d = farmData({ animals: [sow], health_plan: plan });
+    // Deworming every 90 days from day 60 (2024-05-09): the next one after 2026-10-20 is 2026-10-26.
+    expect(careDue(d, 'animals', sow, '2026-10-25').map((c) => [c.plan.id, c.due, c.state])).toEqual([['worms', '2026-10-26', 'soon']]);
+    // Born on the farm: everything missed is late.
+    const own = { ...sow, origin: 'born_here' };
+    expect(careDue(farmData({ animals: [own], health_plan: plan }), 'animals', own, '2026-10-25').map((c) => c.plan.id)).toEqual(['iron', 'worms']);
+  });
+
   it('births to register: late after 7 days', () => {
     const sow = { id: 'sow', sex: 'female' };
     const d = farmData({
