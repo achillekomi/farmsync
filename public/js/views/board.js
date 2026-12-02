@@ -5,7 +5,9 @@
 import { $$, esc, icon } from '../ui/dom.js';
 import { setChrome } from '../ui/shell.js';
 import { toast } from '../ui/toast.js';
-import { t } from '../i18n.js';
+import { t, errorText } from '../i18n.js';
+import { apiPost, OfflineError } from '../api.js';
+import { syncNow } from '../sync.js';
 import { today, formatNumber, formatDate, formatMoney } from '../format.js';
 import { roleOn } from '../auth.js';
 import { can } from '../../shared/tables.js';
@@ -30,6 +32,23 @@ export function boardView(d, content) {
   const reports = new Map(farms.map((f) => [f.id, weeklyReport(d, f, day, t)]));
   content.innerHTML = farms.map((farm) => farmBoard(d, farm, day, reports.get(farm.id), farms.length > 1)).join('');
   content.onclick = null;
+  $$('[data-test-mail]', content).forEach(
+    (b) =>
+      (b.onclick = async () => {
+        if (b.disabled) return;
+        b.disabled = true;
+        try {
+          // The server builds the report from what it has: send pending work first.
+          await syncNow().catch(() => {});
+          const res = await apiPost('/api/report/test', { farm_id: b.dataset.testMail });
+          toast(t('board.testSent', { to: res.to.join(', ') }));
+        } catch (e) {
+          toast(e instanceof OfflineError ? t('board.testOffline') : errorText(e));
+        } finally {
+          b.disabled = false;
+        }
+      })
+  );
   $$('[data-copy]', content).forEach(
     (b) =>
       (b.onclick = async () => {
@@ -88,6 +107,7 @@ function farmBoard(d, farm, day, report, many) {
     <pre class="card report-text" data-report>${esc(report.text)}</pre>
     <a class="btn primary block" style="margin-top:10px" href="https://wa.me/?text=${encodeURIComponent(report.text)}" target="_blank" rel="noopener">${icon('share')}${esc(t('board.share'))}</a>
     <button class="btn quiet block" style="margin-top:8px" data-copy="${esc(farm.id)}">${esc(t('board.copy'))}</button>
+    ${['owner', 'admin'].includes(roleOn(farm.id)) ? `<button class="btn quiet block" style="margin-top:8px" data-test-mail="${esc(farm.id)}">${esc(t('board.testMail'))}</button>` : ''}
     <p class="hint" style="margin:8px 4px 0">${esc(t('board.reportHint'))}</p>`;
 }
 

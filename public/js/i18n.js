@@ -193,6 +193,11 @@ const fr = {
 
   // Errors, by the code the server or the phone gives.
   'err.offline': 'Pas de réseau. Votre travail est gardé sur ce téléphone.',
+  'err.mail_no_recipients': 'Ajoutez d’abord qui reçoit le rapport, dans les réglages de la ferme.',
+  'err.mail_no_sender': 'Ajoutez d’abord l’adresse d’envoi du rapport, dans les réglages de la ferme.',
+  'err.mail_recipient_unverified': 'Cloudflare refuse un destinataire : chaque adresse doit d’abord être confirmée (lien reçu par e-mail).',
+  'err.mail_sender_not_ready': 'L’adresse d’envoi n’est pas encore prête dans Cloudflare (domaine à activer pour l’envoi).',
+  'err.mail_failed': 'L’e-mail n’est pas parti ({detail}). Réessayez plus tard.',
   'err.bad_credentials': 'Téléphone, e-mail ou code incorrect',
   'err.locked': 'Trop d’essais. Réessayez dans {retry_after_minutes} min.',
   'err.disabled': 'Ce compte est désactivé. Contactez le propriétaire de la ferme.',
@@ -403,6 +408,11 @@ const en = {
   'app.updateReady': 'A new version is ready. Tap to update.',
   'app.iosHint': 'On iPhone, add the app to your Home Screen (Share, then Add to Home Screen) to keep your data.',
   'err.offline': 'No connection. Your work is saved on this phone.',
+  'err.mail_no_recipients': 'First add who receives the report, in the farm settings.',
+  'err.mail_no_sender': 'First add the address the report is sent from, in the farm settings.',
+  'err.mail_recipient_unverified': 'Cloudflare refused a recipient: each address must first be confirmed (link sent by e-mail).',
+  'err.mail_sender_not_ready': 'The sending address is not ready in Cloudflare yet (the domain must be enabled for sending).',
+  'err.mail_failed': 'The e-mail was not sent ({detail}). Try again later.',
   'err.bad_credentials': 'Phone, email or code is incorrect',
   'err.locked': 'Too many attempts. Try again in {retry_after_minutes} min.',
   'err.disabled': 'This account is turned off. Contact the farm owner.',

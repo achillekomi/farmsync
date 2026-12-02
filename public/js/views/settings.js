@@ -17,7 +17,7 @@ const SECTIONS = [
   ['general', ['name', 'location', 'area_ha', 'owner_name', 'manager_name', 'default_language']],
   ['water', ['water_source', 'pump_type', 'tank_count', 'tank_capacity_l', 'livestock_water_share']],
   ['alerts', ['cash_alert_threshold', 'fuel_alert_threshold_l', 'usage_alert_ratio', 'laying_alert_threshold', 'egg_weight_kg']],
-  ['report', ['report_recipients']],
+  ['report', ['report_recipients', 'report_from']],
   ['modules', ['module_layers', 'module_crops']],
 ];
 

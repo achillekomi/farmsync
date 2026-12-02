@@ -1,14 +1,17 @@
 // Scheduled jobs, Sunday 19:00 Africa/Lome (UTC+0):
 // - the weekly report of each farm (shared/report.js, the same text as the owner's
 //   preview on the phone), kept in R2 under reports/<farm>/<date>.txt and e-mailed to
-//   the farm's report recipients through Brevo when its key is set (Worker secret
-//   BREVO_API_KEY and sender REPORT_FROM, never in a file);
+//   the farm's report recipients from the farm's own address (src/mail.js,
+//   Cloudflare Email Service);
 // - a backup of every table to R2 under backup/<date>/<table>.json (it replaces the
 //   Apps Script backup of the spreadsheet).
 
 import { TABLES } from '../shared/tables.js';
 import { weeklyReport } from '../shared/report.js';
 import { DICTS } from '../public/js/i18n.js';
+import { sendReport } from './mail.js';
+import { json, fail, readJson } from './http.js';
+import { isId } from '../shared/validate.js';
 
 const DAY = 86400000;
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -47,18 +50,6 @@ export async function buildWeeklyReport(env, farm, now) {
   return { farm_id: farm.id, farm: farm.name, week: weekStart(now), day, alerts: report.alerts.length, entries: report.entries, text: report.text };
 }
 
-// Sends one text e-mail through Brevo. Returns true when Brevo accepted it.
-export async function sendMail(env, to, subject, text) {
-  if (!env.BREVO_API_KEY || !env.REPORT_FROM || !to.length) return false;
-  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
-    method: 'POST',
-    headers: { 'api-key': env.BREVO_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({ sender: { email: env.REPORT_FROM, name: 'FarmSync' }, to: to.map((email) => ({ email })), subject, textContent: text }),
-  });
-  if (!res.ok) console.error('report e-mail refused', res.status, await res.text());
-  return res.ok;
-}
-
 export async function weeklyReports(env, now = Date.now()) {
   const { results: farms } = await env.DB.prepare('SELECT * FROM farms WHERE deleted = 0 AND is_template = 0 ORDER BY name').all();
   const reports = [];
@@ -67,10 +58,11 @@ export async function weeklyReports(env, now = Date.now()) {
     try {
       const report = await buildWeeklyReport(env, farm, now);
       await env.FILES.put(`reports/${farm.id}/${report.day}.txt`, report.text, { httpMetadata: { contentType: 'text/plain; charset=utf-8' } });
-      const to = String(farm.report_recipients || '').split(/[\s,;]+/).filter(Boolean);
-      report.sent = await sendMail(env, to, report.text.split('\n')[0], report.text);
+      const mail = await sendReport(env, farm, report.text);
+      report.sent = mail.sent;
+      report.mail = mail;
       reports.push(report);
-      console.log('weekly report', report.farm_id, report.day, report.sent ? 'sent' : 'not sent');
+      console.log('weekly report', report.farm_id, report.day, mail.sent ? 'sent' : `not sent (${mail.code} ${mail.detail || ''})`);
     } catch (err) {
       console.error('weekly report failed', farm.id, err);
     }
@@ -125,4 +117,18 @@ export async function sundayJobs(env, now = Date.now()) {
     console.error('weekly backup failed', err);
   }
   return reports;
+}
+
+// "Send a test e-mail" (owners and admins, online): this week's report as the server
+// sees it now, sent at once to the farm's recipients with [Test] in the subject.
+export async function reportRoutes(req, env, ctx, path, method) {
+  if (path !== '/api/report/test' || method !== 'POST') return null;
+  const { farm_id } = await readJson(req);
+  if (!isId(farm_id) || !(ctx.isAdmin || ctx.roles.get(farm_id) === 'owner')) return fail(403, 'forbidden', 'Only the farm’s owner or an admin can send the report');
+  const farm = await env.DB.prepare('SELECT * FROM farms WHERE id = ? AND deleted = 0 AND is_template = 0').bind(farm_id).first();
+  if (!farm) return fail(404, 'not_found', 'Farm not found');
+  const report = await buildWeeklyReport(env, farm, Date.now());
+  const mail = await sendReport(env, farm, report.text, { test: true });
+  if (!mail.sent) return fail(409, mail.code, `The test e-mail was not sent (${mail.detail || mail.code})`, { detail: mail.detail || '' });
+  return json({ sent: true, to: mail.to });
 }
