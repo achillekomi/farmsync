@@ -1,0 +1,280 @@
+// The "Stock" tab: every product with its level (computed from the movements), an item's
+// movements, adding a movement, and feed made on the farm. The owner's count gaps and
+// feed control live on the Saturday control screen (control.js).
+import { $, $$, esc, icon } from '../ui/dom.js';
+import { setChrome } from '../ui/shell.js';
+import { openSheet, pickSheet } from '../ui/sheet.js';
+import { toast } from '../ui/toast.js';
+import { t } from '../i18n.js';
+import { today, formatNumber, formatDate, formatMoney, relTime } from '../format.js';
+import { userName } from '../data.js';
+import { roleOn } from '../auth.js';
+import { mutate, uuid } from '../sync.js';
+import { can, ENUMS } from '../../shared/tables.js';
+import { stockLevel, stockUnit, formulaNeeds, photosOf, feedControl } from '../../shared/stock.js';
+import { addDays } from '../../shared/livestock.js';
+import { newRecord, editRecord, detailRows } from '../ui/record.js';
+import { rowName } from '../ui/fields.js';
+import { photosHtml, wirePhotos } from '../ui/photos.js';
+import { deleteSheet, historyHtml } from './history.js';
+import { reportsBlockHtml, wireReports } from './reports.js';
+import { ui } from './animals.js';
+
+export const stockUi = { all: false };
+// Movement types in the order people think of them.
+const TYPES = ['entry', 'exit', 'loss', 'consumed_or_given', 'count', 'opening_inventory'];
+
+const farmsWhere = (d, table, op) => d.farms.filter((f) => can(table, roleOn(f.id), op));
+const shownFarms = (d) => (ui.farm && d.farms.some((f) => f.id === ui.farm) ? d.farms.filter((f) => f.id === ui.farm) : d.farms);
+export const unitName = (d, unitId) => (unitId ? d.byId.units.get(unitId)?.name || '?' : 'kg');
+export const qtyText = (d, m) => `${formatNumber(m.quantity)} ${unitName(d, m.unit_id)}`;
+export const controlFarms = (d) => farmsWhere(d, 'feed_bags', 'update');
+
+// "170 kg (3,4 sac 50 kg)", "12 kg", "8 dose".
+export function levelText(d, item, lv) {
+  const usual = lv.unit.usualId ? d.byId.units.get(lv.unit.usualId) : null;
+  if (!lv.unit.kg) return `${formatNumber(lv.level)} ${usual?.name || ''}`.trim();
+  const kg = t('stock.kg', { n: formatNumber(lv.level) });
+  return usual && usual.kg_equivalent !== 1 ? `${kg} (${formatNumber(lv.usual)} ${usual.name})` : kg;
+}
+
+const targetName = (d, m) => (m.batch_id ? d.byId.batches.get(m.batch_id)?.code : m.animal_id ? d.byId.animals.get(m.animal_id)?.tag : null);
+
+export function stockView(d, content, rerender) {
+  const farms = shownFarms(d);
+  const canMove = farmsWhere(d, 'stock_movements', 'create').length > 0;
+  setChrome({ title: t('nav.stock'), tab: 'stock', fab: canMove ? { label: t('stock.add'), onClick: () => addChooser(d) } : null });
+  if (!d.farms.length) {
+    content.innerHTML = `<div class="empty">${icon('box')}<strong>${esc(t('herd.waitingFarmTitle'))}</strong></div>`;
+    return;
+  }
+  const farmIds = new Set(farms.map((f) => f.id));
+  const moved = new Set(d.rows.stock_movements.map((m) => m.item_id));
+  const items = d.rows.items.filter((i) => farmIds.has(i.farm_id) && (stockUi.all || moved.has(i.id)));
+  const chip = (key, label, pressed) => `<button class="chip" data-chip="${esc(key)}" aria-pressed="${pressed}">${esc(label)}</button>`;
+  const chips = `<div class="chips" role="toolbar">${chip('moved', t('stock.inUse'), !stockUi.all)}${chip('all', t('stock.allItems'), stockUi.all)}
+    ${d.farms.length > 1 ? d.farms.map((f) => chip(`farm:${f.id}`, f.name, ui.farm === f.id)).join('') : ''}</div>`;
+
+  // The owner's Saturday control, with what needs his eye.
+  const control = controlFarms(d).filter((f) => farmIds.has(f.id));
+  const alerts = control.reduce((n, f) => n + feedControl(d, f.id, addDays(today(), -28)).length, 0);
+  const controlCard = control.length
+    ? `<a class="card row" href="#/control" style="margin-bottom:12px">${icon('check')}<span class="label"><b style="font-weight:650">${esc(t('control.screen'))}</b><small>${esc(t('control.screenHint'))}</small></span>${alerts ? `<span class="status refused">${esc(t('control.alerts', { n: alerts }))}</span>` : ''}${icon('chev')}</a>`
+    : '';
+
+  const many = d.farms.length > 1 && !ui.farm;
+  const row = (item) => {
+    const has = moved.has(item.id);
+    const lv = stockLevel(d, item);
+    const low = has && lv.low;
+    return `<a class="card item" href="#/item/${esc(item.id)}">
+      <div class="item-body"><div class="item-title">${esc(item.name)}</div>
+      <div class="meta"><span><b>${esc(has ? levelText(d, item, lv) : t('stock.none'))}</b></span>${low ? `<span class="late">${icon('alert')}${esc(t('stock.low'))}</span>` : ''}${many ? `<span>${icon('farm')}${esc(d.farmMap.get(item.farm_id)?.name || '')}</span>` : ''}</div></div>${icon('chev')}</a>`;
+  };
+  const groups = ENUMS.item_type
+    .map((ty) => [ty, items.filter((i) => i.type === ty).sort((a, b) => a.name.localeCompare(b.name))])
+    .filter(([, l]) => l.length);
+  const body = groups.length
+    ? groups.map(([ty, list]) => `<div class="group-title">${esc(t(`enum.${ty}`))}</div><div class="list">${list.map(row).join('')}</div>`).join('')
+    : `<div class="empty">${icon('box')}<strong>${esc(t('stock.emptyTitle'))}</strong>${esc(canMove ? t('stock.emptyText') : '')}</div>`;
+  content.innerHTML = chips + controlCard + body;
+  content.onclick = (e) => {
+    const c = e.target.closest('[data-chip]');
+    if (!c) return;
+    const k = c.dataset.chip;
+    if (k === 'moved') stockUi.all = false;
+    else if (k === 'all') stockUi.all = true;
+    else ui.farm = ui.farm === k.slice(5) ? null : k.slice(5);
+    rerender();
+  };
+}
+
+// "New movement": what kind, then (with several farms) which farm.
+function addChooser(d, itemId = null, farmId = null) {
+  const options = TYPES.map((ty) => [ty, t(`stock.type.${ty}`)]);
+  const madeFarms = farmsWhere(d, 'feed_batches_made', 'create').filter((f) => d.rows.feed_formulas.some((x) => x.farm_id === f.id && x.made_or_bought === 'made'));
+  if (!itemId && madeFarms.length) options.push(['made', t('made.new')]);
+  pickSheet(t('stock.add'), options, null, (type) => {
+    const open = (fid) => (type === 'made' ? madeSheet(d, fid) : movementSheet(d, fid, type, itemId));
+    if (farmId) return open(farmId);
+    const list = type === 'made' ? madeFarms : farmsWhere(d, 'stock_movements', 'create');
+    const chosen = list.find((f) => f.id === ui.farm) || (list.length === 1 && list[0]);
+    if (chosen) return open(chosen.id);
+    pickSheet(t('herd.whichFarm'), list.map((f) => [f.id, f.name]), null, open);
+  });
+}
+
+// A movement of any kind, except feed given to animals (that one, with its bag and
+// photos, starts from "Today" or the batch). The unit follows the product chosen.
+export function movementSheet(d, farmId, type, itemId = null) {
+  const item0 = itemId ? d.byId.items.get(itemId) : null;
+  const fields = [
+    ['date', { value: today() }],
+    ['item_id', { required: true, value: itemId }],
+    ['quantity', { label: t(type === 'count' ? 'stock.counted' : 'col.quantity') }],
+    ['unit_id', { required: true, value: item0?.usual_unit_id || null }],
+  ];
+  if (type === 'entry' || type === 'opening_inventory') fields.push(['total_cost', { hint: t('stock.costHint') }]);
+  if (type === 'entry') fields.push(['supplier_id']);
+  fields.push(['note']);
+  newRecord(d, {
+    table: 'stock_movements',
+    farmId,
+    title: t(`stock.type.${type}`),
+    intro: `<p class="hint" style="margin-top:-8px">${esc(t(`stock.explain.${type}`))}</p>`,
+    fields,
+    fixed: { type },
+    extra: type === 'count' ? '<p class="hint" data-level style="margin:-6px 4px 12px"></p>' : '',
+    saved: t('stock.saved'),
+    mount: (sh) => {
+      const sel = $('[name=item_id]', sh);
+      const unit = $('[name=unit_id]', sh);
+      const level = $('[data-level]', sh);
+      const show = () => {
+        const item = d.byId.items.get(sel.value);
+        if (level) level.textContent = item ? t('stock.expected', { level: levelText(d, item, stockLevel(d, item)) }) : '';
+      };
+      sel.addEventListener('change', () => {
+        const item = d.byId.items.get(sel.value);
+        if (item?.usual_unit_id) unit.value = item.usual_unit_id;
+        show();
+      });
+      show();
+    },
+  });
+}
+
+// Feed made on the farm: the formula says what leaves the stock; the feed made comes in.
+export function madeSheet(d, farmId) {
+  const formulas = (f) => f.made_or_bought === 'made';
+  const preview = (sh) => {
+    const formula = d.byId.feed_formulas.get($('[name=formula_id]', sh).value);
+    const kg = Number(String($('[name=quantity_kg]', sh).value).replace(',', '.'));
+    const box = $('[data-needs]', sh);
+    if (!formula || !(kg > 0)) return (box.innerHTML = '');
+    const lines = formulaNeeds(d, farmId, formula, kg);
+    const cost = lines.reduce((s, l) => s + (l.cost || 0), 0);
+    box.innerHTML = `<div class="group-title" style="margin-top:0">${esc(t('made.needs'))}</div><div class="card rows">${lines
+      .map(
+        (l) => `<div class="row"><span class="label">${esc(l.item ? l.item.name : t(`enum.${l.ingredient}`))}${!l.item ? `<small class="late">${esc(t('made.noItem'))}</small>` : l.available !== null && l.available <= 0 ? `<small class="warn">${esc(t('made.noStock'))}</small>` : l.available !== null && l.available < l.kg ? `<small class="warn">${esc(t('made.short', { kg: formatNumber(l.available) }))}</small>` : ''}</span><span class="value">${esc(t('stock.kg', { n: formatNumber(l.kg) }))}</span></div>`
+      )
+      .join('')}
+      ${cost ? `<div class="row"><span class="label">${esc(t('made.cost'))}</span><span class="value"><b>${esc(formatMoney(cost))}</b></span></div>` : ''}</div>`;
+  };
+  newRecord(d, {
+    table: 'feed_batches_made',
+    farmId,
+    title: t('made.new'),
+    intro: `<p class="hint" style="margin-top:-8px">${esc(t('made.explain'))}</p>`,
+    fields: [['date', { value: today() }], ['formula_id', { required: true, filter: formulas }], ['quantity_kg'], ['note']],
+    extra: '<div data-needs style="margin-bottom:14px"></div>',
+    saved: t('made.saved'),
+    mount: (sh) => {
+      $('[name=formula_id]', sh).addEventListener('change', () => preview(sh));
+      $('[name=quantity_kg]', sh).addEventListener('input', () => preview(sh));
+      preview(sh);
+    },
+    prepare: (f, row) => {
+      const formula = d.byId.feed_formulas.get(row.formula_id);
+      row.feed_id = formula.feed_id;
+      const lines = formulaNeeds(d, farmId, formula, row.quantity_kg);
+      const known = lines.filter((l) => l.cost !== null);
+      row.total_cost = known.length ? known.reduce((s, l) => s + l.cost, 0) : null;
+      return lines;
+    },
+    // The feed made comes into stock and the ingredients go out, linked to this row.
+    after: async (id, row, lines) => {
+      const base = { farm_id: farmId, date: row.date, feed_batch_id: id, unit_id: null };
+      await mutate('stock_movements', uuid(), { ...base, type: 'entry', item_id: row.feed_id, quantity: row.quantity_kg, total_cost: row.total_cost });
+      for (const l of lines.filter((x) => x.item && x.kg > 0)) await mutate('stock_movements', uuid(), { ...base, type: 'exit', item_id: l.item.id, quantity: l.kg });
+    },
+  });
+}
+
+// One product: its level, its movements (newest first), adding one.
+export function itemView(d, id, content) {
+  const item = d.rows.items.find((i) => i.id === id);
+  if (!item) {
+    setChrome({ title: t('nav.stock'), back: true });
+    content.innerHTML = `<div class="empty">${icon('box')}<strong>${esc(t('herd.goneTitle'))}</strong></div>`;
+    return;
+  }
+  setChrome({ title: item.name, back: true });
+  const role = roleOn(item.farm_id);
+  const lv = stockLevel(d, item);
+  const owner = can('feed_bags', role, 'update');
+  const moves = d.rows.stock_movements.filter((m) => m.item_id === id).sort((a, b) => b.date.localeCompare(a.date) || b.created_at - a.created_at);
+  const su = stockUnit(d, item);
+  content.innerHTML = `
+    <div class="detail-title">${esc(item.name)}<small class="sub">${esc(t(`enum.${item.type}`))}</small></div>
+    <div class="stat"><div class="card"><b class="small" data-level>${esc(levelText(d, item, lv))}</b><small>${esc(t('stock.inStore'))}</small></div>
+      ${item.stock_alert_threshold != null ? `<div class="card"><b class="small">${esc(`${formatNumber(item.stock_alert_threshold)} ${unitName(d, su.usualId)}`)}</b><small>${esc(t('stock.alertAt'))}</small></div>` : ''}</div>
+    ${moves.length && lv.low ? `<div class="callout bad"><b>${esc(t('stock.lowText'))}</b></div>` : ''}
+    ${lv.skipped ? `<p class="hint">${esc(t('stock.skipped', { n: lv.skipped }))}</p>` : ''}
+    ${can('stock_movements', role, 'create') ? `<button class="btn primary block big" style="margin-top:16px" data-add>${icon('plus')}${esc(t('stock.add'))}</button>` : ''}
+    ${owner && lv.counts.length ? `<div class="group-title">${esc(t('stock.counts'))}</div><div class="card rows">${lv.counts
+      .slice()
+      .reverse()
+      .map((c) => `<div class="row"><span class="label">${esc(formatDate(c.movement.date))}<small class="${c.alert ? 'late' : ''}">${esc(t('stock.countLine', { counted: formatNumber(c.counted), expected: formatNumber(c.before), gap: signed(c.gap), pct: c.pct === null ? '—' : signed(c.pct) }))}</small></span></div>`)
+      .join('')}</div>` : ''}
+    <div class="group-title">${esc(t('stock.movements'))}</div>
+    ${moves.length ? `<div class="card rows">${moves.map((m) => movementRow(d, m)).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('stock.noMovements'))}</p>`}`;
+  content.onclick = null;
+  const add = $('[data-add]', content);
+  if (add) add.onclick = () => addChooser(d, id, item.farm_id);
+  $$('[data-move]', content).forEach((b) => (b.onclick = () => movementDetail(d, d.byId.stock_movements.get(b.dataset.move))));
+}
+
+const signed = (n) => (n > 0 ? `+${formatNumber(n)}` : formatNumber(n));
+
+export function movementRow(d, m, { withItem = false } = {}) {
+  const bits = [qtyText(d, m)];
+  if (withItem) bits.unshift(d.byId.items.get(m.item_id)?.name || '?');
+  const target = targetName(d, m);
+  if (target) bits.push(t('stock.for', { name: target }));
+  if (m.bag_number) bits.push(t('stock.bagNo', { n: m.bag_number }));
+  const photos = photosOf(d, m.id).length;
+  if (photos) bits.push(t('stock.photos', { n: photos }));
+  if (m.feed_batch_id) bits.push(t('made.short_tag'));
+  if (m.total_cost) bits.push(formatMoney(m.total_cost));
+  if (m.note) bits.push(m.note);
+  const flag = d.rows.correction_requests.some((r) => r.record_id === m.id && r.status === 'open');
+  return `<button class="row" data-move="${esc(m.id)}"><span class="label"><b>${esc(t(`enum.${m.type}`))}</b> ${esc(formatDate(m.date))}${flag ? ` ${icon('flag')}` : ''}
+    <small>${esc(bits.join(' · '))}</small></span>${d.pending.has(m.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}</button>`;
+}
+
+// A movement: its details, photos, when and where it was taken, reports, history.
+export function movementDetail(d, m) {
+  if (!m) return;
+  const role = roleOn(m.farm_id);
+  const made = m.feed_batch_id ? d.byId.feed_batches_made.get(m.feed_batch_id) : null;
+  const cols = ['date', 'type', 'item_id', 'quantity', 'unit_id', 'total_cost', 'supplier_id', 'batch_id', 'animal_id', 'bag_number', 'note'].filter(
+    (c) => m[c] !== null && m[c] !== undefined && m[c] !== ''
+  );
+  const where = [];
+  if (m.captured_at) where.push(`<div class="row"><span class="label">${esc(t('stock.capturedAt'))}</span><span class="value">${esc(new Date(m.captured_at).toLocaleString())}</span></div>`);
+  if (m.gps_lat != null) where.push(`<div class="row"><span class="label">${esc(t('stock.gps'))}</span><span class="value">${esc(`${m.gps_lat.toFixed(5)}, ${m.gps_lng.toFixed(5)}`)}${m.gps_accuracy ? `<small>± ${esc(Math.round(m.gps_accuracy))} m</small>` : ''}</span></div>`);
+  if (m.received_at) where.push(`<div class="row"><span class="label">${esc(t('stock.receivedAt'))}</span><span class="value">${esc(relTime(m.received_at))}</span></div>`);
+  const sh = openSheet(
+    `<h3>${esc(t(`enum.${m.type}`))}, ${esc(formatDate(m.date))}</h3>
+     ${made ? `<p class="hint" style="margin-top:-8px">${esc(t('made.partOf', { date: formatDate(made.date), kg: formatNumber(made.quantity_kg), feed: d.byId.items.get(made.feed_id)?.name || '' }))}</p>` : ''}
+     <div class="card rows">${detailRows(d, 'stock_movements', m, made ? cols.filter((c) => c === 'note') : cols, { labels: { item_id: t('col.item_id') } })}
+       ${made ? cols.filter((c) => c !== 'note').map((c) => `<div class="row"><span class="label">${esc(t(`col.${c}`))}</span><span class="value">${esc(c === 'type' ? t(`enum.${m.type}`) : c === 'item_id' ? d.byId.items.get(m.item_id)?.name || '' : c === 'unit_id' ? unitName(d, m.unit_id) : c === 'total_cost' ? formatMoney(m.total_cost) : c === 'date' ? formatDate(m.date) : formatNumber(m[c]))}</span></div>`).join('') : ''}
+       ${where.join('')}</div>
+     <p class="hint" style="margin:10px 4px 0">${esc(t('herd.createdBy', { who: userName(d, m.created_by), when: relTime(m.created_at) }))}</p>
+     ${photosHtml(d, 'stock_movements', m.id, m.farm_id)}
+     ${reportsBlockHtml(d, made ? 'feed_batches_made' : 'stock_movements', made ? made.id : m.id, m.farm_id)}
+     ${historyHtml(d, 'stock_movements', m.id)}
+     ${made && can('feed_batches_made', role, 'delete') ? `<button class="btn danger block" style="margin-top:16px" data-del-made>${esc(t('made.delete'))}</button>` : ''}
+     ${!made && can('stock_movements', role, 'delete') ? `<button class="btn danger block" style="margin-top:16px" data-del>${esc(t('stock.delete'))}</button>` : ''}`
+  );
+  $$('[data-edit]', sh).forEach((b) => (b.onclick = () => editRecord(d, 'stock_movements', m, [[b.dataset.edit, b.dataset.edit === 'type' ? { values: ENUMS.stock_type } : {}]])));
+  const del = $('[data-del]', sh);
+  if (del) del.onclick = () => deleteSheet('stock_movements', m.id, `${t(`enum.${m.type}`)}, ${formatDate(m.date)}`, () => toast(t('stock.deleted')));
+  const delMade = $('[data-del-made]', sh);
+  if (delMade) delMade.onclick = () => deleteSheet('feed_batches_made', made.id, `${t('made.title')}, ${formatDate(made.date)}`, () => toast(t('made.deleted')));
+  wirePhotos(d, sh, 'stock_movements', m);
+  wireReports(d, sh, made ? 'feed_batches_made' : 'stock_movements', made || m);
+}
+
+export const itemLabel = (d, id) => rowName(d, 'items', d.byId.items.get(id));

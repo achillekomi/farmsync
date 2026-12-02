@@ -1,0 +1,149 @@
+// The "Today" tab: the feed to give to each batch and animal (with the bag number and
+// the two photos), care due and births to register. The first screen of the manager.
+import { $, $$, esc, icon } from '../ui/dom.js';
+import { setChrome } from '../ui/shell.js';
+import { t } from '../i18n.js';
+import { today, formatNumber, formatDate } from '../format.js';
+import { roleOn, isAdmin } from '../auth.js';
+import { can } from '../../shared/tables.js';
+import { careDue, birthsToRegister, isActiveBatch, isPresent, addDays } from '../../shared/livestock.js';
+import { feedingToday, openBags, bagState, feedControl } from '../../shared/stock.js';
+import { newRecord } from '../ui/record.js';
+import { addPhotos } from '../ui/photos.js';
+import { ui } from './animals.js';
+import { controlFarms } from './stock.js';
+
+const shownFarms = (d) => (ui.farm && d.farms.some((f) => f.id === ui.farm) ? d.farms.filter((f) => f.id === ui.farm) : d.farms);
+const nameOf = (target, row) => (target === 'batches' ? row.code : row.tag);
+const hrefOf = (target, row) => `#/${target === 'batches' ? 'batch' : 'animal'}/${row.id}`;
+
+export function todayView(d, content) {
+  setChrome({ title: t('today.title'), tab: 'today' });
+  if (!d.farms.length) {
+    content.innerHTML = `<div class="empty">${icon('farm')}<strong>${esc(isAdmin() ? t('herd.emptyAdminTitle') : t('herd.waitingFarmTitle'))}</strong>${esc(isAdmin() ? t('herd.emptyAdminText') : t('herd.waitingFarmText'))}</div>`;
+    return;
+  }
+  const day = today();
+  const farms = shownFarms(d);
+  const many = farms.length > 1;
+  const sections = farms.map((farm) => {
+    const canFeed = can('stock_movements', roleOn(farm.id), 'create');
+    const feeding = feedingToday(d, farm.id, day);
+    const feedRows = feeding.map((f) => {
+      const done = f.given >= f.ration.kg * 0.9;
+      const feed = d.byId.items.get(f.ration.feedId)?.name || t('today.noFeedSet');
+      return `<div class="row"><a class="label" href="${esc(hrefOf(f.target, f.row))}"><b>${esc(nameOf(f.target, f.row))}</b>
+          <small>${esc(feed)} · ${esc(t('stock.kg', { n: formatNumber(f.ration.kg) }))}${f.given ? ` · ${esc(t('today.given', { n: formatNumber(f.given) }))}` : ''}</small></a>
+        ${done ? `<span class="status done">${icon('check')}${esc(t('today.done'))}</span>` : canFeed ? `<button class="btn small primary" data-feed="${esc(`${f.target}:${f.row.id}`)}">${esc(t('today.give'))}</button>` : ''}</div>`;
+    });
+    // Care due and births to register on the batches and animals present.
+    const herd = [
+      ...d.rows.batches.filter((b) => b.farm_id === farm.id && isActiveBatch(b)).map((b) => ['batches', b]),
+      ...d.rows.animals.filter((a) => a.farm_id === farm.id && isPresent(d, a)).map((a) => ['animals', a]),
+    ];
+    const care = herd.flatMap(([target, row]) => careDue(d, target, row, day).map((c) => ({ ...c, target, row }))).sort((a, b) => a.due.localeCompare(b.due));
+    const births = herd.filter(([target]) => target === 'animals').map(([, a]) => [a, birthsToRegister(d, a, day)]).filter(([, b]) => b);
+    const todo = [
+      ...care.map(
+        (c) => `<a class="row" href="${esc(hrefOf(c.target, c.row))}"><span class="label">${esc(c.plan.intervention)}<small>${esc(nameOf(c.target, c.row))}</small></span>
+          <span class="status ${c.state === 'overdue' ? 'refused' : 'pending'}">${esc(t(c.state === 'overdue' ? 'herd.overdueOn' : 'herd.dueOn', { date: formatDate(c.due) }))}</span>${icon('chev')}</a>`
+      ),
+      ...births.map(
+        ([a, b]) => `<a class="row" href="${esc(hrefOf('animals', a))}"><span class="label">${esc(t('herd.youngToRegister', { n: b.missing }))}<small>${esc(a.tag)}</small></span>
+          ${b.late ? `<span class="status refused">${esc(t('today.late'))}</span>` : ''}${icon('chev')}</a>`
+      ),
+    ];
+    const control = controlFarms(d).some((f) => f.id === farm.id) ? feedControl(d, farm.id, addDays(day, -28)).length : null;
+    return `${many ? `<h2 class="section">${esc(farm.name)}</h2>` : ''}
+      ${control !== null ? `<a class="card row" href="#/control" style="margin:8px 0 4px">${icon('check')}<span class="label"><b style="font-weight:650">${esc(t('control.screen'))}</b><small>${esc(t('control.screenHint'))}</small></span>${control ? `<span class="status refused">${esc(t('control.alerts', { n: control }))}</span>` : ''}${icon('chev')}</a>` : ''}
+      <div class="group-title">${esc(t('today.feed'))}</div>
+      ${feedRows.length ? `<div class="card rows feed-list">${feedRows.join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('today.noFeed'))}</p>`}
+      ${todo.length ? `<div class="group-title">${esc(t('herd.toDo'))}</div><div class="card rows">${todo.join('')}</div>` : ''}`;
+  });
+  content.innerHTML = `<p class="hint" style="margin:4px 4px 0">${esc(formatDate(day))}</p>${sections.join('')}`;
+  content.onclick = null;
+  $$('[data-feed]', content).forEach(
+    (b) =>
+      (b.onclick = () => {
+        const [target, id] = b.dataset.feed.split(':');
+        feedSheet(d, target, d.byId[target].get(id));
+      })
+  );
+}
+
+// Giving feed: the product, the kilos (the rest of today's ration), the number of the
+// bag it comes from, the photo of the bag on the scale and the photo of the feeders.
+// The time and, when the phone allows it, the position are kept with it.
+export function feedSheet(d, target, row) {
+  const day = today();
+  const farmId = row.farm_id;
+  const f = feedingToday(d, farmId, day).find((x) => x.row.id === row.id);
+  const left = f ? Math.max(0, Math.round((f.ration.kg - f.given) * 100) / 100) : null;
+  const bags = openBags(d, farmId, day).sort((a, b) => (b.feed_id === f?.ration.feedId) - (a.feed_id === f?.ration.feedId) || a.bag_number - b.bag_number);
+  const held = { scale: null, feeders: null };
+  let position = null;
+  navigator.geolocation?.getCurrentPosition(
+    (p) => (position = p.coords),
+    () => {},
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 300000 }
+  );
+  const bagSelect = bags.length
+    ? `<label class="field"><span>${esc(t('feed.bag'))}</span><select class="input" name="bag_number"><option value="">${esc(t('feed.chooseBag'))}</option>${bags
+        .map((b) => `<option value="${b.bag_number}">${esc(t('feed.bagOption', { n: b.bag_number, feed: d.byId.items.get(b.feed_id)?.name || '', left: formatNumber(bagState(d, b).left) }))}</option>`)
+        .join('')}</select><small class="hint">${esc(t('feed.bagHint'))}</small></label>`
+    : `<div class="callout" style="margin-bottom:14px">${esc(t('feed.noBags'))}</div>`;
+  const tile = (kind) =>
+    `<label class="tile add photo-slot" data-kind="${kind}">${icon('camera')}<span>${esc(t(`feed.photo.${kind}`))}</span><input type="file" accept="image/*" capture="environment" class="hidden" data-photo="${kind}"></label>`;
+  const showHeld = (sh) => {
+    for (const kind of Object.keys(held)) {
+      const slot = $(`[data-kind=${kind}]`, sh);
+      slot.classList.toggle('done', !!held[kind]);
+      $('img', slot)?.remove();
+      if (held[kind]) {
+        const img = new Image();
+        img.alt = t(`feed.photo.${kind}`);
+        img.src = URL.createObjectURL(held[kind]);
+        slot.prepend(img);
+      }
+    }
+  };
+  newRecord(d, {
+    table: 'stock_movements',
+    farmId,
+    title: t('feed.title', { name: nameOf(target, row) }),
+    intro: `${f ? `<p class="hint" style="margin-top:-8px">${esc(t('feed.ration', { kg: formatNumber(f.ration.kg), given: formatNumber(f.given) }))}</p>` : ''}${bagSelect}`,
+    fields: [
+      ['item_id', { required: true, label: t('feed.product'), value: f?.ration.feedId || bags[0]?.feed_id || null, filter: (i) => i.type === 'feed' }],
+      ['quantity', { label: t('feed.kilos'), value: left || null }],
+      ['note'],
+    ],
+    fixed: { type: 'exit', date: day, unit_id: null, [target === 'batches' ? 'batch_id' : 'animal_id']: row.id },
+    extra: `<div class="group-title" style="margin-top:0">${esc(t('feed.photos'))}</div><div class="files photo-pair">${tile('scale')}${tile('feeders')}</div><p class="hint" style="margin:6px 4px 14px">${esc(t('feed.photosHint'))}</p>`,
+    saved: t('feed.saved'),
+    mount: (sh) => {
+      $$('[data-photo]', sh).forEach(
+        (inp) =>
+          (inp.onchange = () => {
+            held[inp.dataset.photo] = inp.files[0] || held[inp.dataset.photo];
+            inp.value = '';
+            $('.form-error', sh)?.classList.add('hidden');
+            showHeld(sh);
+          })
+      );
+      showHeld(sh);
+    },
+    prepare: (form, r) => {
+      if (bags.length && !form.bag_number) throw Object.assign(new Error('bag'), { code: 'bag_required' });
+      if (!held.scale || !held.feeders) throw Object.assign(new Error('photos'), { code: 'photos_required' });
+      r.bag_number = form.bag_number ? Number(form.bag_number) : null;
+      r.captured_at = Date.now();
+      if (position) Object.assign(r, { gps_lat: position.latitude, gps_lng: position.longitude, gps_accuracy: position.accuracy ?? null });
+      return { ...held };
+    },
+    after: async (id, r, photos) => {
+      const rec = { id, farm_id: farmId };
+      await addPhotos('stock_movements', rec, [photos.scale], null, { kind: 'scale' });
+      await addPhotos('stock_movements', rec, [photos.feeders], null, { kind: 'feeders' });
+    },
+  });
+}

@@ -20,6 +20,7 @@ import { photosHtml, wirePhotos } from '../ui/photos.js';
 import { deleteSheet, historyHtml } from './history.js';
 import { reportsBlockHtml, wireReports } from './reports.js';
 import { matingSheet } from './breeding.js';
+import { feedSheet } from './today.js';
 
 const KEY = { batches: 'batch_id', animals: 'animal_id' };
 const BATCH_COLS = ['species_id', 'code', 'arrival_date', 'age_at_arrival_days', 'initial_headcount', 'plot_id', 'purchase_cost', 'status', 'note'];
@@ -61,6 +62,7 @@ export function herdView(d, target, id, content) {
           <span class="value"><b data-ration>${esc(isBatch ? t('herd.kg', { n: formatNumber(ration.kg) }) : t('herd.grams', { n: formatNumber(ration.grams) }))}</b>${isBatch ? `<small>${esc(t('herd.gramsPerHead', { n: formatNumber(ration.grams) }))}</small>` : ''}</span></div>
         ${st.next ? `<div class="row"><span class="label">${esc(t('herd.nextStage', { stage: st.next.stage }))}</span><span class="value">${esc(formatDate(st.nextDate))}</span></div>` : ''}
         ${weighing ? `<div class="row"><span class="label">${esc(t('herd.lastWeighing', { date: formatDate(weighing.event.date) }))}</span><span class="value">${esc(t('herd.kgEach', { n: formatNumber(weighing.weight) }))}${weighing.gap !== null ? `<small class="${Math.abs(weighing.gap) > 15 ? 'late' : ''}">${esc(t('herd.vsExpected', { gap: signed(weighing.gap), kg: formatNumber(weighing.expected) }))}</small>` : ''}</span></div>` : ''}
+      ${can('stock_movements', role, 'create') ? `<div class="row"><button class="btn primary block" data-give>${esc(t('today.giveFeed'))}</button></div>` : ''}
       </div>`
     : '';
 
@@ -112,6 +114,7 @@ export function herdView(d, target, id, content) {
   $$('[data-edit]', content).forEach((b) => (b.onclick = () => editRecord(d, target, row, [[b.dataset.edit, editOptions(target, b.dataset.edit)]])));
   const on = (sel, fn) => $(sel, content) && ($(sel, content).onclick = fn);
   on('[data-event]', () => eventChooser(d, target, row));
+  on('[data-give]', () => feedSheet(d, target, row));
   on('[data-control]', () => controlSheet(d, target, row));
   on('[data-eggs]', () => eggSheet(d, row));
   on('[data-register]', () => registerYoung(d, row));
@@ -326,7 +329,7 @@ export function registerYoung(d, mother, birth) {
 
 // ---------- control weighings and eggs ----------
 
-function controlSheet(d, target, row) {
+export function controlSheet(d, target, row) {
   newRecord(d, {
     table: 'control_weighings',
     farmId: row.farm_id,

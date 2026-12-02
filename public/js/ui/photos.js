@@ -41,7 +41,8 @@ export function wirePhotos(d, el, table, record) {
 }
 
 // Stores files (compressed photos) for a record; returns how many were saved.
-export async function addPhotos(table, record, files, input) {
+// `fields` adds columns to each attachment (e.g. which photo of a feed exit it is).
+export async function addPhotos(table, record, files, input, fields = {}) {
   if (input) input.value = '';
   let n = 0;
   for (const file of files) {
@@ -50,7 +51,7 @@ export async function addPhotos(table, record, files, input) {
       const id = uuid();
       await storeBlob(id, p.blob, true); // pinned until uploaded
       await mutate('attachments', id, {
-        farm_id: record.farm_id, parent_table: table, parent_id: record.id, name: p.name, mime: p.mime, size: p.blob.size, width: p.width, height: p.height,
+        farm_id: record.farm_id, parent_table: table, parent_id: record.id, name: p.name, mime: p.mime, size: p.blob.size, width: p.width, height: p.height, ...fields,
       });
       toast(t('photos.saved', { size: formatBytes(p.blob.size) }));
       n++;

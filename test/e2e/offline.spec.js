@@ -3,6 +3,9 @@
 // meets once the manager reconnects. The owner adapts the farm's settings and lists,
 // checks a couple of pigs, records the mating and the birth, weighs the broilers
 // himself; the manager reports an error offline and the owner corrects it and answers.
+// Then the feed: the owner hands over numbered bags, the manager gives feed offline with
+// the bag number and two photos, the owner counts the stock, checks the bags and makes
+// feed; the control screen shows what does not add up.
 import { test, expect } from '@playwright/test';
 import { randomBytes, randomInt } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -17,9 +20,7 @@ const localPhone = `9${String(randomInt(0, 1e7)).padStart(7, '0')}`;
 const manager = { name: 'Kossi', phone: `${localPhone.slice(0, 2)} ${localPhone.slice(2, 4)} ${localPhone.slice(4, 6)} ${localPhone.slice(6)}`, pin: String(randomInt(1000, 1000000)) };
 
 // A 2000×1500 BMP (9 MB): big enough that the phone must shrink and re-encode it.
-function bigImage() {
-  const w = 2000;
-  const h = 1500;
+function bigImage(w = 2000, h = 1500, name = 'sacs.bmp') {
   const row = w * 3;
   const size = 54 + row * h;
   const b = Buffer.alloc(size);
@@ -38,7 +39,7 @@ function bigImage() {
       b[o + 1] = (y / 6) & 255;
       b[o + 2] = 90;
     }
-  return { name: 'sacs.bmp', mimeType: 'image/bmp', buffer: b };
+  return { name, mimeType: 'image/bmp', buffer: b };
 }
 
 function watch(page, label, errors) {
@@ -103,7 +104,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await a.getByLabel('E-mail').fill(admin.email);
   await a.getByLabel('Mot de passe').fill(admin.password);
   await a.getByRole('button', { name: 'Créer le compte' }).click();
-  await expect(a.locator('#title')).toHaveText('Animaux');
+  await expect(a.locator('#title')).toHaveText('Aujourd’hui');
 
   // ---------- admin creates two farms ----------
   for (const name of ['SEPOPO Farm', 'Autre ferme']) {
@@ -167,8 +168,10 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await b.getByLabel('Téléphone ou e-mail').fill(manager.phone);
   await b.getByLabel('Code PIN ou mot de passe').fill(manager.pin);
   await b.getByRole('button', { name: 'Se connecter' }).click();
-  await expect(b.locator('#title')).toHaveText('SEPOPO Farm');
+  await expect(b.locator('#title')).toHaveText('Aujourd’hui');
   await synced(b);
+  await tab(b, 'Animaux');
+  await expect(b.locator('#title')).toHaveText('SEPOPO Farm');
   await expect(b.locator('.content')).toContainText('PC-2026-01');
   await expect(b.locator('.content')).not.toContainText('LOT-SECRET'); // only their farm
   await expect(b.locator('html')).toHaveAttribute('lang', 'fr');
@@ -281,7 +284,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(b.locator('.form-error')).toHaveText('Téléphone, e-mail ou code incorrect');
   await b.getByLabel('Code PIN ou mot de passe').fill(manager.pin);
   await b.getByRole('button', { name: 'Se connecter' }).click();
-  await expect(b.locator('#title')).toHaveText('SEPOPO Farm');
+  await expect(b.locator('#title')).toHaveText('Aujourd’hui');
   await expect(badge(b)).toHaveText('Hors ligne');
   await shot(b, '08-offline-signin');
   await B.setOffline(false);
@@ -294,7 +297,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await c.getByLabel('Téléphone ou e-mail').fill(owner.email);
   await c.getByLabel('Code PIN ou mot de passe').fill(owner.password);
   await c.getByRole('button', { name: 'Se connecter' }).click();
-  await expect(c.locator('#title')).toHaveText('SEPOPO Farm');
+  await expect(c.locator('#title')).toHaveText('Aujourd’hui');
   await synced(c);
   await tab(c, 'Fermes');
   await c.getByRole('link', { name: 'Réglages de SEPOPO Farm' }).click();
@@ -474,6 +477,110 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await b.getByRole('link', { name: /Mes erreurs signalées/ }).click();
   await expect(b.locator('[data-report-id] .status')).toHaveText('Corrigé');
   await shot(b, '17-manager-answer');
+
+  // ---------- stock: the owner's opening inventory and the week's numbered bags ----------
+  await tab(c, 'Stock');
+  await expect(c.locator('.content')).toContainText('Rien en stock pour l’instant');
+  await fab(c);
+  await sheet(c).getByRole('button', { name: 'Inventaire de départ' }).click();
+  await sheet(c).locator('select[name=item_id]').selectOption({ label: 'Aliment démarrage chair' });
+  await expect(sheet(c).locator('select[name=unit_id] option:checked')).toHaveText('sac 50 kg'); // the product's usual unit
+  await sheet(c).locator('input[name=quantity]').fill('4');
+  await sheet(c).locator('input[name=total_cost]').fill('60000');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('.item', { hasText: 'Aliment démarrage chair' })).toContainText('200 kg (4 sac 50 kg)');
+
+  await c.getByRole('link', { name: /^Contrôle du samedi/ }).click();
+  await c.getByRole('button', { name: 'Remettre l’aliment de la semaine' }).click();
+  // 198 broilers: 10,49 kg a day × 7 = 73,4 kg: 2 bags of starter feed.
+  const starterLine = sheet(c).locator('.handover .row', { hasText: 'Aliment démarrage chair', has: c.locator('input[name^="n_"]') });
+  await expect(starterLine).toContainText('73,4 kg pour 7 jours');
+  await expect(starterLine.locator('input')).toHaveValue('2');
+  await expect(sheet(c).locator('[data-numbers]')).toContainText('Numéros 1 à');
+  await sheet(c).getByRole('button', { name: 'Enregistrer les sacs' }).click();
+  await expect(c.locator('#toast')).toContainText('Sacs n° 1 à');
+  const bagRow = (n) => c.locator('[data-bag]', { hasText: new RegExp(`Sac n° ${n}(?!\\d)`) });
+  await expect(bagRow(1)).toContainText('À contrôler');
+  await synced(c);
+
+  // ---------- the manager gives feed offline: bag number and two photos ----------
+  await syncNow(b);
+  await tab(b, 'Stock');
+  await expect(b.locator('.content')).not.toContainText('Contrôle du samedi'); // the owner's only
+  await expect(b.locator('.item', { hasText: 'Aliment démarrage chair' })).toContainText('200 kg');
+  await B.setOffline(true);
+  await tab(b, 'Aujourd’hui');
+  const pc = b.locator('.feed-list .row', { hasText: 'PC-2026-01' });
+  await expect(pc).toContainText('Aliment démarrage chair · 10,49 kg');
+  await pc.getByRole('button', { name: 'Donner' }).click();
+  await expect(sheet(b).locator('h3')).toHaveText('Aliment pour PC-2026-01');
+  await expect(sheet(b).locator('input[name=quantity]')).toHaveValue('10,49');
+  await sheet(b).locator('input[name=quantity]').fill('10,5');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b).locator('.form-error')).toHaveText('Choisissez le numéro du sac');
+  await sheet(b).locator('select[name=bag_number]').selectOption('1');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b).locator('.form-error')).toHaveText('Prenez les deux photos : le sac sur la balance et les mangeoires');
+  await sheet(b).locator('input[data-photo=scale]').setInputFiles(bigImage(800, 600, 'balance.bmp'));
+  await sheet(b).locator('input[data-photo=feeders]').setInputFiles(bigImage(800, 600, 'mangeoires.bmp'));
+  await expect(sheet(b).locator('.photo-slot.done')).toHaveCount(2);
+  await shot(b, '19-manager-feed');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b)).toContainText('Vérifiez avant d’enregistrer');
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(pc).toContainText('Donné');
+  await expect(badge(b)).toHaveText('Hors ligne, 5 en attente'); // the exit, two photo details, two photo files
+  await shot(b, '20-manager-today');
+  await B.setOffline(false);
+  await synced(b);
+  await tab(b, 'Stock');
+  await expect(b.locator('.item', { hasText: 'Aliment démarrage chair' })).toContainText('189,5 kg (3,79 sac 50 kg)');
+
+  // ---------- Saturday: the owner counts, checks the bags and sees what does not add up ----------
+  await syncNow(c);
+  await expect(bagRow(1)).toContainText('10,5 kg sortis, reste 39,5 kg');
+  await bagRow(1).click();
+  await expect(sheet(c)).toContainText('Sorti d’après les saisies10,5 kg');
+  await sheet(c).getByRole('button', { name: 'Entamé' }).click();
+  await expect(c.locator('#toast')).toContainText('Sac n° 1 contrôlé');
+  await bagRow(2).click();
+  await sheet(c).getByRole('button', { name: 'Manquant' }).click();
+  await c.getByRole('button', { name: 'Compter le stock' }).click();
+  await sheet(c).getByRole('button', { name: 'Aliment démarrage chair' }).click();
+  await expect(sheet(c)).toContainText('il devrait y avoir 189,5 kg (3,79 sac 50 kg)');
+  await sheet(c).locator('input[name=quantity]').fill('3');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  const toCheck = c.locator('[data-alert]');
+  await expect(toCheck.filter({ hasText: 'Sac n° 2 manquant' })).toHaveCount(1);
+  await expect(toCheck.filter({ hasText: 'Aliment démarrage chair : compté 150, attendu 189,5 (-21 %)' })).toHaveCount(1);
+  await expect(toCheck.filter({ hasText: 'PC-2026-01 : votre pesée est à +20 % de celle du gérant' })).toHaveCount(1);
+  await expect(toCheck.filter({ hasText: 'Sortie sans' })).toHaveCount(0); // bag and photos were there
+  await synced(c);
+  await shot(c, '21-owner-control');
+
+  // The feed exit carries its photos, the time on the phone and the time it reached the server.
+  await c.locator('#back').click();
+  await c.locator('.item', { hasText: 'Aliment démarrage chair' }).click();
+  await c.locator('[data-move]', { hasText: 'Sortie' }).click();
+  await expect(sheet(c)).toContainText('PC-2026-01');
+  await expect(sheet(c).locator('.tile[data-att]')).toHaveCount(2);
+  await expect(sheet(c)).toContainText('Reçu par le serveur');
+  await c.keyboard.press('Escape');
+
+  // ---------- feed made on the farm: the formula takes the ingredients out ----------
+  await tab(c, 'Stock');
+  await fab(c);
+  await sheet(c).getByRole('button', { name: 'Fabriquer de l’aliment' }).click();
+  await sheet(c).locator('select[name=formula_id]').selectOption({ label: 'Aliment porc croissance' });
+  await sheet(c).locator('input[name=quantity_kg]').fill('100');
+  await expect(sheet(c).locator('[data-needs]')).toContainText('Maïs grain');
+  await shot(c, '22-owner-feed-made');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('#toast')).toContainText('Fabrication enregistrée');
+  await tab(c, 'Stock');
+  await expect(c.locator('.item', { hasText: 'Aliment porc croissance' })).toContainText('100 kg (2 sac 50 kg)');
+  await expect(c.locator('.item', { hasText: 'Maïs grain' })).toContainText('kg');
+  await synced(c);
 
   // ---------- the admin sees the template ----------
   await tab(a, 'Fermes');
