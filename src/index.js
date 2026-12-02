@@ -8,6 +8,7 @@ import { sundayJobs, reportRoutes } from './cron.js';
 import { handlePush, handlePull } from './sync.js';
 import { fileRoutes } from './files.js';
 import { json, readJson } from './http.js';
+import { brandedAsset } from './brand.js';
 
 async function api(req, env, url) {
   const path = url.pathname;
@@ -46,7 +47,7 @@ export default {
         return fail(500, 'server_error', 'Server error. Try again.');
       }
     }
-    return env.ASSETS.fetch(req);
+    return brandedAsset(req, env, url);
   },
 
   async scheduled(controller, env, ctx) {

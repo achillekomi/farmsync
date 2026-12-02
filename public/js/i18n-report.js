@@ -34,7 +34,7 @@ export const fr = {
   'board.copied': 'Texte copié',
   'board.reportHint': 'Envoyé aussi par e-mail chaque dimanche à 19 h aux destinataires choisis dans les réglages.',
 
-  'report.title': 'FarmSync — {farm}, semaine du {from} au {to}',
+  'report.title': '{farm} — semaine du {from} au {to}',
   'report.toCheck': '⚠️ À VÉRIFIER ({n})',
   'report.nothingUrgent': '✅ Rien d’urgent',
   'report.general': 'Toute la ferme',
@@ -120,7 +120,7 @@ export const en = {
   'board.copied': 'Text copied',
   'board.reportHint': 'Also e-mailed every Sunday at 19:00 to the recipients chosen in the settings.',
 
-  'report.title': 'FarmSync — {farm}, week of {from} to {to}',
+  'report.title': '{farm} — week of {from} to {to}',
   'report.toCheck': '⚠️ TO CHECK ({n})',
   'report.nothingUrgent': '✅ Nothing urgent',
   'report.general': 'Whole farm',
