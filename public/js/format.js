@@ -54,3 +54,11 @@ export function formatNumber(n) {
   if (n === null || n === undefined || n === '' || !Number.isFinite(Number(n))) return '';
   return Number(n).toLocaleString(intlLocale(), { maximumFractionDigits: 2 }).replace(/ | /g, ' ');
 }
+
+// An age in days, as people say it: "17 j", "5 mois", "2 ans".
+export function formatAge(days) {
+  if (days === null || days === undefined) return '';
+  if (days < 60) return t('age.days', { n: days });
+  if (days < 730) return t('age.months', { n: Math.floor(days / 30.4) });
+  return t('age.years', { n: Math.floor(days / 365.25) });
+}

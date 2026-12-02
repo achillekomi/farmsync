@@ -1,0 +1,351 @@
+// One batch or one animal: headcount, age, stage and ration of the day, care due, its
+// events, the owner's control weighings, eggs, photos, error reports and history.
+import { $, $$, esc, icon } from '../ui/dom.js';
+import { setChrome } from '../ui/shell.js';
+import { openSheet, closeSheet, pickSheet } from '../ui/sheet.js';
+import { toast } from '../ui/toast.js';
+import { t } from '../i18n.js';
+import { today, formatAge, formatNumber, formatDate, formatMoney, relTime } from '../format.js';
+import { userName } from '../data.js';
+import { roleOn } from '../auth.js';
+import { mutate, uuid } from '../sync.js';
+import { can, ENUMS, COUNT_EVENTS } from '../../shared/tables.js';
+import {
+  headcount, animalStatus, stageAt, rationToday, careDue, withdrawalUntil, lastWeighing, compareControl, birthsToRegister, eventsOf, nextTag,
+  likelyFather, lineColour, eggStats, matingState,
+} from '../../shared/livestock.js';
+import { newRecord, editRecord, detailRows } from '../ui/record.js';
+import { displayValue, rowName } from '../ui/fields.js';
+import { photosHtml, wirePhotos } from '../ui/photos.js';
+import { deleteSheet, historyHtml } from './history.js';
+import { reportsBlockHtml, wireReports } from './reports.js';
+import { matingSheet } from './breeding.js';
+
+const KEY = { batches: 'batch_id', animals: 'animal_id' };
+const BATCH_COLS = ['species_id', 'code', 'arrival_date', 'age_at_arrival_days', 'initial_headcount', 'plot_id', 'purchase_cost', 'status', 'note'];
+const ANIMAL_COLS = ['species_id', 'tag', 'sex', 'birth_date', 'origin', 'mother_id', 'father_id', 'line_colour_id', 'pen', 'status', 'note'];
+
+const gone = (content, title) => {
+  setChrome({ title, back: true });
+  content.innerHTML = `<div class="empty">${icon('paw')}<strong>${esc(t('herd.goneTitle'))}</strong>${esc(t('herd.goneText'))}</div>`;
+};
+
+export function herdView(d, target, id, content) {
+  const row = d.rows[target].find((r) => r.id === id);
+  if (!row) return gone(content, t('nav.animals'));
+  const day = today();
+  const role = roleOn(row.farm_id);
+  const farm = d.farmMap.get(row.farm_id);
+  const sp = d.byId.species.get(row.species_id);
+  const isBatch = target === 'batches';
+  setChrome({ title: isBatch ? t('herd.batchTitle', { code: row.code }) : t('herd.animalTitle', { tag: row.tag }), back: true });
+
+  const heads = isBatch ? headcount(d, row) : null;
+  const st = stageAt(d, target, row, day);
+  const ration = rationToday(d, target, row, day, heads);
+  const status = isBatch ? row.status : animalStatus(d, row);
+  const care = careDue(d, target, row, day);
+  const withdrawal = withdrawalUntil(d, target, row, day);
+  const weighing = lastWeighing(d, target, row);
+  const canEvent = can('livestock_events', role, 'create');
+  const owner = can('control_weighings', role, 'create');
+
+  const stats = `<div class="stat">
+    ${isBatch ? `<div class="card"><b data-heads>${esc(formatNumber(heads))}</b><small>${esc(t('herd.headsNow'))}</small></div>` : `<div class="card"><b>${esc(t(`enum.${row.sex}`))}</b><small>${esc(t(`enum.${status}`))}</small></div>`}
+    <div class="card"><b>${esc(st.age === null ? '—' : formatAge(st.age))}</b><small>${esc(t('herd.age'))}</small></div>
+    <div class="card"><b class="small">${esc(st.stage?.stage || '—')}</b><small>${esc(t('herd.stage'))}</small></div></div>`;
+
+  const feed = ration && (status === 'active' || status === 'present')
+    ? `<div class="card rows">
+        <div class="row"><span class="label">${esc(t('herd.rationToday'))}<small>${esc(ration.feedId ? rowName(d, 'items', d.byId.items.get(ration.feedId)) : '')}</small></span>
+          <span class="value"><b data-ration>${esc(isBatch ? t('herd.kg', { n: formatNumber(ration.kg) }) : t('herd.grams', { n: formatNumber(ration.grams) }))}</b>${isBatch ? `<small>${esc(t('herd.gramsPerHead', { n: formatNumber(ration.grams) }))}</small>` : ''}</span></div>
+        ${st.next ? `<div class="row"><span class="label">${esc(t('herd.nextStage', { stage: st.next.stage }))}</span><span class="value">${esc(formatDate(st.nextDate))}</span></div>` : ''}
+        ${weighing ? `<div class="row"><span class="label">${esc(t('herd.lastWeighing', { date: formatDate(weighing.event.date) }))}</span><span class="value">${esc(t('herd.kgEach', { n: formatNumber(weighing.weight) }))}${weighing.gap !== null ? `<small class="${Math.abs(weighing.gap) > 15 ? 'late' : ''}">${esc(t('herd.vsExpected', { gap: signed(weighing.gap), kg: formatNumber(weighing.expected) }))}</small>` : ''}</span></div>` : ''}
+      </div>`
+    : '';
+
+  const alerts = [
+    ...care.map((c) => `<div class="row"><span class="label">${esc(c.plan.intervention)}<small>${esc(c.lastDone ? t('herd.careLast', { date: formatDate(c.lastDone) }) : '')}</small></span>
+      <span class="status ${c.state === 'overdue' ? 'refused' : 'pending'}">${esc(t(c.state === 'overdue' ? 'herd.overdueOn' : 'herd.dueOn', { date: formatDate(c.due) }))}</span>
+      ${canEvent ? `<button class="btn small" data-care="${esc(c.plan.id)}">${esc(t('herd.careDone'))}</button>` : ''}</div>`),
+    withdrawal ? `<div class="row"><span class="label">${icon('alert')} ${esc(t('herd.noSaleBefore', { date: formatDate(withdrawal) }))}</span></div>` : '',
+  ].filter(Boolean);
+
+  const births = !isBatch && birthsToRegister(d, row, day);
+  const young = !isBatch ? d.rows.animals.filter((a) => a.mother_id === row.id || a.father_id === row.id) : [];
+  const matings = !isBatch ? d.rows.matings.filter((m) => m.female_id === row.id || m.male_id === row.id).sort((a, b) => b.date.localeCompare(a.date)) : [];
+
+  const events = eventsOf(d, target, id).sort((a, b) => b.date.localeCompare(a.date) || b.created_at - a.created_at);
+  const controls = owner ? d.rows.control_weighings.filter((c) => c[KEY[target]] === id).sort((a, b) => b.date.localeCompare(a.date)) : [];
+  const eggs = isBatch && farm?.module_layers ? d.rows.egg_collections.filter((e) => e.batch_id === id).sort((a, b) => b.date.localeCompare(a.date)) : null;
+
+  content.innerHTML = `
+    ${d.rows.correction_requests.some((r) => r.record_id === id && r.status === 'open') ? `<p class="flag-note">${icon('flag')}${esc(t('reports.flag'))}</p>` : ''}
+    <div class="detail-title">${esc(isBatch ? row.code : row.tag)}<small class="sub">${esc([sp?.name, isBatch && row.plot_id ? displayValue(d, target, 'plot_id', row.plot_id) : null].filter(Boolean).join(' · '))}</small></div>
+    ${stats}
+    ${births ? `<div class="callout ${births.late ? 'bad' : ''}"><b>${esc(t('herd.youngToRegister', { n: births.missing }))}</b>${esc(births.late ? ` ${t('herd.youngLate', { date: formatDate(births.date) })}` : '')}
+      ${can('animals', role, 'create') ? `<button class="btn primary block" style="margin-top:10px" data-register>${esc(t('herd.registerYoung'))}</button>` : ''}</div>` : ''}
+    ${feed}
+    ${alerts.length ? `<div class="group-title">${esc(t('herd.toDo'))}</div><div class="card rows">${alerts.join('')}</div>` : ''}
+    ${canEvent ? `<button class="btn primary block big" style="margin-top:16px" data-event>${icon('plus')}${esc(t('herd.addEvent'))}</button>` : ''}
+    ${eggs ? `<button class="btn quiet block" style="margin-top:8px" data-eggs>${esc(t('eggs.add'))}</button>` : ''}
+    ${owner ? `<button class="btn quiet block" style="margin-top:8px" data-control>${icon('scale')}${esc(t('control.add'))}</button>` : ''}
+    ${!isBatch && row.sex === 'female' && can('matings', role, 'create') ? `<button class="btn quiet block" style="margin-top:8px" data-mating>${icon('heart')}${esc(t('breeding.new'))}</button>` : ''}
+
+    <div class="group-title">${esc(t('herd.events'))}</div>
+    ${events.length ? `<div class="card rows">${events.map((e) => eventRow(d, e)).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('herd.noEvents'))}</p>`}
+    ${controls.length ? `<div class="group-title">${esc(t('control.title'))}</div><div class="card rows">${controls.map((c) => controlRow(d, target, row, c)).join('')}</div>` : ''}
+    ${eggs && eggs.length ? `<div class="group-title">${esc(t('eggs.title'))}</div><div class="card rows">${eggs.slice(0, 14).map((e) => eggRow(d, row, heads, e)).join('')}</div>` : ''}
+    ${!isBatch && (young.length || matings.length) ? familyHtml(d, row, young, matings) : ''}
+
+    <div class="group-title">${esc(t('herd.details'))}</div>
+    <div class="card rows">${detailRows(d, target, row, isBatch ? BATCH_COLS : ANIMAL_COLS)}
+      ${!isBatch && lineColour(d, row) && !row.line_colour_id ? `<div class="row"><span class="label">${esc(t('herd.lineFromFather'))}</span><span class="value">${esc(rowName(d, 'collar_colours', d.byId.collar_colours.get(lineColour(d, row))))}</span></div>` : ''}
+    </div>
+    ${photosHtml(d, target, id, row.farm_id)}
+    ${reportsBlockHtml(d, target, id, row.farm_id)}
+    ${historyHtml(d, target, id)}
+    ${can(target, role, 'delete') ? `<button class="btn danger block" style="margin-top:24px" data-delete>${esc(isBatch ? t('herd.deleteBatch') : t('herd.deleteAnimal'))}</button>` : ''}
+    <p class="hint" style="text-align:center;margin-top:16px">${esc(t('herd.createdBy', { who: userName(d, row.created_by), when: relTime(row.created_at) }))}${d.pending.has(id) ? ` ${esc(t('herd.notSent'))}` : ''}</p>`;
+
+  content.onclick = null;
+  $$('[data-edit]', content).forEach((b) => (b.onclick = () => editRecord(d, target, row, [[b.dataset.edit, editOptions(target, b.dataset.edit)]])));
+  const on = (sel, fn) => $(sel, content) && ($(sel, content).onclick = fn);
+  on('[data-event]', () => eventChooser(d, target, row));
+  on('[data-control]', () => controlSheet(d, target, row));
+  on('[data-eggs]', () => eggSheet(d, row));
+  on('[data-register]', () => registerYoung(d, row));
+  on('[data-mating]', () => matingSheet(d, row.farm_id, { female_id: row.id }));
+  $$('[data-care]', content).forEach((b) => (b.onclick = () => careSheet(d, target, row, b.dataset.care)));
+  $$('[data-event-id]', content).forEach((b) => (b.onclick = () => eventDetail(d, d.byId.livestock_events.get(b.dataset.eventId))));
+  on('[data-delete]', () =>
+    deleteSheet(target, id, isBatch ? row.code : row.tag, () => {
+      toast(t('herd.deleted'));
+      location.hash = '#/animals';
+    })
+  );
+  wirePhotos(d, content, target, row);
+  wireReports(d, content, target, row);
+}
+
+const signed = (n) => (n > 0 ? `+${n}` : String(n));
+const editOptions = (target, col) =>
+  col === 'mother_id' ? { filter: (a) => a.sex === 'female' } : col === 'father_id' ? { filter: (a) => a.sex === 'male' } : col === 'species_id' ? { filter: (s) => (target === 'batches' ? s.tracking !== 'individual' : s.tracking !== 'batch') } : {};
+
+// One line of the event list: date, what, how many, details.
+function eventRow(d, e) {
+  const bits = [];
+  if (e.count) bits.push(t('herd.nHeads', { n: formatNumber(e.count) }));
+  if (e.average_weight_kg) bits.push(t('herd.kgEach', { n: formatNumber(e.average_weight_kg) }));
+  if (e.health_plan_id) bits.push(d.byId.health_plan.get(e.health_plan_id)?.intervention || '');
+  if (e.disease_id) bits.push(rowName(d, 'diseases', d.byId.diseases.get(e.disease_id)));
+  if (e.product_id) bits.push(rowName(d, 'items', d.byId.items.get(e.product_id)));
+  if (e.cost) bits.push(formatMoney(e.cost));
+  if (e.note) bits.push(e.note);
+  const flag = d.rows.correction_requests.some((r) => r.record_id === e.id && r.status === 'open');
+  return `<button class="row" data-event-id="${esc(e.id)}"><span class="label"><b>${esc(t(`enum.${e.type}`))}</b> ${esc(formatDate(e.date))}${flag ? ` ${icon('flag')}` : ''}
+    <small>${esc(bits.filter(Boolean).join(' · '))}</small></span>${d.pending.has(e.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}</button>`;
+}
+
+function controlRow(d, target, row, c) {
+  const cmp = compareControl(d, target, row, c);
+  const parts = [];
+  if (cmp.manager) parts.push(t('control.vsManager', { kg: formatNumber(cmp.manager.average_weight_kg), date: formatDate(cmp.manager.date), gap: signed(cmp.gapManager) }));
+  if (cmp.expected) parts.push(t('control.vsExpected', { kg: formatNumber(cmp.expected), gap: signed(cmp.gapExpected) }));
+  const bad = Math.abs(cmp.gapManager ?? 0) > 15;
+  return `<div class="row"><span class="label"><b>${esc(t('herd.kgEach', { n: formatNumber(c.average_weight_kg) }))}</b> ${esc(formatDate(c.date))}${c.sample_count ? ` · ${esc(t('control.sample', { n: c.sample_count }))}` : ''}
+    <small class="${bad ? 'late' : ''}">${esc(parts.join(' · '))}</small></span></div>`;
+}
+
+function eggRow(d, batch, heads, e) {
+  const s = eggStats(d, batch, heads, e);
+  return `<div class="row"><span class="label">${esc(formatDate(e.date))}<small>${esc(t('eggs.line', { good: s.good, broken: e.eggs_broken || 0, trays: s.trays }))}</small></span>
+    <span class="value">${s.rate !== null ? esc(t('eggs.rate', { pct: Math.round(s.rate * 100) })) : ''}</span></div>`;
+}
+
+function familyHtml(d, row, young, matings) {
+  const name = (id) => d.byId.animals.get(id)?.tag || '?';
+  return `<div class="group-title">${esc(t('herd.family'))}</div><div class="card rows">
+    ${matings
+      .map((m) => {
+        const s = matingState(d, m);
+        const other = m.female_id === row.id ? m.male_id : m.female_id;
+        return `<a class="row" href="#/animal/${esc(other)}"><span class="label">${esc(t('breeding.matingWith', { tag: name(other), date: formatDate(m.date) }))}
+          <small>${esc(s.born ? t('breeding.born') : s.expected ? t('breeding.expected', { date: formatDate(s.expected) }) : '')}</small></span>${icon('chev')}</a>`;
+      })
+      .join('')}
+    ${young.length ? `<div class="row"><span class="label">${esc(t('herd.young', { n: young.length }))}<small>${esc(young.map((a) => a.tag).sort().join(', '))}</small></span></div>` : ''}
+  </div>`;
+}
+
+// ---------- events ----------
+
+// The columns asked for each kind of event (beyond the date).
+function eventFields(d, target, row, type) {
+  const heads = target === 'batches';
+  const count = (label) => ['count', { required: heads && COUNT_EVENTS.includes(type), label }];
+  const plan = ['health_plan_id', { filter: (p) => p.species_id === row.species_id, label: t('event.planLabel') }];
+  const date = ['date', { value: today() }];
+  switch (type) {
+    case 'birth':
+      return [date, ['count', { required: true, label: t('event.youngBorn') }], ['note']];
+    case 'death':
+      return [date, ...(heads ? [count(t('event.deadCount'))] : []), ['disease_id', { label: t('event.cause') }], ['symptoms'], ['note']];
+    case 'illness':
+      return [date, ...(heads ? [count(t('event.sickCount'))] : []), ['disease_id'], ['symptoms'], ['product_id', { filter: (i) => i.type === 'vet_product' }], ['cost'], ['withdrawal_until'], ['note']];
+    case 'vaccine':
+    case 'deworming':
+    case 'care':
+      return [date, plan, ['product_id', { filter: (i) => i.type === 'vet_product' }], ...(heads ? [count(t('event.treatedCount'))] : []), ['cost'], ['withdrawal_until'], ['note']];
+    case 'weighing':
+      return [date, ['average_weight_kg', { required: true }], ...(heads ? [['count', { label: t('event.weighedCount') }]] : []), ['note']];
+    case 'purchase':
+      return [date, count(t('event.boughtCount')), ['cost'], ['note']];
+    default: // culling, consumed or given
+      return [date, ...(heads ? [count()] : []), ['note']];
+  }
+}
+
+// Which kinds of event make sense here: births only on a female.
+function eventTypes(target, row) {
+  return ENUMS.event_type.filter((ty) => (ty === 'birth' ? target === 'animals' && row.sex === 'female' : ty === 'purchase' ? target === 'batches' : true));
+}
+
+function eventChooser(d, target, row) {
+  pickSheet(t('herd.addEvent'), eventTypes(target, row).map((ty) => [ty, t(`enum.${ty}`)]), null, (type) => eventSheet(d, target, row, type));
+}
+
+export function eventSheet(d, target, row, type, values = {}) {
+  newRecord(d, {
+    table: 'livestock_events',
+    farmId: row.farm_id,
+    title: t('event.title', { what: t(`enum.${type}`), name: target === 'batches' ? row.code : row.tag }),
+    fields: eventFields(d, target, row, type),
+    fixed: { [KEY[target]]: row.id, type },
+    values,
+    saved: t('event.saved'),
+    after: (id, saved) => {
+      // A birth: register the young right away (also offered later on the mother).
+      if (type === 'birth') setTimeout(() => registerYoung(d, row, saved), 300);
+    },
+  });
+}
+
+// A care of the health plan, done today.
+function careSheet(d, target, row, planId) {
+  const plan = d.byId.health_plan.get(planId);
+  const type = /vers|parasit|deworm/i.test(plan?.intervention || '') ? 'deworming' : /vaccin/i.test(plan?.intervention || '') ? 'vaccine' : 'care';
+  eventSheet(d, target, row, type, { health_plan_id: planId, product_id: plan?.product_id || null, count: target === 'batches' ? headcount(d, row) : null });
+}
+
+function eventDetail(d, e) {
+  if (!e) return;
+  const role = roleOn(e.farm_id);
+  const cols = ['date', 'type', 'count', 'average_weight_kg', 'health_plan_id', 'product_id', 'disease_id', 'symptoms', 'cost', 'withdrawal_until', 'note'].filter(
+    (c) => e[c] !== null && e[c] !== undefined && e[c] !== ''
+  );
+  const sh = openSheet(
+    `<h3>${esc(t(`enum.${e.type}`))}, ${esc(formatDate(e.date))}</h3>
+     <div class="card rows">${detailRows(d, 'livestock_events', e, cols)}</div>
+     <p class="hint" style="margin:10px 4px 0">${esc(t('herd.createdBy', { who: userName(d, e.created_by), when: relTime(e.created_at) }))}</p>
+     ${photosHtml(d, 'livestock_events', e.id, e.farm_id)}
+     ${reportsBlockHtml(d, 'livestock_events', e.id, e.farm_id)}
+     ${historyHtml(d, 'livestock_events', e.id)}
+     ${can('livestock_events', role, 'delete') ? `<button class="btn danger block" style="margin-top:16px" data-del>${esc(t('event.delete'))}</button>` : ''}`
+  );
+  $$('[data-edit]', sh).forEach((b) => (b.onclick = () => editRecord(d, 'livestock_events', e, [[b.dataset.edit, b.dataset.edit === 'type' ? { values: ENUMS.event_type } : {}]])));
+  const del = $('[data-del]', sh);
+  if (del) del.onclick = () => deleteSheet('livestock_events', e.id, `${t(`enum.${e.type}`)}, ${formatDate(e.date)}`, () => toast(t('event.deleted')));
+  wirePhotos(d, sh, 'livestock_events', e);
+  wireReports(d, sh, 'livestock_events', e);
+}
+
+// ---------- births ----------
+
+// Registers the young of a birth: tags proposed in order, sex, father (from the last
+// mating), the line colour comes from the father.
+export function registerYoung(d, mother, birth) {
+  const day = today();
+  const pending = birthsToRegister(d, mother, day);
+  const n = Math.min(20, birth?.count ?? pending?.missing ?? 0);
+  if (!n) return;
+  const date = birth?.date || pending?.date || day;
+  const sp = d.byId.species.get(mother.species_id);
+  const father = likelyFather(d, mother.id, date);
+  const tags = [];
+  for (let i = 0; i < n; i++) tags.push(nextTag(d, mother.farm_id, sp, date.slice(0, 4), tags));
+  const males = d.rows.animals.filter((a) => a.farm_id === mother.farm_id && a.sex === 'male' && a.species_id === mother.species_id);
+  const colour = (id) => {
+    const c = lineColour(d, d.byId.animals.get(id));
+    return c ? rowName(d, 'collar_colours', d.byId.collar_colours.get(c)) : t('herd.noLine');
+  };
+  const sh = openSheet(
+    `<h3>${esc(t('herd.registerTitle', { n, tag: mother.tag }))}</h3>
+     <p class="hint" style="margin-top:-8px">${esc(t('herd.registerExplain'))}</p>
+     <form novalidate>
+       <label class="field"><span>${esc(t('herd.bornOn'))}</span><input class="input" type="date" name="birth_date" max="${esc(day)}" value="${esc(date)}"></label>
+       <label class="field"><span>${esc(t('herd.father'))}</span><select class="input" name="father_id"><option value="">${esc(t('herd.fatherUnknown'))}</option>
+         ${males.map((m) => `<option value="${esc(m.id)}" ${m.id === father ? 'selected' : ''}>${esc(m.tag)}</option>`).join('')}</select>
+         <small class="hint" data-colour>${esc(t('herd.lineOfYoung', { colour: father ? colour(father) : t('herd.noLine') }))}</small></label>
+       <div class="card rows young">${tags
+         .map(
+           (tag, i) => `<div class="row"><input class="input tag" name="tag${i}" value="${esc(tag)}" aria-label="${esc(t('col.tag'))} ${i + 1}">
+           <select class="input" name="sex${i}" aria-label="${esc(t('col.sex'))} ${i + 1}">${ENUMS.sex.map((s) => `<option value="${s}">${esc(t(`enum.${s}`))}</option>`).join('')}</select></div>`
+         )
+         .join('')}</div>
+       <p class="form-error hidden" role="alert"></p>
+       <button class="btn primary block" type="submit" style="margin-top:14px">${esc(t('herd.registerSave', { n }))}</button>
+     </form>`
+  );
+  const form = $('form', sh);
+  form.father_id.onchange = () => ($('[data-colour]', sh).textContent = t('herd.lineOfYoung', { colour: form.father_id.value ? colour(form.father_id.value) : t('herd.noLine') }));
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const err = $('.form-error', form);
+    const f = Object.fromEntries(new FormData(form));
+    const rows = tags.map((_, i) => ({
+      farm_id: mother.farm_id, species_id: mother.species_id, tag: f[`tag${i}`].trim().toUpperCase(), sex: f[`sex${i}`], birth_date: f.birth_date || date,
+      mother_id: mother.id, father_id: f.father_id || null, origin: 'born_here', status: 'present',
+    }));
+    const taken = new Set(d.rows.animals.filter((a) => a.farm_id === mother.farm_id).map((a) => a.tag.toUpperCase()));
+    const seen = new Set();
+    for (const r of rows) {
+      const bad = !/^[A-Z]{1,2}\d{2}-\d{2,4}$/.test(r.tag) ? 'field_invalid' : taken.has(r.tag) || seen.has(r.tag) ? 'tag_taken' : null;
+      if (bad) {
+        err.textContent = t(`err.${bad}`, { value: r.tag, field: t('col.tag') });
+        err.classList.remove('hidden');
+        return;
+      }
+      seen.add(r.tag);
+    }
+    for (const r of rows) await mutate('animals', uuid(), r);
+    closeSheet();
+    toast(t('herd.youngSaved', { n: rows.length }));
+  };
+}
+
+// ---------- control weighings and eggs ----------
+
+function controlSheet(d, target, row) {
+  newRecord(d, {
+    table: 'control_weighings',
+    farmId: row.farm_id,
+    title: t('control.titleFor', { name: target === 'batches' ? row.code : row.tag }),
+    intro: `<p class="hint" style="margin-top:-8px">${esc(t('control.explain'))}</p>`,
+    fields: [['date', { value: today() }], ['average_weight_kg'], ...(target === 'batches' ? [['sample_count']] : []), ['note']],
+    fixed: { [KEY[target]]: row.id },
+    saved: t('control.saved'),
+  });
+}
+
+function eggSheet(d, batch) {
+  newRecord(d, {
+    table: 'egg_collections',
+    farmId: batch.farm_id,
+    title: t('eggs.titleFor', { code: batch.code }),
+    fields: [['date', { value: today() }], ['eggs_collected'], ['eggs_broken'], ['note']],
+    fixed: { batch_id: batch.id },
+    saved: t('eggs.saved'),
+  });
+}
+

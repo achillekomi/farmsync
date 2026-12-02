@@ -25,21 +25,12 @@ export async function loadAll() {
     users,
     userMap: byId(users),
     members: rows.farm_members,
-    tasks: rows.tasks,
-    comments: rows.comments,
-    notes: rows.farm_notes,
     attachments: rows.attachments,
     pending,
   };
 }
 
 export const userName = (d, id) => (id === currentUser()?.id ? t('common.you') : d.userMap.get(id)?.name || t('common.someone'));
-
-// People who work on a farm (for "Assign to").
-export function farmPeople(d, farmId) {
-  const ids = new Set(d.members.filter((m) => m.farm_id === farmId).map((m) => m.user_id));
-  return d.users.filter((u) => ids.has(u.id) && u.active).sort((a, b) => a.name.localeCompare(b.name));
-}
 
 // Oldest first by when it was written; ties (and anything unsent, seq 0) by arrival order.
 const seqOf = (r) => r.seq || Number.MAX_SAFE_INTEGER;
