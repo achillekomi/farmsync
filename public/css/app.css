@@ -329,3 +329,25 @@ small.warn { color: var(--sun-ink); font-weight: 600; }
 
 /* The weekly report as it will be sent: plain text, wrapped, selectable. */
 .report-text { margin: 0; padding: 14px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); user-select: text; -webkit-user-select: text; }
+
+/* Collar labels: a grid on screen, about 6 x 3 cm each on paper. */
+.qr-sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.qr-label { display: flex; align-items: center; gap: 8px; padding: 8px; background: #fff; color: #111; border: 1px dashed #9aa; border-radius: 8px; break-inside: avoid; }
+.qr-label svg.qr { width: 72px; height: 72px; flex: none; }
+.qr-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.qr-text b { font-size: 20px; letter-spacing: -0.01em; line-height: 1.1; }
+.qr-text small { font-size: 12px; color: #444; }
+.qr-colour { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; }
+.qr-colour i { width: 22px; height: 12px; border-radius: 3px; border: 1px solid #555; }
+.scan-box { position: relative; border-radius: 14px; overflow: hidden; background: #000; aspect-ratio: 1; }
+.scan-box video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scan-frame { position: absolute; inset: 18%; border: 3px solid #fff; border-radius: 12px; box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.35); pointer-events: none; }
+@media print {
+  @page { margin: 10mm; }
+  body { background: #fff !important; }
+  .header, .tabbar, .fab, .no-print, #toast, .backdrop, .sheet { display: none !important; }
+  #app, .content { display: block !important; height: auto !important; overflow: visible !important; max-width: none !important; padding: 0 !important; }
+  .qr-sheet { grid-template-columns: repeat(3, 60mm); gap: 4mm; }
+  .qr-label { height: 28mm; box-sizing: border-box; border-color: #999; }
+  .qr-label svg.qr { width: 24mm; height: 24mm; }
+}

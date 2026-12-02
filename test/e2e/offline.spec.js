@@ -803,6 +803,20 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await report.scrollIntoViewIfNeeded();
   await shot(c, '32-owner-report');
 
+  // ---------- collar labels with QR codes, and a scanned collar's link ----------
+  await tab(c, 'Animaux');
+  await c.locator('[data-labels]').click();
+  await expect(c.locator('#title')).toHaveText('Étiquettes QR');
+  const p2 = c.locator('.qr-label', { hasText: 'P24-02' });
+  await expect(p2).toContainText('Rouge'); // the line colour, printed next to the number
+  await expect(p2.locator('svg.qr')).toHaveAttribute('aria-label', 'P24-02');
+  await expect(c.locator('[data-print]')).toContainText('Imprimer');
+  await shot(c, '33-owner-labels');
+  await c.evaluate(() => (location.hash = '#/q/p24-02'));
+  await expect(c.locator('#title')).toHaveText('Animal P24-02');
+  await c.evaluate(() => (location.hash = '#/q/X99-99'));
+  await expect(c.locator('.content')).toContainText('Aucun animal ni lot « X99-99 »');
+
   // ---------- the admin sees the template ----------
   await tab(a, 'Fermes');
   await syncNow(a);
