@@ -679,6 +679,114 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   });
   expect(ownerRows).toBe(0);
 
+  // ---------- the owner lists the workers ----------
+  await tab(c, 'Fermes');
+  await c.getByRole('link', { name: 'Réglages de SEPOPO Farm' }).click();
+  await c.getByRole('link', { name: /^Ouvriers/ }).click();
+  for (const [wName, pay, rate] of [['Yao', 'daily', '2000'], ['Koffi', 'monthly', '']]) {
+    await fab(c);
+    await sheet(c).locator('input[name=name]').fill(wName);
+    await sheet(c).locator('select[name=role]').selectOption(pay === 'daily' ? 'worker' : 'guard');
+    await sheet(c).locator('select[name=pay_type]').selectOption(pay);
+    if (rate) await sheet(c).locator('input[name=daily_rate]').fill(rate);
+    await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(c.locator('.content')).toContainText(wName);
+  }
+  await synced(c);
+
+  // ---------- the manager in the field, offline: rain, a crop and its harvest, pumping, fuel, the roll call ----------
+  await syncNow(b);
+  await B.setOffline(true);
+  await tab(b, 'Aujourd’hui');
+  const confirm = async () => {
+    await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+    await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  };
+  await b.locator('[data-work^="rain:"]').click();
+  await sheet(b).locator('select[name=strength]').selectOption('strong');
+  await sheet(b).locator('input[name=mm]').fill('18');
+  await confirm();
+  await expect(b.locator('#toast')).toContainText('Pluie enregistrée');
+
+  await b.getByRole('link', { name: /^Cultures et pluie/ }).click();
+  await expect(b.locator('[data-rain-week]')).toHaveText('1 jour(s), 18 mm');
+  await fab(b);
+  await sheet(b).getByRole('button', { name: 'Nouvelle culture' }).click();
+  await sheet(b).locator('select[name=crop_id]').selectOption({ label: 'Maïs' });
+  await expect(sheet(b).locator('input[name=code]')).toHaveValue(`MAIS-${todayIso.slice(0, 4)}-1`);
+  await sheet(b).locator('input[name=sowing_date]').fill(addDays(todayIso, -110));
+  await sheet(b).locator('input[name=area_m2]').fill('2500');
+  await confirm();
+  await expect(b.locator('#title')).toHaveText(`MAIS-${todayIso.slice(0, 4)}-1`);
+  await expect(b.locator('.content')).toContainText('La date de première récolte est passée');
+  await b.getByRole('button', { name: 'Récolte' }).click();
+  await expect(sheet(b).locator('select[name=item_id] option:checked')).toHaveText('Maïs grain');
+  await expect(sheet(b).locator('select[name=unit_id] option:checked')).toHaveText('bassine');
+  await sheet(b).locator('input[name=quantity]').fill('6');
+  await confirm();
+  await expect(b.locator('[data-harvested]')).toHaveText('120 kg'); // 6 basins of 20 kg
+  await expect(b.locator('.content')).not.toContainText('La date de première récolte est passée');
+  await shot(b, '26-manager-crop');
+
+  await tab(b, 'Aujourd’hui');
+  await b.getByRole('link', { name: /^Eau et carburant/ }).click();
+  await fab(b);
+  await sheet(b).getByRole('button', { name: 'Achat de carburant' }).click();
+  await sheet(b).locator('input[name=litres]').fill('20');
+  await sheet(b).locator('input[name=purchase_cost]').fill('14000');
+  await confirm();
+  await expect(b.locator('[data-fuel]')).toHaveText('20 L');
+  await tab(b, 'Aujourd’hui');
+  await b.locator('[data-work^="pump:"]').click();
+  await expect(sheet(b)).toContainText('La ferme en a 3');
+  await sheet(b).locator('input[name=tanks_filled]').fill('3');
+  await sheet(b).locator('input[name=pumping_hours]').fill('2');
+  await sheet(b).locator('input[name=litres]').fill('3');
+  await confirm();
+  await expect(b.locator('.content')).toContainText('Pompé aujourd’hui · 17 L de carburant');
+
+  await b.locator('[data-work^="roll:"]').click();
+  await sheet(b).locator('.row.roll', { hasText: 'Yao' }).getByRole('button', { name: 'Journée' }).click();
+  await sheet(b).locator('.row.roll', { hasText: 'Koffi' }).getByRole('button', { name: '½' }).click();
+  await sheet(b).locator('input[name=task]').fill('Sarclage');
+  await sheet(b).locator('select[name=crop_id]').selectOption({ label: 'Maïs' });
+  await shot(b, '27-manager-roll-call');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b)).toContainText('une demi-journée');
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('#toast')).toContainText('2 présence(s) enregistrée(s)');
+  await expect(b.locator('.content')).toContainText('1,5 journée(s) de travail aujourd’hui');
+  await shot(b, '28-manager-today-farm');
+  await B.setOffline(false);
+  await synced(b);
+  // The harvest is in the stock, without a second entry.
+  await tab(b, 'Stock');
+  await expect(b.locator('.item', { hasText: 'Maïs grain' })).toContainText('68 kg'); // 120 kg harvested − 52 kg used for the pig feed made earlier
+
+  // ---------- the owner: wages due, pay, fuel per pumping ----------
+  await syncNow(c);
+  await tab(c, 'Aujourd’hui');
+  await c.getByRole('link', { name: /^Personnel/ }).click();
+  await expect(c.locator('.item', { hasText: 'Yao' })).toContainText('reste 2 000 F');
+  await c.locator('.item', { hasText: 'Yao' }).click();
+  await c.getByRole('button', { name: 'Payer un employé' }).click();
+  await expect(sheet(c).locator('input[name=amount]')).toHaveValue('2 000');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('[data-left]')).toHaveText('0 F');
+  await synced(c);
+  await shot(c, '29-owner-worker');
+  await tab(c, 'Argent');
+  await expect(c.locator('[data-cash]')).toHaveText('23 000 F'); // 39 000 − 14 000 of fuel − 2 000 of wages
+  await expect(c.locator('.content')).toContainText('Paie · Yao');
+  await tab(c, 'Aujourd’hui');
+  await c.getByRole('link', { name: /^Eau et carburant/ }).click();
+  await expect(c.locator('[data-fuel]')).toHaveText('17 L');
+  await c.locator('[data-f]', { hasText: '3 polytank(s)' }).click();
+  await expect(sheet(c)).toContainText('Carburant par polytank1 L');
+  await expect(sheet(c)).toContainText('Coût du carburant2 100 F');
+  await c.keyboard.press('Escape');
+  await shot(c, '30-owner-water');
+
   // ---------- the admin sees the template ----------
   await tab(a, 'Fermes');
   await syncNow(a);

@@ -11,7 +11,9 @@ import { userName } from '../data.js';
 import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
 import { can, ENUMS } from '../../shared/tables.js';
-import { stockLevel, stockUnit, formulaNeeds, photosOf, feedControl } from '../../shared/stock.js';
+import { stockLevel, stockUnit, formulaNeeds, photosOf, feedControl, movementsOf } from '../../shared/stock.js';
+import { moneyDetail } from './money.js';
+import { harvestDetail } from './crops.js';
 import { addDays } from '../../shared/livestock.js';
 import { newRecord, editRecord, detailRows } from '../ui/record.js';
 import { rowName } from '../ui/fields.js';
@@ -49,7 +51,7 @@ export function stockView(d, content, rerender) {
     return;
   }
   const farmIds = new Set(farms.map((f) => f.id));
-  const moved = new Set(d.rows.stock_movements.map((m) => m.item_id));
+  const moved = new Set([...d.rows.stock_movements, ...d.rows.harvests, ...d.rows.sales.filter((x) => !x.batch_id && !x.animal_id)].map((m) => m.item_id));
   const items = d.rows.items.filter((i) => farmIds.has(i.farm_id) && (stockUi.all || moved.has(i.id)));
   const chip = (key, label, pressed) => `<button class="chip" data-chip="${esc(key)}" aria-pressed="${pressed}">${esc(label)}</button>`;
   const chips = `<div class="chips" role="toolbar">${chip('moved', t('stock.inUse'), !stockUi.all)}${chip('all', t('stock.allItems'), stockUi.all)}
@@ -203,7 +205,7 @@ export function itemView(d, id, content) {
   const role = roleOn(item.farm_id);
   const lv = stockLevel(d, item);
   const owner = can('feed_bags', role, 'update');
-  const moves = d.rows.stock_movements.filter((m) => m.item_id === id).sort((a, b) => b.date.localeCompare(a.date) || b.created_at - a.created_at);
+  const moves = movementsOf(d, id).reverse();
   const su = stockUnit(d, item);
   content.innerHTML = `
     <div class="detail-title">${esc(item.name)}<small class="sub">${esc(t(`enum.${item.type}`))}</small></div>
@@ -222,7 +224,14 @@ export function itemView(d, id, content) {
   content.onclick = null;
   const add = $('[data-add]', content);
   if (add) add.onclick = () => addChooser(d, id, item.farm_id);
-  $$('[data-move]', content).forEach((b) => (b.onclick = () => movementDetail(d, d.byId.stock_movements.get(b.dataset.move))));
+  $$('[data-move]', content).forEach((b) => (b.onclick = () => openMovement(d, b.dataset.src, b.dataset.move)));
+}
+
+// A line of the stock may be a movement, a harvest or a sale: each opens its own record.
+function openMovement(d, source = 'stock_movements', id) {
+  if (source === 'harvests') return harvestDetail(d, d.byId.harvests.get(id));
+  if (source === 'sales') return moneyDetail(d, 'sales', d.byId.sales.get(id));
+  movementDetail(d, d.byId.stock_movements.get(id));
 }
 
 const signed = (n) => (n > 0 ? `+${formatNumber(n)}` : formatNumber(n));
@@ -236,10 +245,12 @@ export function movementRow(d, m, { withItem = false } = {}) {
   const photos = photosOf(d, m.id).length;
   if (photos) bits.push(t('stock.photos', { n: photos }));
   if (m.feed_batch_id) bits.push(t('made.short_tag'));
+  if (m.cycle_id) bits.push(rowName(d, 'crop_cycles', d.byId.crop_cycles.get(m.cycle_id)));
+  if (m.source === 'sales' && m.customer_id) bits.push(rowName(d, 'customers', d.byId.customers.get(m.customer_id)));
   if (m.total_cost) bits.push(formatMoney(m.total_cost));
   if (m.note) bits.push(m.note);
   const flag = d.rows.correction_requests.some((r) => r.record_id === m.id && r.status === 'open');
-  return `<button class="row" data-move="${esc(m.id)}"><span class="label"><b>${esc(t(`enum.${m.type}`))}</b> ${esc(formatDate(m.date))}${flag ? ` ${icon('flag')}` : ''}
+  return `<button class="row" data-move="${esc(m.id)}"${m.source ? ` data-src="${m.source}"` : ''}><span class="label"><b>${esc(t(`enum.${m.type}`))}</b> ${esc(formatDate(m.date))}${flag ? ` ${icon('flag')}` : ''}
     <small>${esc(bits.join(' · '))}</small></span>${d.pending.has(m.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}</button>`;
 }
 

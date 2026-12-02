@@ -19,6 +19,7 @@ import { photosHtml, wirePhotos, addPhotos } from '../ui/photos.js';
 import { deleteSheet, historyHtml } from './history.js';
 import { reportsBlockHtml, wireReports } from './reports.js';
 import { ui } from './animals.js';
+import { paymentSheet } from './staff.js';
 
 const shownFarms = (d) => (ui.farm && d.farms.some((f) => f.id === ui.farm) ? d.farms.filter((f) => f.id === ui.farm) : d.farms);
 const farmsWhere = (d, table) => d.farms.filter((f) => can(table, roleOn(f.id), 'create'));
@@ -101,7 +102,8 @@ function farmMoney(d, farm, day, many) {
   const cash = managerCash(d, farm.id);
   const low = farm.cash_alert_threshold != null && cash < farm.cash_alert_threshold;
   const recent = [
-    ...['sales', 'repayments', 'cash_entries', 'owner_expenses'].flatMap((table) => d.rows[table].filter((r) => r.farm_id === farm.id).map((r) => [table, r])),
+    ...['sales', 'repayments', 'cash_entries', 'owner_expenses', 'payments'].flatMap((table) => d.rows[table].filter((r) => r.farm_id === farm.id).map((r) => [table, r])),
+    ...d.rows.fuel_log.filter((r) => r.farm_id === farm.id && r.operation === 'fuel_purchase').map((r) => ['fuel_log', r]),
   ]
     .sort((a, b) => b[1].date.localeCompare(a[1].date) || b[1].created_at - a[1].created_at)
     .slice(0, 15);
@@ -147,6 +149,14 @@ function recentRow(d, table, r) {
     what = `${t('money.repayment')} · ${name('customers', r.customer_id)}`;
     amount = r.amount;
     sign = '+';
+  } else if (table === 'payments') {
+    what = `${t('money.wages')} · ${name('workers', r.worker_id)}`;
+    amount = r.amount;
+    sign = '−';
+  } else if (table === 'fuel_log') {
+    what = t('water.buyFuel');
+    amount = r.purchase_cost;
+    sign = '−';
   } else {
     what = `${name('categories', r.category_id)}${table === 'owner_expenses' ? ` · ${t('money.byOwner')}` : ''}`;
     amount = r.amount;
@@ -427,6 +437,8 @@ const TITLE = {
   repayments: (d, r) => `${t('money.repayment')}, ${formatDate(r.date)}`,
   cash_entries: (d, r) => `${t(r.direction === 'in' ? 'money.tile.in' : 'money.tile.out')}, ${formatDate(r.date)}`,
   owner_expenses: (d, r) => `${t('money.tile.owner')}, ${formatDate(r.date)}`,
+  payments: (d, r) => `${t('money.wages')}, ${formatDate(r.date)}`,
+  fuel_log: (d, r) => `${t('water.buyFuel')}, ${formatDate(r.date)}`,
   fixed_charges: (d, r) => r.name,
   investments: (d, r) => r.what,
 };
@@ -472,6 +484,8 @@ export function moneyDetail(d, table, r) {
     const st = chargeState(d, r, day);
     pay.onclick = () => {
       const account = r.usual_account_id ? d.byId.money_accounts.get(r.usual_account_id) : null;
+      // A salary is paid as the worker's pay: it then counts for the worker and the charge.
+      if (r.worker_id) return paymentSheet(d, r.farm_id, { worker_id: r.worker_id, amount: Math.min(st.left, r.amount_per_month), account_id: account && account.kind !== 'owner_paid' ? account.id : cashFirst(d, r.farm_id) });
       const values = { fixed_charge_id: r.id, amount: Math.min(st.left, r.amount_per_month), species_id: r.species_id, crop_id: r.crop_id, account_id: account && account.kind !== 'owner_paid' ? account.id : cashFirst(d, r.farm_id) };
       const salaries = d.rows.categories.find((c) => c.farm_id === r.farm_id && /salaire/i.test(c.name));
       if (r.worker_id && salaries) values.category_id = salaries.id;
