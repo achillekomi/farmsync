@@ -8,6 +8,7 @@ import { fr as herdFr, en as herdEn } from './i18n-livestock.js';
 import { fr as stockFr, en as stockEn } from './i18n-stock.js';
 import { fr as moneyFr, en as moneyEn } from './i18n-money.js';
 import { fr as fieldFr, en as fieldEn } from './i18n-field.js';
+import { fr as reportFr, en as reportEn } from './i18n-report.js';
 
 export const LANGS = ['fr', 'ee', 'en'];
 export const LANG_NAMES = { fr: 'Français', ee: 'Eʋegbe', en: 'English' };
@@ -386,8 +387,8 @@ const en = {
   'err.server_error': 'Server error. Try again.',
 };
 
-Object.assign(fr, farmFr, herdFr, stockFr, moneyFr, fieldFr);
-Object.assign(en, farmEn, herdEn, stockEn, moneyEn, fieldEn);
+Object.assign(fr, farmFr, herdFr, stockFr, moneyFr, fieldFr, reportFr);
+Object.assign(en, farmEn, herdEn, stockEn, moneyEn, fieldEn, reportEn);
 
 // Ewe: same keys, empty until the farm team writes them (French shows meanwhile).
 const ee = Object.fromEntries(Object.keys(fr).map((k) => [k, '']));
