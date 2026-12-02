@@ -10,6 +10,7 @@
 //   parent       { table, col } — the row hangs off a parent row of the same farm.
 //                { tables, tableCol, col } — polymorphic parent (attachments).
 //                cascade: true — deleting the parent deletes this row too.
+//                optional: true — only rows with the column set have a parent.
 //   permissions  per role: { read, create, update, delete }, each true, false or 'own'
 //                ('own' = only rows this person created). Short form: 'crud', 'cr', 'r'…
 //   visibleTo    roles that receive the table at all (default: every role)
@@ -71,6 +72,11 @@ export const ENUMS = {
   // the owner's control weighings have their own table.
   event_type: ['birth', 'death', 'illness', 'vaccine', 'deworming', 'care', 'weighing', 'purchase', 'culling', 'consumed_or_given'],
   check_result: ['ok', 'refused'],
+  // Stock ledger: levels are always computed from these rows (shared/stock.js).
+  stock_type: ['entry', 'exit', 'opening_inventory', 'loss', 'count', 'consumed_or_given'],
+  bag_state: ['full', 'opened', 'empty_returned', 'missing'],
+  // The two photos of a feed exit: the bag on the scale, then the feeders.
+  photo_kind: ['scale', 'feeders'],
 };
 
 // Events that need a number of heads, and those that must say which animal or batch.
@@ -95,9 +101,9 @@ const name = (max = 80) => R.text(max, { min: 1 });
 const ref = (table) => R.id({ ref: table });
 
 // Records the manager's report of a mistake can point to. Grows with each business table.
-export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections'];
+export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'stock_movements', 'feed_batches_made'];
 // Records photos can be added to.
-export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'correction_requests'];
+export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'correction_requests', 'stock_movements'];
 
 // Business records: the manager adds them and never changes them afterwards (he
 // reports an error instead); the owner and the admin correct and delete, with history.
@@ -414,6 +420,90 @@ export const TABLES = {
     }
   ),
 
+  // ---------- stock and feed ----------
+
+  // The stock ledger. Levels are never stored: entries and the opening inventory add,
+  // exits, losses and "consumed or given" remove, a count sets the level (its gap with
+  // the computed level is a control). `unit_id` empty means kg (rows the app makes).
+  // A feed exit towards a batch or an animal carries the number of the bag it came
+  // from and two photos (bag on the scale, feeders); the phone requires them, the
+  // server keeps a real exit without them and the owner sees an alert. The capture time
+  // and position come from the phone and never change; received_at is set by the server.
+  stock_movements: record(
+    {
+      date: R.date(),
+      type: R.enum(ENUMS.stock_type),
+      item_id: ref('items'),
+      quantity: R.num(0, 10000000),
+      unit_id: ref('units'),
+      total_cost: R.money(),
+      supplier_id: ref('suppliers'),
+      batch_id: ref('batches'),
+      animal_id: ref('animals'),
+      feed_batch_id: ref('feed_batches_made'),
+      bag_number: R.int(1, 1000000),
+      captured_at: R.int(0, 9999999999999),
+      gps_lat: R.num(-90, 90),
+      gps_lng: R.num(-180, 180),
+      gps_accuracy: R.num(0, 1000000),
+      note: R.text(500),
+    },
+    {
+      required: ['date', 'type', 'item_id', 'quantity'],
+      money: ['total_cost'],
+      serverCols: ['received_at'],
+      immutableAfterCreate: ['farm_id', 'feed_batch_id', 'captured_at', 'gps_lat', 'gps_lng', 'gps_accuracy'],
+      // Movements made by "feed made on the farm" go with it when it is deleted.
+      parent: { table: 'feed_batches_made', col: 'feed_batch_id', cascade: true, optional: true },
+      indexes: ['farm_id', 'item_id', 'batch_id', 'animal_id', 'feed_batch_id'],
+      check: (r) => {
+        if (r.batch_id && r.animal_id) return { code: 'one_target', message: 'Choose either a batch or an animal' };
+        if ((r.batch_id || r.animal_id) && r.type !== 'exit') return { code: 'target_exit_only', message: 'Only an exit goes to a batch or an animal' };
+        if (r.type !== 'count' && !(r.quantity > 0)) return { code: 'quantity_required', message: 'Give a quantity above 0' };
+        return notFuture(r.date);
+      },
+    }
+  ),
+
+  // Feed made on the farm. The phone saves it with its movements: the feed made comes
+  // into stock, the ingredients of the formula go out (feed_batch_id points here).
+  feed_batches_made: record(
+    {
+      date: R.date(),
+      feed_id: ref('items'),
+      formula_id: ref('feed_formulas'),
+      quantity_kg: R.num(0.1, 1000000),
+      total_cost: R.money(),
+      note: R.text(500),
+    },
+    { required: ['date', 'feed_id', 'quantity_kg'], money: ['total_cost'], immutableAfterCreate: ['farm_id', 'formula_id'], check: (r) => notFuture(r.date) }
+  ),
+
+  // The numbered, signed bags the owner hands over on Saturday. Numbers never start
+  // again at 1 on a farm. The manager receives the numbers to choose from when he gives
+  // feed, never the owner's check (state, date, note).
+  feed_bags: record(
+    {
+      handover_date: R.date(),
+      bag_number: R.int(1, 1000000),
+      feed_id: ref('items'),
+      weight_kg: R.num(0.1, 1000),
+      handed_over_by: R.text(80),
+      state: R.enum(ENUMS.bag_state),
+      check_date: R.date(),
+      note: R.text(500),
+    },
+    {
+      required: ['handover_date', 'bag_number', 'feed_id', 'weight_kg'],
+      defaults: { weight_kg: 50 },
+      permissions: { admin: 'crud', owner: 'crud', manager: 'r' },
+      visibleTo: ['admin', 'owner', 'manager'],
+      hiddenColumns: { manager: ['handed_over_by', 'state', 'check_date', 'note'] },
+      check: (r) => notFuture(r.handover_date) || notFuture(r.check_date),
+      siblings: unique('bag_number', 'bag_taken'),
+    }
+  ),
+
   // ---------- control ----------
 
   // The manager's only way to fix a mistake: "Report an error" on a record. The owner
@@ -472,10 +562,11 @@ export const TABLES = {
       size: R.int(1, 10 * 1024 * 1024),
       width: R.int(0, 20000),
       height: R.int(0, 20000),
+      kind: R.enum(ENUMS.photo_kind),
     },
     required: ['farm_id', 'parent_table', 'parent_id', 'name', 'mime', 'size'],
     // The stored bytes are checked against these details, so they never change.
-    immutableAfterCreate: ['farm_id', 'parent_table', 'parent_id', 'name', 'mime', 'size', 'width', 'height'],
+    immutableAfterCreate: ['farm_id', 'parent_table', 'parent_id', 'name', 'mime', 'size', 'width', 'height', 'kind'],
     serverCols: ['uploaded'],
     permissions: {
       admin: { read: true, create: true, update: false, delete: true },

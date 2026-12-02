@@ -1,0 +1,222 @@
+// Stock and feed control calculations, shared by the phone (screens) and the Worker
+// (the Sunday report). Pure functions over plain rows: stock levels and bag contents
+// are never stored, they are computed here from the movements.
+//
+// `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
+
+import { rationToday, headcount, isActiveBatch, isPresent, compareControl } from './livestock.js';
+
+export const BAG_KG = 50;
+// A count further than this from the computed level is an alert (5 %).
+export const COUNT_GAP = 0.05;
+// A control weighing further than this from the manager's weighing is an alert (15 %).
+export const WEIGHING_GAP = 15;
+// Kilos of slack before a bag's contents and its exits disagree (scales, spills).
+const BAG_SLACK_KG = 1;
+
+const ADD = ['entry', 'opening_inventory'];
+const REMOVE = ['exit', 'loss', 'consumed_or_given'];
+const round = (n, p = 100) => Math.round(n * p) / p;
+
+// ---------- units ----------
+
+// Kilos in one unit (null when the unit has no weight: litre, dose, head…). A movement
+// with no unit is in kg.
+export function kgPerUnit(d, unitId) {
+  if (!unitId) return 1;
+  const u = d.byId.units.get(unitId);
+  return u?.kg_equivalent ? u.kg_equivalent : null;
+}
+// A quantity in kg, or null when its unit has no weight.
+export function toKg(d, unitId, quantity) {
+  const k = kgPerUnit(d, unitId);
+  return k === null ? null : quantity * k;
+}
+
+// The unit an item's stock is counted in: kg when its usual unit has a weight (the
+// level is then also shown in usual units, e.g. bags), otherwise its usual unit.
+export function stockUnit(d, item) {
+  const usual = item?.usual_unit_id || null;
+  const k = usual ? kgPerUnit(d, usual) : 1;
+  return k !== null ? { kg: true, usualId: usual, perUsual: k } : { kg: false, usualId: usual, perUsual: 1 };
+}
+// A movement's quantity in the item's stock unit (null if it can't be converted).
+function inStockUnit(d, su, m) {
+  if (su.kg) return toKg(d, m.unit_id, m.quantity);
+  return (m.unit_id || null) === su.usualId ? m.quantity : null;
+}
+
+// ---------- levels ----------
+
+export const movementsOf = (d, itemId) =>
+  d.rows.stock_movements
+    .filter((m) => m.item_id === itemId)
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.created_at || 0) - (b.created_at || 0));
+
+// The level of an item on `day` (or today), in its stock unit, with the counts and how
+// far each was from the computed level. Movements in a unit that can't be converted are
+// left out and counted in `skipped`.
+export function stockLevel(d, item, day = null) {
+  const su = stockUnit(d, item);
+  let level = 0;
+  let skipped = 0;
+  const counts = [];
+  for (const m of movementsOf(d, item.id)) {
+    if (day && m.date > day) break;
+    const q = inStockUnit(d, su, m);
+    if (q === null) {
+      skipped++;
+      continue;
+    }
+    if (ADD.includes(m.type)) level += q;
+    else if (REMOVE.includes(m.type)) level -= q;
+    else if (m.type === 'count') {
+      const gap = q - level;
+      counts.push({ movement: m, before: round(level), counted: q, gap: round(gap), pct: level > 0 ? Math.round((gap / level) * 100) : null, alert: level > 0 ? Math.abs(gap / level) > COUNT_GAP : q > 0 && gap !== 0 });
+      level = q;
+    }
+  }
+  const usual = su.kg && su.perUsual ? round(level / su.perUsual) : round(level);
+  const low = item.stock_alert_threshold != null && usual <= item.stock_alert_threshold;
+  return { level: round(level), unit: su, usual, low, counts, skipped };
+}
+
+// Average cost of one stock unit (kg or usual unit), from the entries with a cost;
+// otherwise the item's reference price. null when nothing is known.
+export function averageCost(d, item) {
+  const su = stockUnit(d, item);
+  let qty = 0;
+  let cost = 0;
+  for (const m of movementsOf(d, item.id)) {
+    if (!ADD.includes(m.type) || !m.total_cost) continue;
+    const q = inStockUnit(d, su, m);
+    if (!q) continue;
+    qty += q;
+    cost += m.total_cost;
+  }
+  if (qty > 0) return cost / qty;
+  if (item.reference_price != null) return item.reference_price / (su.perUsual || 1);
+  return null;
+}
+
+// ---------- feed made on the farm ----------
+
+// What making `kg` of feed with a formula takes out of stock: one line per ingredient,
+// with the item that is that ingredient on the farm (or null) and its cost.
+export function formulaNeeds(d, farmId, formula, kg) {
+  const lines = [];
+  for (const [col, pct] of Object.entries(formula)) {
+    if (!col.startsWith('pct_') || !pct) continue;
+    const ingredient = col.slice(4);
+    const item = d.rows.items.find((i) => i.farm_id === farmId && i.ingredient === ingredient) || null;
+    const need = round((kg * pct) / 100, 1000);
+    const unitCost = item ? averageCost(d, item) : null;
+    const su = item ? stockUnit(d, item) : null;
+    lines.push({ ingredient, item, kg: need, cost: unitCost !== null && su?.kg ? Math.round(need * unitCost) : null, available: item ? stockLevel(d, item).level : null });
+  }
+  return lines;
+}
+
+// ---------- feed given ----------
+
+export const isFeed = (item) => item?.type === 'feed';
+// Feed exits towards a batch or an animal: the ones the control is about.
+export const feedExits = (d, farmId) =>
+  d.rows.stock_movements.filter((m) => m.farm_id === farmId && m.type === 'exit' && (m.batch_id || m.animal_id) && isFeed(d.byId.items.get(m.item_id)));
+export const photosOf = (d, movementId) => d.rows.attachments.filter((a) => a.parent_table === 'stock_movements' && a.parent_id === movementId);
+
+// The feed of the day for every batch and animal present on a farm, and what was given
+// to each today: { target, row, ration, given (kg) }.
+export function feedingToday(d, farmId, day) {
+  const out = [];
+  const given = (field, id) =>
+    d.rows.stock_movements
+      .filter((m) => m[field] === id && m.type === 'exit' && m.date === day && isFeed(d.byId.items.get(m.item_id)))
+      .reduce((s, m) => s + (toKg(d, m.unit_id, m.quantity) || 0), 0);
+  for (const b of d.rows.batches.filter((x) => x.farm_id === farmId && isActiveBatch(x))) {
+    const heads = headcount(d, b);
+    if (heads <= 0) continue;
+    const ration = rationToday(d, 'batches', b, day, heads);
+    if (ration) out.push({ target: 'batches', row: b, ration, given: round(given('batch_id', b.id)) });
+  }
+  for (const a of d.rows.animals.filter((x) => x.farm_id === farmId && isPresent(d, x))) {
+    const ration = rationToday(d, 'animals', a, day, 1);
+    if (ration) out.push({ target: 'animals', row: a, ration, given: round(given('animal_id', a.id)) });
+  }
+  return out;
+}
+
+// ---------- numbered bags ----------
+
+export const bagsOf = (d, farmId) => d.rows.feed_bags.filter((b) => b.farm_id === farmId).sort((a, b) => a.bag_number - b.bag_number);
+export const nextBagNumber = (d, farmId) => Math.max(0, ...d.rows.feed_bags.filter((b) => b.farm_id === farmId).map((b) => b.bag_number)) + 1;
+
+// What happened to one bag: when it was opened (first exit with its number), kg taken
+// out, kg left, and what is wrong (missing, more taken out than it held, returned empty
+// while the exits don't add up to its weight, or exits of another feed).
+export function bagState(d, bag) {
+  const exits = d.rows.stock_movements
+    .filter((m) => m.farm_id === bag.farm_id && m.type === 'exit' && m.bag_number === bag.bag_number)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const taken = round(exits.reduce((s, m) => s + (toKg(d, m.unit_id, m.quantity) || 0), 0));
+  const left = round(bag.weight_kg - taken);
+  const problems = [];
+  if (bag.state === 'missing') problems.push('bag_missing');
+  if (left < -BAG_SLACK_KG) problems.push('bag_over');
+  if (bag.state === 'empty_returned' && left > BAG_SLACK_KG) problems.push('bag_empty_unexplained');
+  if (bag.state === 'full' && taken > 0) problems.push('bag_full_used');
+  if (exits.some((m) => m.item_id !== bag.feed_id)) problems.push('bag_other_feed');
+  return { exits, openedOn: exits[0]?.date || null, taken, left, problems };
+}
+
+// Bags the manager may take feed from: handed over in the last 14 days with feed left.
+export function openBags(d, farmId, day, feedId = null) {
+  const from = new Date(Date.parse(`${day}T00:00:00Z`) - 14 * 86400000).toISOString().slice(0, 10);
+  return bagsOf(d, farmId).filter((b) => b.handover_date >= from && b.handover_date <= day && (!feedId || b.feed_id === feedId) && bagState(d, b).left > 0.05);
+}
+
+// Saturday handover: 7 days of the feed of the day of the batches and animals present,
+// per feed, rounded up to whole bags.
+export function handoverPlan(d, farmId, day, days = 7) {
+  const per = new Map();
+  for (const f of feedingToday(d, farmId, day)) {
+    if (!f.ration.feedId) continue;
+    per.set(f.ration.feedId, (per.get(f.ration.feedId) || 0) + f.ration.kg * days);
+  }
+  return [...per].map(([feedId, kg]) => ({ feedId, kg: round(kg, 10), bags: Math.ceil(kg / BAG_KG - 1e-9) }));
+}
+
+// ---------- the owner's feed control ----------
+
+// Everything that needs the owner's eye on a farm, newest first: missing or
+// inconsistent bags, feed exits without a bag number or without their two photos,
+// bag numbers that were never handed over, count gaps above 5 %, and control weighings
+// more than 15 % away from the manager's weighing. `since` limits it to recent rows.
+export function feedControl(d, farmId, since = '0000-00-00') {
+  const out = [];
+  const bags = new Map(bagsOf(d, farmId).map((b) => [b.bag_number, b]));
+  for (const m of feedExits(d, farmId)) {
+    if (m.date < since) continue;
+    if (!m.bag_number) out.push({ code: 'exit_no_bag', date: m.date, movement: m });
+    else if (!bags.has(m.bag_number)) out.push({ code: 'exit_unknown_bag', date: m.date, movement: m, bag: m.bag_number });
+    const kinds = new Set(photosOf(d, m.id).map((a) => a.kind || 'other'));
+    if (!kinds.has('scale') || !kinds.has('feeders')) out.push({ code: 'exit_no_photo', date: m.date, movement: m });
+  }
+  for (const b of bags.values()) {
+    const st = bagState(d, b);
+    if (b.handover_date < since && !(b.check_date >= since)) continue;
+    for (const p of st.problems) out.push({ code: p, date: b.check_date || b.handover_date, bag: b.bag_number, row: b, left: st.left, taken: st.taken });
+  }
+  for (const item of d.rows.items.filter((i) => i.farm_id === farmId))
+    for (const c of stockLevel(d, item).counts)
+      if (c.alert && c.movement.date >= since) out.push({ code: 'count_gap', date: c.movement.date, item, count: c });
+  for (const c of d.rows.control_weighings || []) {
+    if (c.farm_id !== farmId || c.date < since) continue;
+    const target = c.batch_id ? 'batches' : 'animals';
+    const row = d.byId[target].get(c.batch_id || c.animal_id);
+    if (!row) continue;
+    const cmp = compareControl(d, target, row, c);
+    if (cmp.gapManager !== null && Math.abs(cmp.gapManager) > WEIGHING_GAP) out.push({ code: 'weighing_gap', date: c.date, control: c, target, row, gap: cmp.gapManager });
+  }
+  return out.sort((a, b) => b.date.localeCompare(a.date));
+}

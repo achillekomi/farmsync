@@ -313,7 +313,7 @@ export async function handlePush(body, env, ctx) {
       }
     }
 
-    if (def.parent && op !== 'delete') {
+    if (def.parent && op !== 'delete' && (!def.parent.optional || merged[def.parent.col])) {
       const pt = parentTable(def, merged);
       const parent = pt && state[pt].get(merged[def.parent.col]);
       if (!parent || parent.deleted) return no('no_parent', 'The item this belongs to was not found');
@@ -370,11 +370,14 @@ export async function handlePush(body, env, ctx) {
       state[m.table].set(m.row_id, { ...res.merged, updated_by: user.id, updated_at: now });
     } else {
       const cols = Object.keys(def.cols).filter((c) => res.merged[c] !== undefined);
-      const names = ['id', ...cols, 'created_by', 'created_at', 'updated_by', 'updated_at'];
+      // When the server received it, next to when the phone says it was done.
+      const received = def.serverCols?.includes('received_at') ? ['received_at'] : [];
+      const names = ['id', ...cols, ...received, 'created_by', 'created_at', 'updated_by', 'updated_at'];
       stmts.push(
         db.prepare(`INSERT INTO ${m.table} (${names.join(', ')}, seq) VALUES (${names.map(() => '?').join(', ')}, ${CUR_SEQ})`).bind(
           m.row_id,
           ...cols.map((c) => res.merged[c]),
+          ...received.map(() => now),
           user.id,
           clampTs(m.ts, now),
           user.id,
