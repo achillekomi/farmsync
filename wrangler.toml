@@ -11,6 +11,10 @@ routes = [
   { pattern = "sepopo.efermes.com", custom_domain = true },
 ]
 
+# The app's displayed name on each farm address (icon, tab); others show "FarmSync".
+[vars]
+APP_NAMES = { "sepopo.efermes.com" = "SEPOPO Farm" }
+
 # Copies shared/ (the table registry and field rules) into public/shared/ so the
 # phone loads the very same files as the Worker. Runs before `wrangler dev` and `wrangler deploy`.
 [build]
@@ -22,7 +26,8 @@ watch_dir = "shared"
 directory = "./public"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*"]
+# The page and the manifest go through the Worker to show each address's app name (src/brand.js).
+run_worker_first = ["/api/*", "/", "/index.html", "/manifest.webmanifest"]
 
 [[d1_databases]]
 binding = "DB"

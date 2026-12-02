@@ -76,7 +76,7 @@ describe('margins and the Sunday report', () => {
     const d = farmData(base());
     const r = weeklyReport(d, farm, '2026-11-29', t);
     expect(r.from).toBe('2026-11-23');
-    expect(r.text.split('\n')[0]).toBe('FarmSync — SEPOPO Farm, semaine du 23/11/2026 au 29/11/2026');
+    expect(r.text.split('\n')[0]).toBe('SEPOPO Farm — semaine du 23/11/2026 au 29/11/2026');
     expect(r.text).toContain('Caisse espèces : 60 000 F'); // 100 000 + 45 000 − 8 000 − 60 000 − 3 000 − 14 000 of fuel
     expect(r.text).toContain('Ventes de la semaine : 45 000 F (2)');
     expect(r.text).toContain('Poulet de chair : 90 têtes, 10 vendu(s)');

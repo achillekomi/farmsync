@@ -1,0 +1,27 @@
+// The app's displayed name per address (src/brand.js).
+import { describe, it, expect } from 'vitest';
+import { env, exports } from 'cloudflare:workers';
+import { appName } from '../../src/brand.js';
+
+describe('App name per address', () => {
+  it('a farm address shows the farm’s name; others keep FarmSync', () => {
+    expect(appName(env, 'sepopo.efermes.com')).toBe('SEPOPO Farm');
+    expect(appName(env, 'SEPOPO.efermes.com')).toBe('SEPOPO Farm');
+    expect(appName(env, 'farmsync.achille2000.workers.dev')).toBe('FarmSync');
+    expect(appName({}, 'sepopo.efermes.com')).toBe('FarmSync');
+    expect(appName({ APP_NAMES: 'not json' }, 'x')).toBe('FarmSync');
+  });
+
+  it('the page and the manifest carry the name of the address', async () => {
+    const page = await exports.default.fetch('https://sepopo.efermes.com/');
+    const html = await page.text();
+    expect(html).toContain('<title>SEPOPO Farm</title>');
+    expect(html).toContain('content="SEPOPO Farm"');
+    const m = await (await exports.default.fetch('https://sepopo.efermes.com/manifest.webmanifest')).json();
+    expect(m.name).toBe('SEPOPO Farm');
+    expect(m.short_name).toBe('SEPOPO Farm');
+    expect(m.start_url).toBe('/#/today');
+    const other = await (await exports.default.fetch('https://farm.test/')).text();
+    expect(other).toContain('<title>FarmSync</title>');
+  });
+});

@@ -796,9 +796,9 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(c.locator('.stat').first()).toContainText('23 000 F');
   await expect(c.locator('[data-margins]')).toContainText('Toute la ferme');
   const report = c.locator('[data-report]');
-  await expect(report).toContainText('FarmSync — ');
+  await expect(report).toContainText(' — semaine du ');
   await expect(report).toContainText('Argent du gérant : 23 000 F');
-  await expect(c.getByRole('link', { name: 'Partager sur WhatsApp' })).toHaveAttribute('href', /^https:\/\/wa\.me\/\?text=FarmSync/);
+  await expect(c.getByRole('link', { name: 'Partager sur WhatsApp' })).toHaveAttribute('href', /^https:\/\/wa\.me\/\?text=.+%E2%80%94%20semaine%20du/);
   await shot(c, '31-owner-board');
   await report.scrollIntoViewIfNeeded();
   await shot(c, '32-owner-report');
