@@ -26,6 +26,14 @@ migrations_dir = "migrations"
 binding = "FILES"
 bucket_name = "farmsync-files"
 
+# The weekly report by e-mail (src/mail.js), through Cloudflare Email Service. Each
+# farm sends from its own address (farm setting "report_from", e.g.
+# rapport@sepopo.efermes.com); its sub-domain must be onboarded in the dashboard,
+# Email Service > Email Sending > Onboard Domain. On the Workers Free plan, each
+# recipient must also be a verified destination address (Email Routing).
+[[send_email]]
+name = "EMAIL"
+
 # Weekly owner report: Sunday 19:00 in Africa/Lome (UTC+0, so the same in UTC).
 [triggers]
 crons = ["0 19 * * SUN"]

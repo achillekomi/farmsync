@@ -31,7 +31,7 @@ const APPLIED_TTL_MS = 180 * 24 * 3600 * 1000; // idempotency records older than
 const MAX_REASON = 500;
 // Farm settings a new farm takes from the template when the admin leaves them empty.
 const TEMPLATE_SETTINGS = Object.keys(TABLES.farms.cols).filter(
-  (c) => !['name', 'location', 'default_language', 'timezone', 'owner_name', 'manager_name', 'report_recipients'].includes(c)
+  (c) => !['name', 'location', 'default_language', 'timezone', 'owner_name', 'manager_name', 'report_recipients', 'report_from'].includes(c)
 );
 
 const label = (col) => col.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());

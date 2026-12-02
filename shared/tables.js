@@ -169,6 +169,7 @@ export const TABLES = {
       laying_alert_threshold: R.num(0, 1, { percent: true }),
       egg_weight_kg: R.num(0, 1),
       report_recipients: R.emails(10),
+      report_from: R.emails(1),
       module_layers: R.bool(),
       module_crops: R.bool(),
     },
@@ -177,7 +178,7 @@ export const TABLES = {
     money: ['cash_alert_threshold'],
     serverCols: ['is_template'],
     permissions: { admin: 'crud', owner: 'ru', manager: 'r', viewer: 'r' },
-    hiddenColumns: { manager: ['report_recipients'], viewer: ['report_recipients'] },
+    hiddenColumns: { manager: ['report_recipients', 'report_from'], viewer: ['report_recipients', 'report_from'] },
   },
 
   // Who works on which farm, with which role. Phones receive it to show names and

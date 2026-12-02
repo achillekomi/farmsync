@@ -1,10 +1,11 @@
 // The owner's dashboard and the Sunday report: margins per activity, alerts, the report
 // text (shared/report.js), and the Sunday jobs (report kept in R2, e-mail, backup).
 import { describe, it, expect } from 'vitest';
-import { env, admin, push, mut, uuid, farmTeam, speciesId, catalogId, batch } from './helpers.js';
+import { env, admin, push, mut, uuid, farmTeam, speciesId, catalogId, batch, call } from './helpers.js';
 import { margins, weeklyReport, alertsOf, readyToSell, fmtMoney, fmtNumber } from '../../shared/report.js';
 import { supplierDebt, managerCash } from '../../shared/money.js';
 import { weeklyReports, weeklyBackup, pruneBackups, translator } from '../../src/cron.js';
+import { sendReport, reportHtml, reportSubject } from '../../src/mail.js';
 
 const t = translator('fr');
 const F = 'F';
@@ -119,7 +120,7 @@ describe('margins and the Sunday report', () => {
 });
 
 describe('Sunday jobs', () => {
-  it('each farm’s report is kept in R2; nothing is e-mailed without the Brevo key', async () => {
+  it('each farm’s report is kept in R2; nothing is e-mailed without recipients', async () => {
     const a = await admin();
     const { farm_id, manager } = await farmTeam(a);
     await push(manager, [mut('batches', uuid(), batch(farm_id, await speciesId(farm_id), { code: 'R-1' }))]);
@@ -127,6 +128,7 @@ describe('Sunday jobs', () => {
     const reports = await weeklyReports(env, now);
     const mine = reports.find((r) => r.farm_id === farm_id);
     expect(mine.sent).toBe(false);
+    expect(mine.mail.code).toBe('mail_no_recipients');
     expect(mine.text).toContain('semaine du 30/11/2026 au 06/12/2026');
     const kept = await env.FILES.get(`reports/${farm_id}/2026-12-06.txt`);
     expect(await kept.text()).toBe(mine.text);
@@ -143,5 +145,79 @@ describe('Sunday jobs', () => {
     await env.FILES.put('backup/2025-11-01/farms.json', '[]');
     expect(await pruneBackups(env, now)).toBe(1);
     expect(await env.FILES.get('backup/2026-12-06/farms.json')).not.toBe(null);
+  });
+});
+
+describe('Report e-mail (Cloudflare Email Service)', () => {
+  const fakeMail = (fail) => {
+    const sent = [];
+    return { sent, send: async (m) => { if (fail) throw Object.assign(new Error('refused'), { code: fail }); sent.push(m); return { messageId: 'm1' }; } };
+  };
+  const sepopo = { id: 'F', name: 'SEPOPO Farm', report_recipients: 'a@x.test, b@x.test', report_from: 'rapport@sepopo.efermes.com' };
+
+  it('goes from the farm’s own address, with the farm’s name as sender', async () => {
+    const EMAIL = fakeMail();
+    const res = await sendReport({ EMAIL }, sepopo, '*Rapport SEPOPO Farm*\n\n• Caisse : 5 000 F');
+    expect(res).toEqual({ sent: true, to: ['a@x.test', 'b@x.test'] });
+    const m = EMAIL.sent[0];
+    expect(m.from).toEqual({ email: 'rapport@sepopo.efermes.com', name: 'SEPOPO Farm' });
+    expect(m.to).toEqual(['a@x.test', 'b@x.test']);
+    expect(m.subject).toBe('Rapport SEPOPO Farm');
+    expect(m.text).toContain('Caisse : 5 000 F');
+    expect(m.html).toContain('<b>Rapport SEPOPO Farm</b>');
+  });
+
+  it('a farm without its own address uses REPORT_FROM; none at all is not sent', async () => {
+    const EMAIL = fakeMail();
+    const farm = { ...sepopo, report_from: null };
+    expect((await sendReport({ EMAIL, REPORT_FROM: 'rapport@efermes.com' }, farm, 'x')).sent).toBe(true);
+    expect(EMAIL.sent[0].from.email).toBe('rapport@efermes.com');
+    expect(await sendReport({ EMAIL }, farm, 'x')).toEqual({ sent: false, code: 'mail_no_sender' });
+    expect((await sendReport({}, sepopo, 'x')).code).toBe('mail_sender_not_ready');
+  });
+
+  it('Cloudflare refusals become plain reasons', async () => {
+    expect((await sendReport({ EMAIL: fakeMail('E_RECIPIENT_PLAN_RESTRICTED') }, sepopo, 'x')).code).toBe('mail_recipient_unverified');
+    expect((await sendReport({ EMAIL: fakeMail('E_SENDER_DOMAIN_NOT_CONFIGURED') }, sepopo, 'x')).code).toBe('mail_sender_not_ready');
+    expect(await sendReport({ EMAIL: fakeMail('E_DAILY_LIMIT_EXCEEDED') }, sepopo, 'x')).toMatchObject({ sent: false, code: 'mail_failed', detail: 'E_DAILY_LIMIT_EXCEEDED' });
+  });
+
+  it('the subject drops the stars and the HTML escapes what was typed', () => {
+    expect(reportSubject('*Rapport A* \nsuite')).toBe('Rapport A');
+    expect(reportHtml('<script>*x*')).toContain('&lt;script&gt;<b>x</b>');
+  });
+
+  it('the Sunday job sends each farm’s report from its address', async () => {
+    const a = await admin();
+    const { farm_id, owner } = await farmTeam(a);
+    const r = await push(owner, [mut('farms', farm_id, { report_recipients: 'owner@farm.test', report_from: 'rapport@sepopo.efermes.com' })]);
+    expect(r.body.rejected).toEqual([]);
+    const EMAIL = fakeMail();
+    const reports = await weeklyReports({ ...env, EMAIL }, Date.UTC(2026, 11, 6, 19));
+    expect(reports.find((x) => x.farm_id === farm_id).sent).toBe(true);
+    const m = EMAIL.sent.find((x) => x.to.includes('owner@farm.test'));
+    expect(m.from.email).toBe('rapport@sepopo.efermes.com');
+    expect(m.subject).not.toContain('*');
+  });
+
+  it('the sender address is a single valid e-mail, hidden from the manager', async () => {
+    const a = await admin();
+    const { farm_id, owner, manager } = await farmTeam(a);
+    const bad = await push(owner, [mut('farms', farm_id, { report_from: 'a@x.test, b@x.test' })]);
+    expect(bad.body.rejected.length).toBe(1);
+    const no = await push(manager, [mut('farms', farm_id, { report_from: 'a@x.test' })]);
+    expect(no.body.rejected.length).toBe(1);
+  });
+
+  it('only the owner or an admin can send a test, and it says what is missing', async () => {
+    const a = await admin();
+    const { farm_id, owner, manager } = await farmTeam(a);
+    expect((await call('POST', '/api/report/test', { token: manager.token, body: { farm_id } })).status).toBe(403);
+    const none = await call('POST', '/api/report/test', { token: owner.token, body: { farm_id } });
+    expect(none.status).toBe(409);
+    expect(none.body.code).toBe('mail_no_recipients');
+    await push(owner, [mut('farms', farm_id, { report_recipients: 'owner@farm.test' })]);
+    const noSender = await call('POST', '/api/report/test', { token: owner.token, body: { farm_id } });
+    expect(noSender.body.code).toBe('mail_no_sender');
   });
 });
