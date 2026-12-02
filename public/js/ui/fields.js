@@ -20,7 +20,7 @@ export function rowName(d, table, row) {
   if (table === 'rations') return `${sp(row.species_id)}, ${row.stage}`;
   if (table === 'health_plan') return `${sp(row.species_id)}, ${row.intervention}`;
   if (table === 'feed_formulas') return item(row.feed_id);
-  if (table === 'batches') return row.code;
+  if (table === 'batches' || table === 'crop_cycles') return row.code;
   if (table === 'animals') return row.tag;
   return row.id;
 }

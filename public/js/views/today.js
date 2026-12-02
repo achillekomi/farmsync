@@ -12,10 +12,39 @@ import { newRecord } from '../ui/record.js';
 import { addPhotos } from '../ui/photos.js';
 import { ui } from './animals.js';
 import { controlFarms } from './stock.js';
+import { rainSheet, harvestSheet } from './crops.js';
+import { pumpingSheet, waterSummary } from './water.js';
+import { attendanceSheet } from './staff.js';
+import { attendanceOn } from '../../shared/fieldwork.js';
 
 const shownFarms = (d) => (ui.farm && d.farms.some((f) => f.id === ui.farm) ? d.farms.filter((f) => f.id === ui.farm) : d.farms);
 const nameOf = (target, row) => (target === 'batches' ? row.code : row.tag);
 const hrefOf = (target, row) => `#/${target === 'batches' ? 'batch' : 'animal'}/${row.id}`;
+
+// Rain, pumping, the roll call and harvests: one tap from Today, with a line each for
+// the crops, the water and fuel, and the staff.
+function farmWorkHtml(d, farm, day) {
+  const role = roleOn(farm.id);
+  const crops = farm.module_crops !== 0;
+  const tiles = [
+    crops && can('rainfall', role, 'create') && ['rain', 'crops.rain', 'cloud'],
+    can('fuel_log', role, 'create') && ['pump', 'water.pumping', 'drop'],
+    can('attendance', role, 'create') && d.rows.workers.some((w) => w.farm_id === farm.id) && ['roll', 'staff.rollCall', 'people'],
+    crops && can('harvests', role, 'create') && d.rows.crop_cycles.some((c) => c.farm_id === farm.id && c.status === 'in_progress') && ['harvest', 'crops.harvest', 'basket'],
+  ].filter(Boolean);
+  const cycles = d.rows.crop_cycles.filter((c) => c.farm_id === farm.id && c.status === 'in_progress').length;
+  const water = waterSummary(d, farm, day);
+  const present = attendanceOn(d, farm.id, day).reduce((n, a) => n + a.days, 0);
+  const links = [
+    crops && can('crop_cycles', role, 'read') && `<a class="row" href="#/crops">${icon('basket')}<span class="label">${esc(t('crops.title'))}<small>${esc(t('today.cyclesOpen', { n: cycles }))}</small></span>${icon('chev')}</a>`,
+    can('fuel_log', role, 'read') && `<a class="row" href="#/water">${icon('drop')}<span class="label">${esc(t('water.title'))}<small class="${water.low ? 'late' : ''}">${esc(water.text)}</small></span>${icon('chev')}</a>`,
+    can('attendance', role, 'read') && `<a class="row" href="#/staff">${icon('people')}<span class="label">${esc(t('staff.title'))}<small>${esc(t('today.daysToday', { n: formatNumber(present) }))}</small></span>${icon('chev')}</a>`,
+  ].filter(Boolean);
+  if (!links.length) return '';
+  return `<div class="group-title">${esc(t('today.farmWork'))}</div>
+    ${tiles.length ? `<div class="tiles">${tiles.map(([k, label, ic]) => `<button class="card tile-btn" data-work="${k}:${esc(farm.id)}">${icon(ic)}<span>${esc(t(label))}</span></button>`).join('')}</div>` : ''}
+    <div class="card rows">${links.join('')}</div>`;
+}
 
 export function todayView(d, content) {
   setChrome({ title: t('today.title'), tab: 'today' });
@@ -58,10 +87,22 @@ export function todayView(d, content) {
       ${control !== null ? `<a class="card row" href="#/control" style="margin:8px 0 4px">${icon('check')}<span class="label"><b style="font-weight:650">${esc(t('control.screen'))}</b><small>${esc(t('control.screenHint'))}</small></span>${control ? `<span class="status refused">${esc(t('control.alerts', { n: control }))}</span>` : ''}${icon('chev')}</a>` : ''}
       <div class="group-title">${esc(t('today.feed'))}</div>
       ${feedRows.length ? `<div class="card rows feed-list">${feedRows.join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('today.noFeed'))}</p>`}
-      ${todo.length ? `<div class="group-title">${esc(t('herd.toDo'))}</div><div class="card rows">${todo.join('')}</div>` : ''}`;
+      ${todo.length ? `<div class="group-title">${esc(t('herd.toDo'))}</div><div class="card rows">${todo.join('')}</div>` : ''}
+      ${farmWorkHtml(d, farm, day)}`;
   });
   content.innerHTML = `<p class="hint" style="margin:4px 4px 0">${esc(formatDate(day))}</p>${sections.join('')}`;
   content.onclick = null;
+  $$('[data-work]', content).forEach(
+    (b) =>
+      (b.onclick = () => {
+        const [k, farmId] = b.dataset.work.split(':');
+        const farm = d.farmMap.get(farmId);
+        if (k === 'rain') rainSheet(d, farmId);
+        else if (k === 'pump') pumpingSheet(d, farm);
+        else if (k === 'roll') attendanceSheet(d, farmId);
+        else harvestSheet(d, farmId);
+      })
+  );
   $$('[data-feed]', content).forEach(
     (b) =>
       (b.onclick = () => {

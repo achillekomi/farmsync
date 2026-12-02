@@ -319,3 +319,8 @@ small.warn { color: var(--sun-ink); font-weight: 600; }
 .row .value.pos { color: var(--primary); }
 .total { margin: 0 4px 14px; font-weight: 600; }
 .total b.late { color: var(--danger); }
+
+/* Field work: the roll call */
+.row.roll { gap: 10px; }
+.row.roll .segmented { margin: 0; flex: none; }
+.segmented.small button { height: 34px; padding: 0 10px; font-size: 13px; }

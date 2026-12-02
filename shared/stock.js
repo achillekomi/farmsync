@@ -14,8 +14,10 @@ export const WEIGHING_GAP = 15;
 // Kilos of slack before a bag's contents and its exits disagree (scales, spills).
 const BAG_SLACK_KG = 1;
 
-const ADD = ['entry', 'opening_inventory'];
-const REMOVE = ['exit', 'loss', 'consumed_or_given'];
+// Harvests (crops) come in and sales of products go out by themselves: they are read
+// from their own tables, with `source` naming it, so nobody writes them twice.
+const ADD = ['entry', 'opening_inventory', 'harvest'];
+const REMOVE = ['exit', 'loss', 'consumed_or_given', 'sale'];
 const round = (n, p = 100) => Math.round(n * p) / p;
 
 // ---------- units ----------
@@ -49,9 +51,12 @@ function inStockUnit(d, su, m) {
 // ---------- levels ----------
 
 export const movementsOf = (d, itemId) =>
-  d.rows.stock_movements
-    .filter((m) => m.item_id === itemId)
-    .sort((a, b) => a.date.localeCompare(b.date) || (a.created_at || 0) - (b.created_at || 0));
+  [
+    ...d.rows.stock_movements.filter((m) => m.item_id === itemId),
+    ...(d.rows.harvests || []).filter((h) => h.item_id === itemId).map((h) => ({ ...h, type: 'harvest', source: 'harvests' })),
+    // Animals sold leave the herd (headcount), not the stock.
+    ...(d.rows.sales || []).filter((x) => x.item_id === itemId && !x.batch_id && !x.animal_id).map((x) => ({ ...x, type: 'sale', source: 'sales' })),
+  ].sort((a, b) => a.date.localeCompare(b.date) || (a.created_at || 0) - (b.created_at || 0));
 
 // The level of an item on `day` (or today), in its stock unit, with the counts and how
 // far each was from the computed level. Movements in a unit that can't be converted are

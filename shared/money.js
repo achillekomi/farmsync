@@ -41,8 +41,8 @@ export const customerCredit = (d, farmId, customerId, day) => receivables(d, far
 // ---------- accounts ----------
 
 // Every account's balance on `day` (or today): opening + money in − money out. Sales
-// paid now and repayments come in; cash entries go in or out; an investment paid from an
-// account goes out.
+// paid now and repayments come in; cash entries go in or out; an investment, fuel bought
+// and wages paid from an account go out.
 export function balances(d, farmId, day = null) {
   const upTo = (r) => !day || r.date <= day;
   const bal = new Map(rowsOf(d, 'money_accounts', farmId).map((a) => [a.id, a.opening_balance || 0]));
@@ -51,6 +51,8 @@ export function balances(d, farmId, day = null) {
   for (const r of rowsOf(d, 'repayments', farmId)) if (upTo(r)) add(r.account_id, r.amount);
   for (const c of rowsOf(d, 'cash_entries', farmId)) if (upTo(c)) add(c.account_id, c.direction === 'in' ? c.amount : -c.amount);
   for (const i of rowsOf(d, 'investments', farmId)) if (upTo(i)) add(i.account_id, -i.amount);
+  for (const f of rowsOf(d, 'fuel_log', farmId)) if (upTo(f) && f.operation === 'fuel_purchase') add(f.account_id, -(f.purchase_cost || 0));
+  for (const p of rowsOf(d, 'payments', farmId)) if (upTo(p)) add(p.account_id, -p.amount);
   return rowsOf(d, 'money_accounts', farmId).map((account) => ({ account, balance: bal.get(account.id) }));
 }
 
@@ -83,7 +85,7 @@ function nextDue(charge, day) {
 }
 
 // Where a charge stands: due since its start, paid (cash entries and owner expenses that
-// point to it), left to pay, the next due date. "Paid by owner" charges pay themselves.
+// point to it, and the wages paid to its worker), left to pay, the next due date. "Paid by owner" charges pay themselves.
 export function chargeState(d, charge, day) {
   const due = dueDates(charge, day);
   const dueTotal = due.length * charge.amount_per_month;
@@ -93,6 +95,7 @@ export function chargeState(d, charge, day) {
     ? dueTotal
     : [...(d.rows.cash_entries || []), ...(d.rows.owner_expenses || [])]
         .filter((r) => r.fixed_charge_id === charge.id && (!r.direction || r.direction === 'out'))
+        .concat(charge.worker_id ? (d.rows.payments || []).filter((p) => p.worker_id === charge.worker_id && p.date >= charge.start_date) : [])
         .reduce((n, r) => n + r.amount, 0);
   const left = dueTotal - paid;
   return { due, dueTotal, paid, left, auto, next: nextDue(charge, day), late: left > 0 };

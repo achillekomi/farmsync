@@ -79,6 +79,9 @@ export const ENUMS = {
   photo_kind: ['scale', 'feeders'],
   cash_direction: ['in', 'out'],
   investment_type: ['building', 'tools', 'water_energy', 'breeding_animals', 'plantation', 'vehicle', 'other'],
+  crop_status: ['in_progress', 'harvested', 'abandoned'],
+  rain_strength: ['strong', 'medium', 'light'],
+  fuel_operation: ['fuel_purchase', 'pumping'],
 };
 
 // Years an investment is spread over when the owner gives none.
@@ -106,9 +109,9 @@ const name = (max = 80) => R.text(max, { min: 1 });
 const ref = (table) => R.id({ ref: table });
 
 // Records the manager's report of a mistake can point to. Grows with each business table.
-export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'stock_movements', 'feed_batches_made', 'sales', 'repayments', 'cash_entries'];
+export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'stock_movements', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'crop_cycles', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments'];
 // Records photos can be added to (a receipt, a bag on the scale…).
-export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'correction_requests', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'owner_expenses', 'investments'];
+export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'correction_requests', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'owner_expenses', 'investments', 'harvests', 'fuel_log', 'payments'];
 
 // Business records: the manager adds them and never changes them afterwards (he
 // reports an error instead); the owner and the admin correct and delete, with history.
@@ -638,6 +641,109 @@ export const TABLES = {
       note: R.text(500),
     },
     { ...OWNER_ONLY, required: ['date', 'what', 'type', 'amount'], money: ['amount'], check: (r) => oneActivity(r) || notFuture(r.date) }
+  ),
+
+  // ---------- crops and weather ----------
+
+  // A crop on a plot from sowing to the end of its harvests. The expected harvest date,
+  // what was harvested and the rain since sowing are computed (shared/fieldwork.js).
+  crop_cycles: record(
+    {
+      code: R.text(40, { min: 1 }),
+      plot_id: ref('plots'),
+      crop_id: ref('crops'),
+      sowing_date: R.date(),
+      area_m2: R.num(0, 100000000),
+      beds: R.int(0, 100000),
+      status: R.enum(ENUMS.crop_status),
+      note: R.text(500),
+    },
+    {
+      required: ['code', 'crop_id', 'sowing_date', 'status'],
+      defaults: { status: 'in_progress' },
+      indexes: ['farm_id', 'crop_id'],
+      siblings: unique('code', 'cycle_code_taken'),
+      check: (r) => notFuture(r.sowing_date),
+    }
+  ),
+
+  // A harvest of a cycle: it comes into stock by itself (shared/stock.js counts it).
+  harvests: record(
+    { date: R.date(), cycle_id: ref('crop_cycles'), item_id: ref('items'), quantity: R.num(0.01, 10000000), unit_id: ref('units'), note: R.text(500) },
+    {
+      required: ['date', 'cycle_id', 'item_id', 'quantity'],
+      parent: { table: 'crop_cycles', col: 'cycle_id', cascade: true },
+      indexes: ['farm_id', 'cycle_id', 'item_id'],
+      check: (r) => notFuture(r.date),
+    }
+  ),
+
+  // One row per rainy day: how strong, and the millimetres if there is a rain gauge.
+  rainfall: record(
+    { date: R.date(), strength: R.enum(ENUMS.rain_strength), mm: R.num(0, 1000), note: R.text(500) },
+    { required: ['date', 'strength'], siblings: unique('date', 'rain_day_taken'), check: (r) => notFuture(r.date) }
+  ),
+
+  // ---------- water and energy ----------
+
+  // Fuel bought (litres, cost, account) and pumping (hours, tanks filled, litres used).
+  // With a solar pump or the mains there is no fuel: only the pumping is written.
+  fuel_log: record(
+    {
+      date: R.date(),
+      operation: R.enum(ENUMS.fuel_operation),
+      litres: R.num(0, 100000),
+      purchase_cost: R.money(),
+      account_id: ref('money_accounts'),
+      pumping_hours: R.num(0, 24),
+      tanks_filled: R.int(0, 1000),
+      note: R.text(500),
+    },
+    {
+      required: ['date', 'operation'],
+      money: ['purchase_cost'],
+      indexes: ['farm_id', 'account_id'],
+      check: (r) => {
+        if (r.operation === 'fuel_purchase') {
+          if (!(r.litres > 0)) return { code: 'litres_required', message: 'Give the litres bought' };
+          if (!r.purchase_cost) return { code: 'cost_required', message: 'Give the price paid' };
+          if (!r.account_id) return { code: 'account_required', message: 'Say where the money went' };
+        }
+        if (r.operation === 'pumping' && !(r.tanks_filled > 0)) return { code: 'tanks_required', message: 'Give the number of tanks filled' };
+        return notFuture(r.date);
+      },
+    }
+  ),
+
+  // ---------- staff ----------
+
+  // A worker's day (or half day) on the farm, for an activity. Cost: days x daily rate.
+  attendance: record(
+    { date: R.date(), worker_id: ref('workers'), days: R.num(0.5, 1), task: R.text(80), species_id: ref('species'), crop_id: ref('crops'), note: R.text(500) },
+    {
+      required: ['date', 'worker_id', 'days'],
+      indexes: ['farm_id', 'worker_id'],
+      siblings: {
+        col: 'farm_id',
+        check: (r, others) => {
+          const same = others.filter((o) => o.worker_id === r.worker_id && o.date === r.date).reduce((n, o) => n + (o.days || 0), 0);
+          return same + (r.days || 0) > 1 ? { code: 'already_present', message: 'This worker already has a full day on this date' } : null;
+        },
+      },
+      check: (r) => (r.days !== 0.5 && r.days !== 1 ? { code: 'half_or_full', message: 'A day or a half day' } : oneActivity(r) || notFuture(r.date)),
+    }
+  ),
+
+  // Wages paid (or an advance). What each worker is still owed is computed.
+  payments: record(
+    { date: R.date(), worker_id: ref('workers'), amount: R.money({ min: 1 }), account_id: ref('money_accounts'), advance: R.bool(), note: R.text(500) },
+    {
+      required: ['date', 'worker_id', 'amount', 'account_id'],
+      defaults: { advance: 0 },
+      money: ['amount'],
+      indexes: ['farm_id', 'worker_id', 'account_id'],
+      check: (r) => notFuture(r.date),
+    }
   ),
 
   // ---------- control ----------
