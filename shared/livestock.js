@@ -173,10 +173,22 @@ export function birthsToRegister(d, mother, day) {
   return { missing, date: last.date, late: daysBetween(last.date, day) > 7 };
 }
 
-// Parents and grandparents of an animal (ids).
+// The name of an outside father, written the same way whatever the spelling
+// ("Bouc du vendeur" = "bouc  du vendeur" = "BOUC DU VENDEUR").
+export const outsideFatherKey = (name) =>
+  String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+// Parents and grandparents of an animal (ids). An outside father counts as a parent
+// shared by every young of the same species that names him.
 function parents(d, a) {
-  return [a?.mother_id, a?.father_id].filter(Boolean);
+  const outside = outsideFatherKey(a?.outside_father);
+  return [a?.mother_id, a?.father_id || (outside ? `outside:${a.species_id}:${outside}` : null)].filter(Boolean);
 }
+
+// Outside fathers already named on a farm, for the suggestions under the field.
+export const outsideFathers = (d, farmId, speciesId = null) => [
+  ...new Set(d.rows.animals.filter((a) => a.farm_id === farmId && a.outside_father && (!speciesId || a.species_id === speciesId)).map((a) => a.outside_father.trim())),
+].sort((a, b) => a.localeCompare(b));
 function grandparents(d, a) {
   return parents(d, a).flatMap((id) => parents(d, d.byId.animals.get(id)));
 }
