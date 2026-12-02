@@ -29,3 +29,7 @@ bucket_name = "farmsync-files"
 # Weekly owner report: Sunday 19:00 in Africa/Lome (UTC+0, so the same in UTC).
 [triggers]
 crons = ["0 19 * * SUN"]
+
+# Request logs in the Cloudflare dashboard (free plan: 200,000 a day).
+[observability]
+enabled = true
