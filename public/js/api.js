@@ -26,7 +26,9 @@ async function gzipJson(text) {
 }
 
 export async function request(method, path, { body, gzip = false, raw = false, timeout = 30000 } = {}) {
-  if (!isOnline()) throw Object.assign(new OfflineError('You are offline'), { code: 'offline' });
+  // Only the simulated switch stops a request here: navigator.onLine can say "offline"
+  // while the network works, so a real failure is left to fetch and its timeout.
+  if (simulateOffline) throw Object.assign(new OfflineError('You are offline'), { code: 'offline' });
   const headers = {};
   const token = tokenProvider();
   if (token) headers.authorization = `Bearer ${token}`;

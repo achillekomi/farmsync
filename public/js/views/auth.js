@@ -4,7 +4,6 @@ import { toast } from '../ui/toast.js';
 import { formSheet, closeSheet } from '../ui/sheet.js';
 import { t, errorText, applyLanguage } from '../i18n.js';
 import { signIn, setup, checkSetup, currentUser } from '../auth.js';
-import { isOnline } from '../api.js';
 import { stopSync, resumeAfterReauth } from '../sync.js';
 
 export async function showAuth(onSignedIn, message) {
@@ -12,11 +11,10 @@ export async function showAuth(onSignedIn, message) {
   applyLanguage(null);
   let needsSetup = false;
   let needsCode = false;
-  if (isOnline()) {
-    try {
-      ({ needsSetup, needsCode } = await checkSetup());
-    } catch {}
-  }
+  // Always ask the server (navigator.onLine can be wrong); offline, this simply fails.
+  try {
+    ({ needsSetup, needsCode } = await checkSetup());
+  } catch {}
   const app = $('#app');
   app.innerHTML = `<div class="auth">
     <div class="mark">${icon('farm')}</div>
