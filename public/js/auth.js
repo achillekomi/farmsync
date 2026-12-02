@@ -7,7 +7,7 @@
 // against that verifier. After 5 wrong offline attempts, an online sign-in is required.
 
 import { get, put, del, getAll, count, getMeta, setMeta, resetData, discardLocal } from './db.js';
-import { apiPost, apiGet, apiPatch, isOnline, OfflineError, ApiError, setTokenProvider } from './api.js';
+import { apiPost, apiGet, apiPatch, isSimulatedOffline, OfflineError, ApiError, setTokenProvider } from './api.js';
 import { unsentFileIds } from './files.js';
 import { parseIdentifier } from '../shared/validate.js';
 
@@ -68,7 +68,7 @@ async function establish({ token, user, scope }, key, secret) {
   }
 }
 
-export const checkSetup = () => apiGet('/api/auth/status');
+export const checkSetup = () => apiGet('/api/auth/status', { timeout: 8000 });
 
 export async function setup({ name, email, phone, password, setup_code }) {
   const r = await apiPost('/api/auth/setup', { name, email, phone, password, setup_code });
@@ -81,9 +81,10 @@ export async function signIn(identifier, secret) {
   const ident = parseIdentifier(identifier);
   if (!ident) throw Object.assign(new Error('Enter your phone number or e-mail address'), { code: 'need_identifier' });
   const key = ident.value;
-  if (isOnline()) {
+  // Try the server first even when navigator.onLine says offline: it is often wrong.
+  if (!isSimulatedOffline()) {
     try {
-      const r = await apiPost('/api/auth/login', { identifier: key, secret });
+      const r = await apiPost('/api/auth/login', { identifier: key, secret }, { timeout: 12000 });
       await establish(r, key, secret);
       return { offline: false };
     } catch (e) {
