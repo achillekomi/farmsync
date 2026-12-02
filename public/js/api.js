@@ -15,10 +15,23 @@ export class ApiError extends Error {
 let simulateOffline = false;
 let tokenProvider = () => null;
 
+// What the last request showed: true (the server answered), false (no answer), or null
+// (nothing tried since the browser last changed its mind). It wins over
+// navigator.onLine, which some browsers get stuck on "offline" while the network works.
+let reachable = null;
+addEventListener('online', () => (reachable = null));
+addEventListener('offline', () => (reachable = null));
+
 export const setSimulateOffline = (v) => (simulateOffline = !!v);
 export const isSimulatedOffline = () => simulateOffline;
 export const setTokenProvider = (fn) => (tokenProvider = fn);
-export const isOnline = () => navigator.onLine && !simulateOffline;
+export const isOnline = () => !simulateOffline && (reachable ?? navigator.onLine);
+
+// How far the phone's clock is from the server's (ms, phone minus server), measured on
+// the last answer. A wrong phone date would put wrong dates on every record.
+let clockSkew = 0;
+export const getClockSkew = () => clockSkew;
+export const setClockSkew = (v) => (clockSkew = Number(v) || 0);
 
 async function gzipJson(text) {
   const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
@@ -52,10 +65,14 @@ export async function request(method, path, { body, gzip = false, raw = false, t
   try {
     res = await fetch(path, { method, headers, body: payload, signal: ctrl.signal, cache: 'no-store' });
   } catch {
+    reachable = false;
     throw new OfflineError('No connection');
   } finally {
     clearTimeout(timer);
   }
+  reachable = true;
+  const serverDate = Number(res.headers.get('x-server-time')) || Date.parse(res.headers.get('date') || '');
+  if (serverDate) clockSkew = Date.now() - serverDate;
   if (!res.ok) {
     const j = await res.json().catch(() => ({}));
     throw new ApiError(j.error || `Server error (${res.status})`, res.status, j.code, j);

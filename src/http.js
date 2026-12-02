@@ -4,8 +4,13 @@
 // `code` a stable key the phone translates (fr, ee, en). The phone shows `error`
 // only when it has no translation for `code`.
 
+// x-server-time lets the phone notice when its own clock (and so the date it puts on
+// records) is wrong.
 export const json = (body, status = 200, headers = {}) =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-server-time': String(Date.now()), ...headers },
+  });
 
 export const fail = (status, code, error, extra = {}) => json({ error, code, ...extra }, status);
 

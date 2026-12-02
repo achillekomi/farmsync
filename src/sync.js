@@ -51,6 +51,10 @@ export function visibleRow(ctx, table, row) {
   if (!row) return null;
   const role = ctx.roleOn(farmOf(table, row.id, row));
   if (!can(table, role, 'read')) return null;
+  // A photo of a record this role can't read (an owner's expense, an investment) is
+  // not sent either, not even its details.
+  const parent = TABLES[table].parent;
+  if (parent?.tables && !can(row[parent.tableCol], role, 'read')) return null;
   const hidden = hiddenFor(table, role);
   if (!hidden.length) return row;
   const out = { ...row };

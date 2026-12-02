@@ -29,6 +29,22 @@ async function batchWithFile(who, farm_id, size = 1000) {
 }
 
 describe('files', () => {
+  it('a photo of an owner-only record never reaches the manager, not even its details', async () => {
+    const a = await admin();
+    const { farm_id, owner, manager } = await farmTeam(a);
+    const cat = (await env.DB.prepare('SELECT id FROM categories WHERE farm_id = ? AND deleted = 0 LIMIT 1').bind(farm_id).first())?.id;
+    const expense = uuid();
+    const photo = uuid();
+    const r = await push(owner, [
+      mut('owner_expenses', expense, { farm_id, date: '2026-11-28', category_id: cat, amount: 5000 }),
+      mut('attachments', photo, { farm_id, parent_table: 'owner_expenses', parent_id: expense, name: 'recu.jpg', mime: 'image/jpeg', size: 100 }),
+    ]);
+    expect(r.body.applied.length).toBe(2);
+    expect(ofTable((await pullAll(owner)).rows, 'attachments').map((x) => x.id)).toContain(photo);
+    expect(ofTable((await pullAll(manager)).rows, 'attachments').map((x) => x.id)).not.toContain(photo);
+    expect((await get(manager, photo)).status).toBe(403);
+  });
+
   it('refuses an upload before its details exist', async () => {
     const a = await admin();
     const r = await put(a, uuid(), bytes(10));

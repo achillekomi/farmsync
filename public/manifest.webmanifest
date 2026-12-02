@@ -3,7 +3,7 @@
   "short_name": "FarmSync",
   "description": "Gestion de la ferme, même sans réseau.",
   "lang": "fr",
-  "start_url": "/#/tasks",
+  "start_url": "/#/today",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",

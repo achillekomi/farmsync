@@ -4,9 +4,9 @@ import { setChrome, syncSectionHtml, wireSync } from '../ui/shell.js';
 import { formSheet, closeSheet, openSheet } from '../ui/sheet.js';
 import { toast } from '../ui/toast.js';
 import { t, errorText, LANG_NAMES, getLang, applyLanguage } from '../i18n.js';
-import { formatBytes } from '../format.js';
+import { formatBytes, formatDate, formatMoney } from '../format.js';
 import { currentUser, isAdmin, signOut, changeSecret, setLanguage } from '../auth.js';
-import { syncState, syncNow } from '../sync.js';
+import { syncState, syncNow, refusedChanges, clearRefused } from '../sync.js';
 import { cacheStats, clearCache } from '../files.js';
 import { isOnline } from '../api.js';
 import { peopleSheet } from './people.js';
@@ -15,7 +15,7 @@ import { openReports } from './reports.js';
 export async function accountView(d, content, isCurrent, rerender, onSignedOut) {
   const me = currentUser();
   setChrome({ title: t('nav.account'), tab: 'me' });
-  const [est, cache] = await Promise.all([navigator.storage?.estimate?.().catch(() => null), cacheStats()]);
+  const [est, cache, refused] = await Promise.all([navigator.storage?.estimate?.().catch(() => null), cacheStats(), refusedChanges()]);
   if (!isCurrent()) return;
   const roles = isAdmin()
     ? [t('role.admin')]
@@ -44,6 +44,7 @@ export async function accountView(d, content, isCurrent, rerender, onSignedOut) 
     </div>
     <div class="group-title">${esc(t('sync.title'))}</div>
     <div id="me-sync">${syncSectionHtml()}</div>
+    ${refused.length ? refusedHtml(refused) : ''}
     <div class="group-title">${esc(t('account.storage'))}</div>
     <div class="card rows">
       <div class="row"><span class="label">${esc(t('account.used'))}</span><span class="value">${est ? formatBytes(est.usage || 0) : esc(t('account.unknown'))}</span></div>
@@ -77,6 +78,8 @@ export async function accountView(d, content, isCurrent, rerender, onSignedOut) 
     rerender();
   };
   $('[data-signout]', content).onclick = () => signOutFlow(onSignedOut);
+  const clear = $('[data-clear-refused]', content);
+  if (clear) clear.onclick = async () => (await clearRefused(), rerender());
   $('[data-secret]', content).onclick = secretSheet;
   const people = $('[data-people]', content);
   if (people) people.onclick = () => peopleSheet(d);
@@ -147,4 +150,30 @@ function secretSheet() {
       toast(pin ? t('account.pinChanged') : t('account.passwordChanged'));
     }
   );
+}
+
+// Changes the server refused: what was typed, so it can be entered again or reported.
+function refusedHtml(list) {
+  const summary = (f) =>
+    [
+      f.date && formatDate(f.date),
+      f.quantity != null && String(f.quantity),
+      f.count != null && String(f.count),
+      f.amount != null && formatMoney(f.amount),
+      f.unit_price != null && formatMoney(f.unit_price),
+      f.note,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  return `<div class="group-title">${esc(t('refused.title', { n: list.length }))}</div>
+    <p class="hint" style="margin:0 4px 8px">${esc(t('refused.hint'))}</p>
+    <div class="card rows">
+      ${list
+        .map(
+          (r) => `<div class="row"><span class="label">${esc(t(`table.${r.table}`, null, r.table))}<small>${esc(summary(r.fields || {}))}</small>
+            <small class="late">${esc(t(`err.${r.code}`, r.details || {}, r.reason))}</small></span></div>`
+        )
+        .join('')}
+      <button class="row" data-clear-refused><span class="label" style="color:var(--primary);font-weight:600">${esc(t('refused.clear'))}</span></button>
+    </div>`;
 }
