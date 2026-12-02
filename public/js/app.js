@@ -18,6 +18,7 @@ import { moneyView, customerView } from './views/money.js';
 import { cropsView, cycleView } from './views/crops.js';
 import { waterView } from './views/water.js';
 import { boardView } from './views/board.js';
+import { labelsView, openCode } from './views/labels.js';
 import { staffView, workerView } from './views/staff.js';
 import { farmsView } from './views/farms.js';
 import { accountView, signOutFlow } from './views/account.js';
@@ -74,7 +75,8 @@ async function render(navigated) {
   const cust = hash.match(/^#\/customer\/(.+)$/);
   const cycle = hash.match(/^#\/cycle\/(.+)$/);
   const worker = hash.match(/^#\/worker\/(.+)$/);
-  const sub = ['#/crops', '#/water', '#/staff', '#/board'].includes(hash);
+  const scanned = hash.match(/^#\/q\/(.+)$/);
+  const sub = ['#/crops', '#/water', '#/staff', '#/board', '#/labels'].includes(hash);
   if (['#/today', '#/animals', '#/stock', '#/money', '#/me'].includes(hash)) lastTab = hash;
   if (m) herdView(d, m[1] === 'batch' ? 'batches' : 'animals', m[2], content);
   else if (hash === '#/breeding') breedingView(d, content);
@@ -86,6 +88,8 @@ async function render(navigated) {
   else if (hash === '#/crops') cropsView(d, content);
   else if (hash === '#/water') waterView(d, content);
   else if (hash === '#/board') boardView(d, content);
+  else if (hash === '#/labels') labelsView(d, content, () => render(false));
+  else if (scanned) return openCode(d, scanned[1], content);
   else if (hash === '#/staff') staffView(d, content);
   else if (hash === '#/money') moneyView(d, content);
   else if (hash === '#/stock') stockView(d, content, () => render(false));

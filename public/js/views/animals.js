@@ -14,6 +14,7 @@ import { newRecord } from '../ui/record.js';
 import { rowName } from '../ui/fields.js';
 import { hasOpenReport } from './reports.js';
 import { matingSheet } from './breeding.js';
+import { canScan, scanSheet } from './labels.js';
 
 export const ui = { all: false, farm: null, fromList: false };
 
@@ -59,6 +60,7 @@ export function animalsView(d, content, rerender) {
 
   const chip = (key, label, pressed) => `<button class="chip" data-chip="${esc(key)}" aria-pressed="${pressed}">${esc(label)}</button>`;
   const chips = `<div class="chips" role="toolbar" aria-label="${esc(t('herd.filter'))}">
+    ${canScan() ? `<button class="chip" data-scan aria-label="${esc(t('qr.scan'))}">${icon('camera')}${esc(t('qr.scanShort'))}</button>` : ''}
     <button class="chip" data-find aria-label="${esc(t('herd.find'))}">${icon('search')}${esc(t('herd.findShort'))}</button>
     ${chip('present', t('herd.present'), !ui.all)}${chip('all', t('herd.all'), ui.all)}
     ${d.farms.length > 1 ? d.farms.map((f) => chip(`farm:${f.id}`, f.name, ui.farm === f.id)).join('') : ''}</div>`;
@@ -119,9 +121,14 @@ export function animalsView(d, content, rerender) {
         )
         .join('')
     : `<div class="empty">${icon('paw')}<strong>${esc(ui.all ? t('herd.noneAllTitle') : t('herd.noneTitle'))}</strong>${esc(canBatch || canAnimal ? t('herd.noneText') : '')}</div>`;
-  content.innerHTML = chips + breeding + body;
+  // Labels with QR codes to print for the collars.
+  const labels = animals.length || batches.length
+    ? `<a class="card row" href="#/labels" data-labels style="margin-bottom:12px">${icon('tag')}<span class="label"><b style="font-weight:650">${esc(t('qr.labels'))}</b><small>${esc(t('qr.labelsShort'))}</small></span>${icon('chev')}</a>`
+    : '';
+  content.innerHTML = chips + breeding + labels + body;
   content.onclick = (e) => {
     if (e.target.closest('[data-find]')) return findSheet(d);
+    if (e.target.closest('[data-scan]')) return scanSheet();
     const chipEl = e.target.closest('[data-chip]');
     if (chipEl) {
       const k = chipEl.dataset.chip;
