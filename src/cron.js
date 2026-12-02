@@ -119,6 +119,29 @@ export async function sundayJobs(env, now = Date.now()) {
   return reports;
 }
 
+// Test e-mails a farm may send: one a minute and MAIL_TEST_PER_DAY a day, so the
+// button can't be used to flood the recipients or spend the account's sending quota.
+// The counter lives in login_failures (the table of every rate counter), key
+// mailtest:<farm>: failures = sent today, updated_at = last one sent.
+const MAIL_TEST_GAP_MS = 60 * 1000;
+const MAIL_TEST_PER_DAY = 10;
+
+async function mailTestWait(env, farmId, now) {
+  const row = await env.DB.prepare('SELECT failures, updated_at FROM login_failures WHERE key = ?').bind(`mailtest:${farmId}`).first();
+  if (!row) return 0;
+  if (now - row.updated_at < MAIL_TEST_GAP_MS) return row.updated_at + MAIL_TEST_GAP_MS - now;
+  if (iso(row.updated_at) === iso(now) && row.failures >= MAIL_TEST_PER_DAY) return Date.parse(`${iso(now + DAY)}T00:00:00Z`) - now;
+  return 0;
+}
+
+const mailTestSent = (env, farmId, now) =>
+  env.DB.prepare(
+    `INSERT INTO login_failures (key, failures, locked_until, next_lock_ms, updated_at) VALUES (?1, 1, 0, 0, ?2)
+     ON CONFLICT (key) DO UPDATE SET failures = CASE WHEN date(updated_at / 1000, 'unixepoch') = date(?2 / 1000, 'unixepoch') THEN failures + 1 ELSE 1 END, updated_at = ?2`
+  )
+    .bind(`mailtest:${farmId}`, now)
+    .run();
+
 // "Send a test e-mail" (owners and admins, online): this week's report as the server
 // sees it now, sent at once to the farm's recipients with [Test] in the subject.
 export async function reportRoutes(req, env, ctx, path, method) {
@@ -127,8 +150,15 @@ export async function reportRoutes(req, env, ctx, path, method) {
   if (!isId(farm_id) || !(ctx.isAdmin || ctx.roles.get(farm_id) === 'owner')) return fail(403, 'forbidden', 'Only the farm’s owner or an admin can send the report');
   const farm = await env.DB.prepare('SELECT * FROM farms WHERE id = ? AND deleted = 0 AND is_template = 0').bind(farm_id).first();
   if (!farm) return fail(404, 'not_found', 'Farm not found');
-  const report = await buildWeeklyReport(env, farm, Date.now());
+  const now = Date.now();
+  const wait = await mailTestWait(env, farm.id, now);
+  if (wait) {
+    const minutes = Math.max(1, Math.ceil(wait / 60000));
+    return fail(429, 'locked', `Too many test e-mails. Try again in ${minutes} minutes.`, { retry_after_minutes: minutes });
+  }
+  const report = await buildWeeklyReport(env, farm, now);
   const mail = await sendReport(env, farm, report.text, { test: true });
+  if (mail.sent) await mailTestSent(env, farm.id, now);
   if (!mail.sent) return fail(409, mail.code, `The test e-mail was not sent (${mail.detail || mail.code})`, { detail: mail.detail || '' });
   return json({ sent: true, to: mail.to });
 }

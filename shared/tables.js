@@ -806,7 +806,8 @@ export const TABLES = {
       parent_table: R.enum(WITH_PHOTOS),
       parent_id: R.id(),
       name: R.text(200, { min: 1 }),
-      mime: R.text(100, { min: 1 }),
+      // A plain type/subtype (image/jpeg): it becomes a response header when the file is opened.
+      mime: R.text(100, { min: 1, pattern: '^[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+$' }),
       size: R.int(1, 10 * 1024 * 1024),
       width: R.int(0, 20000),
       height: R.int(0, 20000),
@@ -879,6 +880,9 @@ export function registryErrors() {
     for (const r of def.required || []) if (!def.cols[r]) errs.push(`${name}: required ${r} not in cols`);
     for (const c of def.money || []) if (def.cols[c]?.type !== 'money') errs.push(`${name}: money ${c} is not a money column`);
     for (const c of def.immutableAfterCreate || []) if (!def.cols[c]) errs.push(`${name}: immutable ${c} not in cols`);
+    // A row must never move to another farm: the role check uses the farm it ends up on.
+    if (def.scope !== 'id' && !def.serverManaged && !(def.immutableAfterCreate || []).includes(def.scope))
+      errs.push(`${name}: scope ${def.scope} must be immutableAfterCreate`);
     for (const role of Object.keys(def.permissions)) if (!ROLES.includes(role)) errs.push(`${name}: unknown role ${role}`);
     for (const [role, cols] of Object.entries(def.hiddenColumns || {}))
       for (const c of cols) if (!def.cols[c]) errs.push(`${name}: hidden ${c} for ${role} not in cols`);

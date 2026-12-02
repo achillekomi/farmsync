@@ -7,6 +7,8 @@ compatibility_date = "2025-09-01"
 # A phone keeps its offline data per address: on a new address, sign in once with
 # a connection.
 workers_dev = true
+# No public per-version preview addresses: they would reach the real database too.
+preview_urls = false
 routes = [
   { pattern = "sepopo.efermes.com", custom_domain = true },
 ]
