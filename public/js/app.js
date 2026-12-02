@@ -11,13 +11,16 @@ import { showAuth, openReauth } from './views/auth.js';
 import { animalsView, ui } from './views/animals.js';
 import { herdView } from './views/herd.js';
 import { breedingView } from './views/breeding.js';
+import { todayView } from './views/today.js';
+import { stockView, itemView } from './views/stock.js';
+import { controlView } from './views/control.js';
 import { farmsView } from './views/farms.js';
 import { accountView, signOutFlow } from './views/account.js';
 import { settingsView } from './views/settings.js';
 import { reportsView } from './views/reports.js';
 
 let renderId = 0;
-let lastTab = '#/animals'; // where "Back" goes from a screen opened from a tab
+let lastTab = '#/today'; // where "Back" goes from a screen opened from a tab
 
 // Back always stays inside the app: one level up from where the person is.
 function goBack() {
@@ -26,7 +29,8 @@ function goBack() {
   if (st) location.hash = `#/settings/${st[1]}`;
   else if (hash.startsWith('#/settings/')) location.hash = '#/farms';
   else if (/^#\/(batch|animal)\//.test(hash) && ui.fromList) history.back();
-  else location.hash = /^#\/(batch|animal)\//.test(hash) || hash === '#/breeding' ? '#/animals' : lastTab;
+  else if (hash.startsWith('#/item/')) location.hash = lastTab === '#/today' ? '#/stock' : lastTab;
+  else location.hash = (/^#\/(batch|animal)\//.test(hash) && lastTab !== '#/today') || hash === '#/breeding' ? '#/animals' : lastTab;
 }
 const signedOut = () => showAuth(startApp);
 
@@ -46,7 +50,7 @@ function startApp() {
 async function render(navigated) {
   const id = ++renderId;
   const isCurrent = () => id === renderId;
-  const hash = location.hash || '#/animals';
+  const hash = location.hash || '#/today';
   const d = await loadAll();
   if (!isCurrent()) return;
   // The language can come from the farm when the person hasn't chosen one.
@@ -57,19 +61,24 @@ async function render(navigated) {
   const rerender = (relabel = false) => (relabel && mount(), render(relabel));
   const m = hash.match(/^#\/(batch|animal)\/(.+)$/);
   const st = hash.match(/^#\/settings\/([^/]+)(?:\/(\w+))?$/);
-  if (['#/animals', '#/farms', '#/me'].includes(hash)) lastTab = hash;
+  const item = hash.match(/^#\/item\/(.+)$/);
+  if (['#/today', '#/animals', '#/stock', '#/farms', '#/me'].includes(hash)) lastTab = hash;
   if (m) herdView(d, m[1] === 'batch' ? 'batches' : 'animals', m[2], content);
   else if (hash === '#/breeding') breedingView(d, content);
+  else if (item) itemView(d, item[1], content);
+  else if (hash === '#/control') controlView(d, content);
+  else if (hash === '#/stock') stockView(d, content, () => render(false));
+  else if (hash === '#/animals') animalsView(d, content, () => render(false));
   else if (st) settingsView(d, st[1], st[2], content);
   else if (hash === '#/reports') reportsView(d, content);
   else if (hash === '#/farms') farmsView(d, content);
   else if (hash === '#/me') await accountView(d, content, isCurrent, rerender, signedOut);
-  else animalsView(d, content, () => render(false));
+  else todayView(d, content);
   if (!isCurrent()) return;
   if (navigated) {
     content.scrollTop = 0;
     content.classList.remove('slide-in');
-    if (m || st || hash === '#/reports' || hash === '#/breeding') void content.offsetWidth, content.classList.add('slide-in');
+    if (m || st || item || hash === '#/reports' || hash === '#/breeding' || hash === '#/control') void content.offsetWidth, content.classList.add('slide-in');
   } else content.scrollTop = scroll;
 }
 

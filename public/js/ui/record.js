@@ -12,9 +12,12 @@ import { fieldHtml, readFields, displayValue, colLabel, siblingProblem } from '.
 import { today } from '../format.js';
 
 // A new record. `fields` are [column, options] pairs (options as for fieldHtml);
-// `fixed` holds the columns set by the screen (farm, batch, animal…). Resolves with the
-// new id once saved, or null when the sheet is closed.
-export function newRecord(d, { table, farmId, title, intro = '', fields, fixed = {}, values = {}, submit, saved, after, extra = '' }) {
+// `fixed` holds the columns set by the screen (farm, batch, animal…). `prepare(form,
+// row, sheet)` may complete the row or refuse it (throw) before the summary; what it
+// returns is passed to `after(id, row, prepared)`. `mount(sheet)` runs each time the form
+// is shown (also after "Correct").
+export function newRecord(d, opts) {
+  const { table, farmId, title, intro = '', fields, fixed = {}, values = {}, submit, saved, after, extra = '', prepare, mount } = opts;
   const cols = fields.map(([c]) => c);
   const required = fields.filter(([, o]) => o?.required).map(([c]) => c);
   const confirm = !can(table, roleOn(farmId), 'update');
@@ -25,6 +28,7 @@ export function newRecord(d, { table, farmId, title, intro = '', fields, fixed =
     async (f) => {
       const read = readFields(table, cols, f, null, required);
       const row = { ...TABLES[table].defaults, ...Object.fromEntries(Object.entries(read).filter(([, v]) => v !== null)), ...fixed, farm_id: farmId };
+      const prepared = prepare ? await prepare(f, row, sh) : undefined;
       const problem = TABLES[table].check?.(row) || siblingProblem(d, table, row, null);
       if (problem) throw problem;
       const save = async () => {
@@ -33,7 +37,7 @@ export function newRecord(d, { table, farmId, title, intro = '', fields, fixed =
         await mutate(table, id, { farm_id, ...rest });
         closeSheet();
         toast(saved || t('record.saved'));
-        after?.(id, row);
+        await after?.(id, row, prepared);
       };
       if (!confirm) return save();
       // The manager sees what he typed once more: after this, only the owner can change it.
@@ -47,11 +51,12 @@ export function newRecord(d, { table, farmId, title, intro = '', fields, fixed =
          <button class="btn quiet block" style="margin-top:8px" data-back>${esc(t('record.fix'))}</button>`,
         (c) => {
           $('[data-ok]', c).onclick = save;
-          $('[data-back]', c).onclick = () => newRecord(d, { table, farmId, title, intro, fields, fixed, values: { ...values, ...read }, submit, saved, after, extra });
+          $('[data-back]', c).onclick = () => newRecord(d, { ...opts, values: { ...values, ...read } });
         }
       );
     }
   );
+  mount?.(sh);
   return sh;
 }
 

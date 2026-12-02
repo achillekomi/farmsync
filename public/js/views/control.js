@@ -1,0 +1,208 @@
+// The owner's Saturday control: what needs his eye (bags, feed exits without bag or
+// photos, count gaps, weighing gaps), the bags handed over and their check, counting
+// the stock, a control weighing, and handing over next week's feed in numbered bags.
+// The manager never receives any of this (the server filters it out).
+import { $, $$, esc, icon } from '../ui/dom.js';
+import { setChrome } from '../ui/shell.js';
+import { openSheet, closeSheet, pickSheet } from '../ui/sheet.js';
+import { toast } from '../ui/toast.js';
+import { t } from '../i18n.js';
+import { today, formatNumber, formatDate } from '../format.js';
+import { currentUser } from '../auth.js';
+import { mutate, uuid } from '../sync.js';
+import { ENUMS } from '../../shared/tables.js';
+import { addDays, isActiveBatch, isPresent } from '../../shared/livestock.js';
+import { feedControl, bagsOf, bagState, handoverPlan, nextBagNumber, BAG_KG } from '../../shared/stock.js';
+import { controlFarms, movementSheet, movementDetail, qtyText } from './stock.js';
+import { controlSheet } from './herd.js';
+import { ui } from './animals.js';
+
+// Four weeks back: last Saturday's control and anything left from the ones before.
+const SINCE_DAYS = 28;
+
+export function controlView(d, content) {
+  setChrome({ title: t('control.screen'), back: true });
+  const all = controlFarms(d);
+  const farms = all.filter((f) => !ui.farm || f.id === ui.farm);
+  if (!farms.length) {
+    content.innerHTML = `<div class="empty">${icon('check')}<strong>${esc(t('control.ownerOnly'))}</strong></div>`;
+    return;
+  }
+  const day = today();
+  content.innerHTML = farms
+    .map((farm) => {
+      const alerts = feedControl(d, farm.id, addDays(day, -SINCE_DAYS));
+      const bags = bagsOf(d, farm.id).filter((b) => b.handover_date >= addDays(day, -21) || !b.state).reverse();
+      return `${farms.length > 1 ? `<h2 class="section">${esc(farm.name)}</h2>` : ''}
+        <div class="actions" style="margin-top:8px">
+          <button class="btn primary block big" data-handover="${esc(farm.id)}">${icon('plus')}${esc(t('bags.handover'))}</button>
+          <button class="btn quiet block" data-count="${esc(farm.id)}">${esc(t('control.count'))}</button>
+          <button class="btn quiet block" data-weigh="${esc(farm.id)}">${icon('scale')}${esc(t('control.add'))}</button>
+        </div>
+        <div class="group-title">${esc(t('control.toCheck'))}</div>
+        ${alerts.length ? `<div class="card rows">${alerts.map((a, i) => alertRow(d, a, `${farm.id}:${i}`)).join('')}</div>` : `<div class="callout">${esc(t('control.nothing'))}</div>`}
+        <div class="group-title">${esc(t('bags.title'))}</div>
+        ${bags.length ? `<div class="card rows">${bags.map((b) => bagRow(d, b)).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('bags.none'))}</p>`}`;
+    })
+    .join('');
+  content.onclick = null;
+  const alertsOf = Object.fromEntries(farms.map((f) => [f.id, feedControl(d, f.id, addDays(day, -SINCE_DAYS))]));
+  $$('[data-alert]', content).forEach(
+    (b) =>
+      (b.onclick = () => {
+        const [fid, i] = b.dataset.alert.split(':');
+        openAlert(d, alertsOf[fid][Number(i)]);
+      })
+  );
+  $$('[data-bag]', content).forEach((b) => (b.onclick = () => bagSheet(d, d.byId.feed_bags.get(b.dataset.bag))));
+  $$('[data-handover]', content).forEach((b) => (b.onclick = () => handoverSheet(d, b.dataset.handover)));
+  $$('[data-count]', content).forEach((b) => (b.onclick = () => countChooser(d, b.dataset.count)));
+  $$('[data-weigh]', content).forEach((b) => (b.onclick = () => weighChooser(d, b.dataset.weigh)));
+}
+
+// One alert, in plain words.
+function alertText(d, a) {
+  const item = (id) => d.byId.items.get(id)?.name || '?';
+  const target = (m) => (m.batch_id ? d.byId.batches.get(m.batch_id)?.code : d.byId.animals.get(m.animal_id)?.tag) || '?';
+  switch (a.code) {
+    case 'exit_no_bag':
+    case 'exit_no_photo':
+      return t(`fc.${a.code}`, { qty: qtyText(d, a.movement), item: item(a.movement.item_id), name: target(a.movement) });
+    case 'exit_unknown_bag':
+      return t('fc.exit_unknown_bag', { n: a.bag, qty: qtyText(d, a.movement), name: target(a.movement) });
+    case 'count_gap':
+      return t('fc.count_gap', { item: a.item.name, counted: formatNumber(a.count.counted), expected: formatNumber(a.count.before), pct: a.count.pct === null ? '—' : a.count.pct });
+    case 'weighing_gap':
+      return t('fc.weighing_gap', { name: a.target === 'batches' ? a.row.code : a.row.tag, gap: a.gap > 0 ? `+${a.gap}` : a.gap });
+    default:
+      return t(`fc.${a.code}`, { n: a.bag, left: formatNumber(Math.abs(a.left)), taken: formatNumber(a.taken) });
+  }
+}
+const alertRow = (d, a, key) =>
+  `<button class="row" data-alert="${esc(key)}"><span class="label">${esc(alertText(d, a))}<small>${esc(formatDate(a.date))}</small></span>${icon('alert')}${icon('chev')}</button>`;
+
+function openAlert(d, a) {
+  if (!a) return;
+  if (a.movement) return movementDetail(d, a.movement);
+  if (a.code === 'count_gap') return (location.hash = `#/item/${a.item.id}`);
+  if (a.code === 'weighing_gap') return (location.hash = `#/${a.target === 'batches' ? 'batch' : 'animal'}/${a.row.id}`);
+  if (a.row) return bagSheet(d, a.row);
+}
+
+function bagRow(d, b) {
+  const st = bagState(d, b);
+  const bits = [d.byId.items.get(b.feed_id)?.name || '?', t('bags.handedOn', { date: formatDate(b.handover_date) })];
+  if (st.openedOn) bits.push(t('bags.opened', { date: formatDate(st.openedOn) }));
+  bits.push(t('bags.takenLeft', { taken: formatNumber(st.taken), left: formatNumber(st.left) }));
+  const cls = st.problems.length ? 'refused' : b.state ? 'done' : 'pending';
+  return `<button class="row" data-bag="${esc(b.id)}"><span class="label"><b>${esc(t('bags.no', { n: b.bag_number }))}</b><small>${esc(bits.join(' · '))}</small></span>
+    <span class="status ${cls}">${esc(b.state ? t(`enum.${b.state}`) : t('bags.toCheck'))}</span>${icon('chev')}</button>`;
+}
+
+// Saturday check of one bag: full, opened, returned empty, missing.
+function bagSheet(d, bag) {
+  if (!bag) return;
+  const st = bagState(d, bag);
+  openSheet(
+    `<h3>${esc(t('bags.no', { n: bag.bag_number }))}</h3>
+     <p class="hint" style="margin-top:-8px">${esc(t('bags.checkExplain'))}</p>
+     <div class="card rows">
+       <div class="row"><span class="label">${esc(t('col.feed_id'))}</span><span class="value">${esc(d.byId.items.get(bag.feed_id)?.name || '?')}</span></div>
+       <div class="row"><span class="label">${esc(t('col.weight_kg'))}</span><span class="value">${esc(t('stock.kg', { n: formatNumber(bag.weight_kg) }))}</span></div>
+       <div class="row"><span class="label">${esc(t('bags.taken'))}</span><span class="value">${esc(t('stock.kg', { n: formatNumber(st.taken) }))}</span></div>
+       <div class="row"><span class="label">${esc(t('bags.left'))}</span><span class="value"><b>${esc(t('stock.kg', { n: formatNumber(st.left) }))}</b></span></div>
+       ${bag.handed_over_by ? `<div class="row"><span class="label">${esc(t('col.handed_over_by'))}</span><span class="value">${esc(bag.handed_over_by)}</span></div>` : ''}
+     </div>
+     ${st.problems.length ? `<div class="callout bad" style="margin-top:12px">${st.problems.map((p) => esc(t(`fc.${p}`, { n: bag.bag_number, left: formatNumber(Math.abs(st.left)), taken: formatNumber(st.taken) }))).join('<br>')}</div>` : ''}
+     ${st.exits.length ? `<div class="group-title">${esc(t('bags.exits'))}</div><div class="card rows">${st.exits.map((m) => `<button class="row" data-move="${esc(m.id)}"><span class="label">${esc(formatDate(m.date))}<small>${esc(qtyText(d, m))}</small></span>${icon('chev')}</button>`).join('')}</div>` : ''}
+     <div class="group-title">${esc(t('bags.stateNow'))}</div>
+     <div class="segmented bag-state">${ENUMS.bag_state.map((s) => `<button data-state="${s}" aria-pressed="${bag.state === s}">${esc(t(`enum.${s}`))}</button>`).join('')}</div>`,
+    (sh) => {
+      $$('[data-state]', sh).forEach(
+        (b) =>
+          (b.onclick = async () => {
+            await mutate('feed_bags', bag.id, { state: b.dataset.state, check_date: today() });
+            closeSheet();
+            toast(t('bags.checked', { n: bag.bag_number }));
+          })
+      );
+      $$('[data-move]', sh).forEach((b) => (b.onclick = () => movementDetail(d, d.byId.stock_movements.get(b.dataset.move))));
+    }
+  );
+}
+
+// Next week's feed: 7 days of the feed of the day of the batches and animals present,
+// in 50 kg bags; each bag gets the next number, to write and sign on it.
+function handoverSheet(d, farmId) {
+  const day = today();
+  const plan = handoverPlan(d, farmId, day);
+  const feeds = d.rows.items.filter((i) => i.farm_id === farmId && i.type === 'feed').sort((a, b) => a.name.localeCompare(b.name));
+  const first = nextBagNumber(d, farmId);
+  const line = (p) => `<div class="row"><span class="label">${esc(d.byId.items.get(p.feedId)?.name || '?')}<small>${esc(t('bags.need', { kg: formatNumber(p.kg) }))}</small></span>
+    <input class="input bags-n" name="n_${esc(p.feedId)}" inputmode="numeric" value="${p.bags}" aria-label="${esc(t('bags.count'))}"></div>`;
+  const sh = openSheet(
+    `<h3>${esc(t('bags.handover'))}</h3>
+     <p class="hint" style="margin-top:-8px">${esc(t('bags.handoverExplain', { kg: BAG_KG }))}</p>
+     <form novalidate>
+       <label class="field"><span>${esc(t('col.handover_date'))}</span><input class="input" type="date" name="date" max="${esc(day)}" value="${esc(day)}"></label>
+       <label class="field"><span>${esc(t('col.handed_over_by'))}</span><input class="input" name="by" maxlength="80" value="${esc(currentUser()?.name || '')}"></label>
+       ${plan.length ? `<div class="card rows handover">${plan.map(line).join('')}</div>` : `<p class="hint">${esc(t('bags.noPlan'))}</p>`}
+       <div class="card rows handover" style="margin-top:10px"><div class="row">
+         <select class="input" name="other_feed" aria-label="${esc(t('bags.otherFeed'))}"><option value="">${esc(t('bags.otherFeed'))}</option>${feeds.map((f) => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('')}</select>
+         <input class="input bags-n" name="other_n" inputmode="numeric" value="" placeholder="0" aria-label="${esc(t('bags.count'))}"></div></div>
+       <p class="hint" data-numbers style="margin:10px 4px"></p>
+       <p class="form-error hidden" role="alert"></p>
+       <button class="btn primary block" type="submit">${esc(t('bags.save'))}</button>
+     </form>`
+  );
+  const form = $('form', sh);
+  const wanted = () => {
+    const f = Object.fromEntries(new FormData(form));
+    const list = plan.map((p) => [p.feedId, parseInt(f[`n_${p.feedId}`], 10) || 0]);
+    if (f.other_feed) list.push([f.other_feed, parseInt(f.other_n, 10) || 0]);
+    return { f, list: list.filter(([, n]) => n > 0 && n <= 200) };
+  };
+  const numbers = () => {
+    const total = wanted().list.reduce((s, [, n]) => s + n, 0);
+    $('[data-numbers]', sh).textContent = total ? t('bags.numbers', { from: first, to: first + total - 1 }) : '';
+  };
+  form.oninput = numbers;
+  numbers();
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const { f, list } = wanted();
+    const err = $('.form-error', form);
+    if (!list.length) {
+      err.textContent = t('bags.nothing');
+      return err.classList.remove('hidden');
+    }
+    let n = nextBagNumber(d, farmId);
+    const from = n;
+    for (const [feedId, count] of list)
+      for (let i = 0; i < count; i++)
+        await mutate('feed_bags', uuid(), { farm_id: farmId, handover_date: f.date || day, bag_number: n++, feed_id: feedId, weight_kg: BAG_KG, handed_over_by: (f.by || '').trim() || null });
+    closeSheet();
+    toast(t('bags.saved', { from, to: n - 1 }));
+  };
+}
+
+// Counting the stock: one product at a time (feed and ingredients first).
+function countChooser(d, farmId) {
+  const order = ['feed', 'feed_ingredient', 'fuel', 'vet_product', 'seed', 'input', 'harvest', 'animal_product', 'other'];
+  const moved = new Set(d.rows.stock_movements.map((m) => m.item_id));
+  const items = d.rows.items
+    .filter((i) => i.farm_id === farmId && i.type !== 'animal' && (moved.has(i.id) || ['feed', 'feed_ingredient'].includes(i.type)))
+    .sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || a.name.localeCompare(b.name));
+  pickSheet(t('control.count'), items.map((i) => [i.id, i.name]), null, (id) => movementSheet(d, farmId, 'count', id));
+}
+
+function weighChooser(d, farmId) {
+  const list = [
+    ...d.rows.batches.filter((b) => b.farm_id === farmId && isActiveBatch(b)).map((b) => [`batches:${b.id}`, b.code]),
+    ...d.rows.animals.filter((a) => a.farm_id === farmId && isPresent(d, a)).map((a) => [`animals:${a.id}`, a.tag]),
+  ];
+  pickSheet(t('control.add'), list, null, (v) => {
+    const [target, id] = v.split(':');
+    controlSheet(d, target, d.byId[target].get(id));
+  });
+}

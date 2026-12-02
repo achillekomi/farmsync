@@ -1,0 +1,259 @@
+// Stock and feed control: stock movements, feed made on the farm, numbered bags, the
+// photos of a feed exit; and the shared calculations (shared/stock.js).
+import { describe, it, expect } from 'vitest';
+import { env, admin, person, push, pullAll, mut, del, uuid, ofTable, farmTeam, speciesId, catalogId, batch, animal } from './helpers.js';
+import { stockLevel, averageCost, bagState, openBags, handoverPlan, formulaNeeds, feedControl, feedingToday, nextBagNumber } from '../../shared/stock.js';
+import { addDays } from '../../shared/livestock.js';
+
+const codes = (r) => r.body.rejected.map((x) => x.code);
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+async function feedSetup(a) {
+  const team = await farmTeam(a);
+  const { farm_id } = team;
+  return {
+    ...team,
+    feed: await catalogId('items', farm_id, 'Aliment démarrage chair'),
+    bran: await catalogId('items', farm_id, 'Son de maïs'),
+    kg: await catalogId('units', farm_id, 'kg'),
+    bag: await catalogId('units', farm_id, 'sac 50 kg'),
+  };
+}
+
+describe('stock movements', () => {
+  it('checks the type, the quantity, the target and the date', async () => {
+    const a = await admin();
+    const { farm_id, manager, feed, kg } = await feedSetup(a);
+    const b = uuid();
+    const pig = uuid();
+    await push(manager, [mut('batches', b, batch(farm_id, await speciesId(farm_id))), mut('animals', pig, animal(farm_id, await speciesId(farm_id, 'Porc')))]);
+    const mv = (f) => mut('stock_movements', uuid(), { farm_id, date: '2026-11-20', item_id: feed, unit_id: kg, quantity: 5, type: 'exit', ...f });
+    const r = await push(manager, [
+      mv({ type: 'theft' }),
+      mv({ quantity: 0 }),
+      mv({ type: 'entry', batch_id: b }),
+      mv({ batch_id: b, animal_id: pig }),
+      mv({ date: addDays(todayIso(), 5) }),
+      mv({ type: 'count', quantity: 0 }), // an empty store is a real count
+      mv({ batch_id: b, bag_number: 12, captured_at: Date.now(), gps_lat: 6.4, gps_lng: 1.2, gps_accuracy: 15 }),
+      mv({ type: 'entry', unit_id: null, quantity: 100, total_cost: 30000 }), // no unit: kg
+    ]);
+    expect(codes(r)).toEqual(['invalid', 'quantity_required', 'target_exit_only', 'one_target', 'future_date']);
+    expect(r.body.applied.length).toBe(3);
+  });
+
+  it('the manager adds movements and never changes them; the server stamps when it received them', async () => {
+    const a = await admin();
+    const { farm_id, owner, manager, feed, kg } = await feedSetup(a);
+    const id = uuid();
+    const before = Date.now();
+    expect((await push(manager, [mut('stock_movements', id, { farm_id, date: '2026-11-20', type: 'entry', item_id: feed, unit_id: kg, quantity: 50, captured_at: before - 3600000, gps_lat: 6.4, gps_lng: 1.2 })])).body.rejected).toEqual([]);
+    const row = await env.DB.prepare('SELECT received_at, captured_at FROM stock_movements WHERE id = ?').bind(id).first();
+    expect(row.received_at).toBeGreaterThanOrEqual(before);
+    expect(row.captured_at).toBe(before - 3600000);
+    expect(codes(await push(manager, [mut('stock_movements', id, { quantity: 40 })]))).toEqual(['forbidden']);
+    expect(codes(await push(manager, [del('stock_movements', id)]))).toEqual(['forbidden']);
+    expect(codes(await push(manager, [mut('stock_movements', uuid(), { farm_id, date: '2026-11-20', type: 'entry', item_id: feed, quantity: 1, received_at: 1 })]))).toEqual(['readonly_field']);
+    // The owner corrects the quantity (kept in the history), never the capture time or place.
+    expect((await push(owner, [mut('stock_movements', id, { quantity: 45 })])).body.rejected).toEqual([]);
+    expect(codes(await push(owner, [mut('stock_movements', id, { captured_at: Date.now() })]))).toEqual(['immutable']);
+    expect(codes(await push(owner, [mut('stock_movements', id, { gps_lat: 7 })]))).toEqual(['immutable']);
+    const log = await env.DB.prepare('SELECT changes FROM change_log WHERE row_id = ?').bind(id).first();
+    expect(JSON.parse(log.changes)).toEqual({ quantity: [50, 45] });
+  });
+
+  it('feed made on the farm is saved with its movements, and deleting it takes them away', async () => {
+    const a = await admin();
+    const { farm_id, owner, manager, feed, bran, kg } = await feedSetup(a);
+    const made = uuid();
+    const inId = uuid();
+    const outId = uuid();
+    const r = await push(manager, [
+      mut('feed_batches_made', made, { farm_id, date: '2026-11-20', feed_id: feed, quantity_kg: 100, total_cost: 21000 }),
+      mut('stock_movements', inId, { farm_id, date: '2026-11-20', type: 'entry', item_id: feed, quantity: 100, total_cost: 21000, feed_batch_id: made }),
+      mut('stock_movements', outId, { farm_id, date: '2026-11-20', type: 'exit', item_id: bran, unit_id: kg, quantity: 30, feed_batch_id: made }),
+      mut('stock_movements', uuid(), { farm_id, date: '2026-11-20', type: 'exit', item_id: bran, quantity: 1, feed_batch_id: uuid() }),
+      mut('feed_batches_made', uuid(), { farm_id, date: '2026-11-20', feed_id: feed, quantity_kg: 0 }),
+    ]);
+    expect(codes(r)).toEqual(['no_ref', 'invalid']);
+    expect(codes(await push(owner, [mut('stock_movements', inId, { feed_batch_id: null })]))).toEqual(['immutable']);
+    expect((await push(owner, [del('feed_batches_made', made, 'Fabrication en double')])).body.rejected).toEqual([]);
+    const left = await env.DB.prepare('SELECT COUNT(*) AS n FROM stock_movements WHERE feed_batch_id = ? AND deleted = 0').bind(made).first();
+    expect(left.n).toBe(0);
+    // Every phone learns they are gone.
+    const pulled = ofTable((await pullAll(manager, 1)).rows, 'stock_movements').filter((m) => m.feed_batch_id === made);
+    expect(pulled.map((m) => m.deleted)).toEqual([1, 1]);
+  });
+
+  it('the two photos of a feed exit say which is which, and never change', async () => {
+    const a = await admin();
+    const { farm_id, owner, manager, feed, kg } = await feedSetup(a);
+    const m = uuid();
+    const photo = uuid();
+    const base = { farm_id, parent_table: 'stock_movements', parent_id: m, name: 'p.jpg', mime: 'image/jpeg', size: 1000 };
+    const r = await push(manager, [
+      mut('stock_movements', m, { farm_id, date: '2026-11-20', type: 'exit', item_id: feed, unit_id: kg, quantity: 4 }),
+      mut('attachments', photo, { ...base, kind: 'scale' }),
+      mut('attachments', uuid(), { ...base, kind: 'feeders' }),
+      mut('attachments', uuid(), { ...base, kind: 'selfie' }),
+    ]);
+    expect(codes(r)).toEqual(['invalid']);
+    expect(codes(await push(owner, [mut('attachments', photo, { kind: 'feeders' })]))).toEqual(['immutable']);
+  });
+});
+
+describe('numbered bags', () => {
+  it('are handed over by the owner; numbers never repeat on a farm', async () => {
+    const a = await admin();
+    const { farm_id, owner, manager, feed } = await feedSetup(a);
+    const other = await feedSetup(a);
+    const bag = (n, f = {}) => mut('feed_bags', uuid(), { farm_id, handover_date: '2026-11-21', bag_number: n, feed_id: feed, ...f });
+    expect(codes(await push(manager, [bag(1)]))).toEqual(['forbidden']);
+    const r = await push(owner, [bag(1), bag(2, { weight_kg: 25 }), bag(1), bag(0)]);
+    expect(codes(r)).toEqual(['bag_taken', 'invalid']);
+    expect(r.body.rejected[0].details).toEqual({ value: 1 });
+    // Another farm has its own numbers.
+    expect((await push(other.owner, [mut('feed_bags', uuid(), { farm_id: other.farm_id, handover_date: '2026-11-21', bag_number: 1, feed_id: other.feed })])).body.rejected).toEqual([]);
+  });
+
+  it('the manager receives the numbers, never the owner’s check; viewers receive nothing', async () => {
+    const a = await admin();
+    const { farm_id, owner, manager, feed } = await feedSetup(a);
+    const viewer = await person(a, { farm_id, role: 'viewer' });
+    const id = uuid();
+    await push(owner, [mut('feed_bags', id, { farm_id, handover_date: '2026-11-21', bag_number: 7, feed_id: feed, handed_over_by: 'Toussaint', state: 'missing', check_date: '2026-11-28', note: 'pas rendu' })]);
+    const seen = ofTable((await pullAll(manager)).rows, 'feed_bags').find((b) => b.id === id);
+    expect(seen.bag_number).toBe(7);
+    expect(seen.weight_kg).toBe(50);
+    for (const c of ['state', 'check_date', 'note', 'handed_over_by']) expect(seen).not.toHaveProperty(c);
+    expect(ofTable((await pullAll(viewer)).rows, 'feed_bags')).toEqual([]);
+    expect(ofTable((await pullAll(owner)).rows, 'feed_bags').find((b) => b.id === id).state).toBe('missing');
+    expect(codes(await push(manager, [mut('feed_bags', id, { state: 'full' })]))).toEqual(['forbidden']);
+    expect(codes(await push(viewer, [mut('stock_movements', uuid(), { farm_id, date: '2026-11-20', type: 'entry', item_id: feed, quantity: 1 })]))).toEqual(['forbidden']);
+  });
+});
+
+// ---------- calculations ----------
+
+function farmData(rows) {
+  const all = {
+    units: [{ id: 'kg', name: 'kg', kg_equivalent: 1 }, { id: 'bag', name: 'sac 50 kg', kg_equivalent: 50 }, { id: 'dose', name: 'dose', kg_equivalent: null }],
+    items: [], stock_movements: [], feed_bags: [], attachments: [], species: [], rations: [], batches: [], animals: [], livestock_events: [], control_weighings: [], sales: [],
+    ...rows,
+  };
+  return { rows: all, byId: Object.fromEntries(Object.entries(all).map(([k, v]) => [k, new Map(v.map((r) => [r.id, r]))])) };
+}
+const starter = { id: 'f1', farm_id: 'F', name: 'Démarrage', type: 'feed', usual_unit_id: 'bag', stock_alert_threshold: 1 };
+let n = 0;
+const mv = (type, quantity, f = {}) => ({ id: `m${++n}`, farm_id: 'F', item_id: 'f1', unit_id: 'kg', date: '2026-11-20', created_at: n, type, quantity, ...f });
+
+describe('stock calculations', () => {
+  it('levels in kg and in bags, with counts and their gaps', () => {
+    const d = farmData({
+      items: [starter],
+      stock_movements: [
+        mv('opening_inventory', 2, { unit_id: 'bag', date: '2026-11-01' }),
+        mv('entry', 100, { date: '2026-11-10', total_cost: 30000 }),
+        mv('exit', 40, { date: '2026-11-12' }),
+        mv('count', 150, { date: '2026-11-14' }), // 160 expected: 6 % short
+        mv('loss', 5, { date: '2026-11-15' }),
+        mv('exit', 1, { unit_id: 'dose', date: '2026-11-15' }), // can't be converted
+        mv('exit', 30, { date: '2026-11-21' }),
+      ],
+    });
+    const at = stockLevel(d, starter, '2026-11-20');
+    expect(at.level).toBe(145);
+    expect(at.usual).toBe(2.9);
+    expect(at.skipped).toBe(1);
+    expect(at.counts[0]).toMatchObject({ before: 160, counted: 150, gap: -10, pct: -6, alert: true });
+    const now = stockLevel(d, starter);
+    expect(now.level).toBe(115);
+    expect(now.low).toBe(false);
+    expect(stockLevel(d, starter, '2026-11-01').usual).toBe(2);
+    // Only entries with a cost: 30 000 F for 100 kg.
+    expect(averageCost(d, starter)).toBe(300);
+  });
+
+  it('a small count gap is not an alert; the reference price is the cost when nothing was bought', () => {
+    const d = farmData({ items: [{ ...starter, reference_price: 15000 }], stock_movements: [mv('entry', 100), mv('count', 97)] });
+    expect(stockLevel(d, d.rows.items[0]).counts[0].alert).toBe(false);
+    expect(averageCost(d, d.rows.items[0])).toBe(300);
+  });
+
+  it('bags: opened, taken out, left, and what is wrong', () => {
+    const bags = [
+      { id: 'b1', farm_id: 'F', bag_number: 1, feed_id: 'f1', weight_kg: 50, handover_date: '2026-11-14', state: 'empty_returned' },
+      { id: 'b2', farm_id: 'F', bag_number: 2, feed_id: 'f1', weight_kg: 50, handover_date: '2026-11-14', state: 'empty_returned' },
+      { id: 'b3', farm_id: 'F', bag_number: 3, feed_id: 'f1', weight_kg: 50, handover_date: '2026-11-14', state: 'missing' },
+      { id: 'b4', farm_id: 'F', bag_number: 4, feed_id: 'f1', weight_kg: 50, handover_date: '2026-11-14' },
+    ];
+    const d = farmData({
+      items: [starter, { id: 'f2', farm_id: 'F', type: 'feed' }],
+      feed_bags: bags,
+      stock_movements: [
+        mv('exit', 30, { bag_number: 1, date: '2026-11-15' }),
+        mv('exit', 20, { bag_number: 1, date: '2026-11-16' }),
+        mv('exit', 30, { bag_number: 2, date: '2026-11-17' }), // returned empty: 20 kg unexplained
+        mv('exit', 45, { bag_number: 4, date: '2026-11-18' }),
+        mv('exit', 10, { bag_number: 4, date: '2026-11-19', item_id: 'f2' }),
+      ],
+    });
+    expect(bagState(d, bags[0])).toMatchObject({ openedOn: '2026-11-15', taken: 50, left: 0, problems: [] });
+    expect(bagState(d, bags[1]).problems).toEqual(['bag_empty_unexplained']);
+    expect(bagState(d, bags[2]).problems).toEqual(['bag_missing']);
+    expect(bagState(d, bags[3])).toMatchObject({ left: -5, problems: ['bag_over', 'bag_other_feed'] });
+    expect(nextBagNumber(d, 'F')).toBe(5);
+    expect(openBags(d, 'F', '2026-11-20').map((b) => b.bag_number)).toEqual([2, 3]);
+    expect(openBags(d, 'F', '2026-12-10')).toEqual([]); // older than two weeks
+  });
+
+  it('the Saturday handover: 7 days of feed per feed, in whole bags', () => {
+    const species = [{ id: 'sp', name: 'Poulet de chair' }];
+    const rations = [{ id: 'r', species_id: 'sp', stage: 'Démarrage', day_from: 0, day_to: 30, grams_per_day: 100, feed_id: 'f1' }];
+    const batches = [
+      { id: 'b1', farm_id: 'F', species_id: 'sp', arrival_date: '2026-11-15', age_at_arrival_days: 1, initial_headcount: 50, status: 'active' },
+      { id: 'b2', farm_id: 'F', species_id: 'sp', arrival_date: '2026-11-15', age_at_arrival_days: 1, initial_headcount: 30, status: 'active' },
+      { id: 'b3', farm_id: 'F', species_id: 'sp', arrival_date: '2026-11-15', age_at_arrival_days: 1, initial_headcount: 30, status: 'closed' },
+    ];
+    const d = farmData({ items: [starter], species, rations, batches, stock_movements: [mv('exit', 3, { batch_id: 'b1', date: '2026-11-21' })] });
+    // 80 heads × 100 g × 7 days = 56 kg → 2 bags.
+    expect(handoverPlan(d, 'F', '2026-11-21')).toEqual([{ feedId: 'f1', kg: 56, bags: 2 }]);
+    expect(feedingToday(d, 'F', '2026-11-21').map((f) => [f.row.id, f.ration.kg, f.given])).toEqual([['b1', 5, 3], ['b2', 3, 0]]);
+  });
+
+  it('feed made: what the formula takes out of stock, and its cost', () => {
+    const items = [
+      { id: 'maize', farm_id: 'F', type: 'harvest', ingredient: 'maize', usual_unit_id: 'kg' },
+      { id: 'soy', farm_id: 'F', type: 'feed_ingredient', ingredient: 'soy_cake', usual_unit_id: 'bag', reference_price: 25000 },
+    ];
+    const d = farmData({ items, stock_movements: [mv('entry', 200, { item_id: 'maize', total_cost: 40000 })] });
+    const lines = formulaNeeds(d, 'F', { pct_maize: 60, pct_soy_cake: 30, pct_premix: 10 }, 100);
+    expect(lines.map((l) => [l.ingredient, l.item?.id ?? null, l.kg, l.cost, l.available])).toEqual([
+      ['maize', 'maize', 60, 12000, 200],
+      ['soy_cake', 'soy', 30, 15000, 0],
+      ['premix', null, 10, null, null],
+    ]);
+  });
+
+  it('the owner’s feed control: bags, exits without bag or photos, counts and weighings', () => {
+    const species = [{ id: 'sp', name: 'Poulet de chair' }];
+    const rations = [{ id: 'r', species_id: 'sp', stage: 'Démarrage', day_from: 0, day_to: 30, grams_per_day: 100, weight_start_kg: 0.1, weight_end_kg: 1.6 }];
+    const batches = [{ id: 'b1', farm_id: 'F', species_id: 'sp', arrival_date: '2026-11-01', age_at_arrival_days: 0, initial_headcount: 50, status: 'active' }];
+    const ok = mv('exit', 5, { batch_id: 'b1', bag_number: 1, date: '2026-11-16' });
+    const noPhoto = mv('exit', 5, { batch_id: 'b1', bag_number: 1, date: '2026-11-17' });
+    const noBag = mv('exit', 5, { batch_id: 'b1', date: '2026-11-18' });
+    const unknown = mv('exit', 5, { batch_id: 'b1', bag_number: 99, date: '2026-11-19' });
+    const photo = (m, kind) => ({ id: `${m.id}-${kind}`, farm_id: 'F', parent_table: 'stock_movements', parent_id: m.id, kind });
+    const d = farmData({
+      items: [starter],
+      species, rations, batches,
+      feed_bags: [{ id: 'bag1', farm_id: 'F', bag_number: 1, feed_id: 'f1', weight_kg: 50, handover_date: '2026-11-14', state: 'missing', check_date: '2026-11-21' }],
+      stock_movements: [ok, noPhoto, noBag, unknown, mv('entry', 100, { date: '2026-11-01' }), mv('count', 50, { date: '2026-11-21' })],
+      attachments: [photo(ok, 'scale'), photo(ok, 'feeders'), photo(noPhoto, 'scale'), ...[noBag, unknown].flatMap((m) => [photo(m, 'scale'), photo(m, 'feeders')])],
+      livestock_events: [{ id: 'w', farm_id: 'F', batch_id: 'b1', type: 'weighing', average_weight_kg: 1.3, date: '2026-11-20' }],
+      control_weighings: [{ id: 'c', farm_id: 'F', batch_id: 'b1', date: '2026-11-21', average_weight_kg: 1, sample_count: 10 }],
+    });
+    expect(feedControl(d, 'F').map((x) => x.code)).toEqual(['bag_missing', 'count_gap', 'weighing_gap', 'exit_unknown_bag', 'exit_no_bag', 'exit_no_photo']);
+    expect(feedControl(d, 'F', '2026-11-19').map((x) => x.code)).toEqual(['bag_missing', 'count_gap', 'weighing_gap', 'exit_unknown_bag']);
+  });
+});
