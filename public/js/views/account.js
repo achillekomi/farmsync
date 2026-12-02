@@ -33,6 +33,10 @@ export async function accountView(d, content, isCurrent, rerender, onSignedOut) 
     <div class="segmented" role="group" aria-label="${esc(t('account.language'))}">
       ${Object.entries(LANG_NAMES).map(([k, v]) => `<button data-lang="${k}" aria-pressed="${lang === k}">${esc(v)}</button>`).join('')}
     </div>
+    <div class="group-title">${esc(t('nav.farms'))}</div>
+    <div class="card rows">
+      <a class="row" href="#/farms">${icon('farm')}<span class="label">${esc(t('account.farms'))}<small>${esc(t('account.farmsHint'))}</small></span>${icon('chev')}</a>
+    </div>
     <div class="group-title">${esc(t('reports.title'))}</div>
     <div class="card rows">
       <a class="row" href="#/reports">${icon('flag')}<span class="label">${esc(manages ? t('reports.title') : t('reports.mine'))}<small>${esc(t('reports.accountHint'))}</small></span>

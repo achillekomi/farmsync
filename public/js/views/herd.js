@@ -21,6 +21,8 @@ import { deleteSheet, historyHtml } from './history.js';
 import { reportsBlockHtml, wireReports } from './reports.js';
 import { matingSheet } from './breeding.js';
 import { feedSheet } from './today.js';
+import { saleSheet, moneyDetail } from './money.js';
+import { saleAmount } from '../../shared/money.js';
 
 const KEY = { batches: 'batch_id', animals: 'animal_id' };
 const BATCH_COLS = ['species_id', 'code', 'arrival_date', 'age_at_arrival_days', 'initial_headcount', 'plot_id', 'purchase_cost', 'status', 'note'];
@@ -79,6 +81,8 @@ export function herdView(d, target, id, content) {
 
   const events = eventsOf(d, target, id).sort((a, b) => b.date.localeCompare(a.date) || b.created_at - a.created_at);
   const controls = owner ? d.rows.control_weighings.filter((c) => c[KEY[target]] === id).sort((a, b) => b.date.localeCompare(a.date)) : [];
+  const sales = d.rows.sales.filter((x) => x[KEY[target]] === id).sort((a, b) => b.date.localeCompare(a.date));
+  const canSell = can('sales', role, 'create') && (status === 'active' || status === 'present') && (!isBatch || heads > 0);
   const eggs = isBatch && farm?.module_layers ? d.rows.egg_collections.filter((e) => e.batch_id === id).sort((a, b) => b.date.localeCompare(a.date)) : null;
 
   content.innerHTML = `
@@ -90,12 +94,16 @@ export function herdView(d, target, id, content) {
     ${feed}
     ${alerts.length ? `<div class="group-title">${esc(t('herd.toDo'))}</div><div class="card rows">${alerts.join('')}</div>` : ''}
     ${canEvent ? `<button class="btn primary block big" style="margin-top:16px" data-event>${icon('plus')}${esc(t('herd.addEvent'))}</button>` : ''}
+    ${canSell ? `<button class="btn quiet block" style="margin-top:8px" data-sell>${icon('tag')}${esc(t('money.sell'))}</button>` : ''}
     ${eggs ? `<button class="btn quiet block" style="margin-top:8px" data-eggs>${esc(t('eggs.add'))}</button>` : ''}
     ${owner ? `<button class="btn quiet block" style="margin-top:8px" data-control>${icon('scale')}${esc(t('control.add'))}</button>` : ''}
     ${!isBatch && row.sex === 'female' && can('matings', role, 'create') ? `<button class="btn quiet block" style="margin-top:8px" data-mating>${icon('heart')}${esc(t('breeding.new'))}</button>` : ''}
 
     <div class="group-title">${esc(t('herd.events'))}</div>
     ${events.length ? `<div class="card rows">${events.map((e) => eventRow(d, e)).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('herd.noEvents'))}</p>`}
+    ${sales.length ? `<div class="group-title">${esc(t('money.salesOf'))}</div><div class="card rows">${sales
+      .map((x) => `<button class="row" data-sale="${esc(x.id)}"><span class="label">${esc(formatDate(x.date))}<small>${esc([x.quantity_heads ? t('money.headsN', { n: x.quantity_heads }) : '', x.customer_id ? rowName(d, 'customers', d.byId.customers.get(x.customer_id)) : ''].filter(Boolean).join(' · '))}</small></span><span class="value">${esc(formatMoney(saleAmount(x)))}</span>${icon('chev')}</button>`)
+      .join('')}</div>` : ''}
     ${controls.length ? `<div class="group-title">${esc(t('control.title'))}</div><div class="card rows">${controls.map((c) => controlRow(d, target, row, c)).join('')}</div>` : ''}
     ${eggs && eggs.length ? `<div class="group-title">${esc(t('eggs.title'))}</div><div class="card rows">${eggs.slice(0, 14).map((e) => eggRow(d, row, heads, e)).join('')}</div>` : ''}
     ${!isBatch && (young.length || matings.length) ? familyHtml(d, row, young, matings) : ''}
@@ -117,6 +125,8 @@ export function herdView(d, target, id, content) {
   on('[data-give]', () => feedSheet(d, target, row));
   on('[data-control]', () => controlSheet(d, target, row));
   on('[data-eggs]', () => eggSheet(d, row));
+  on('[data-sell]', () => saleSheet(d, row.farm_id, { [KEY[target]]: id }));
+  $$('[data-sale]', content).forEach((b) => (b.onclick = () => moneyDetail(d, 'sales', d.byId.sales.get(b.dataset.sale))));
   on('[data-register]', () => registerYoung(d, row));
   on('[data-mating]', () => matingSheet(d, row.farm_id, { female_id: row.id }));
   $$('[data-care]', content).forEach((b) => (b.onclick = () => careSheet(d, target, row, b.dataset.care)));

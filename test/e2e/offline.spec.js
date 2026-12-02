@@ -76,6 +76,11 @@ async function tab(page, name) {
     // Wait for the screen behind to be drawn before looking at the tab bar again.
     await page.waitForFunction((t) => document.querySelector('#title').textContent !== t || !document.querySelector('#tabbar').classList.contains('hidden'), before);
   }
+  // The farms list is reached from the Account tab.
+  if (name === 'Fermes') {
+    await page.locator('#tabbar').getByText('Compte', { exact: true }).click();
+    return page.getByRole('link', { name: /^Fermes et réglages/ }).click();
+  }
   await page.locator('#tabbar').getByText(name, { exact: true }).click();
 }
 const fab = (page) => page.locator('#fab').click();
@@ -581,6 +586,98 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(c.locator('.item', { hasText: 'Aliment porc croissance' })).toContainText('100 kg (2 sac 50 kg)');
   await expect(c.locator('.item', { hasText: 'Maïs grain' })).toContainText('kg');
   await synced(c);
+
+  // ---------- money: the manager sells part of the batch, partly on credit ----------
+  const firstOfMonth = `${todayIso.slice(0, 8)}01`;
+  await syncNow(b);
+  await tab(b, 'Animaux');
+  await b.locator('.item', { hasText: 'PC-2026-01' }).click();
+  const headsBefore = Number(await b.locator('[data-heads]').textContent());
+  await b.getByRole('button', { name: 'Vendre' }).click();
+  await expect(sheet(b).locator('h3')).toHaveText('Vendre PC-2026-01');
+  await expect(sheet(b).locator('select[name=item_id] option:checked')).toHaveText('Poulet de chair');
+  await expect(sheet(b).locator('select[name=unit_id] option:checked')).toHaveText('tête');
+  await sheet(b).locator('input[name=quantity]').fill('10');
+  await expect(sheet(b).locator('input[name=quantity_heads]')).toHaveValue('10');
+  await sheet(b).locator('input[name=unit_price]').fill('2500');
+  await expect(sheet(b).locator('input[name=paid_now]')).toHaveValue('25 000');
+  await sheet(b).locator('input[name=paid_now]').fill('20000');
+  await expect(sheet(b).locator('[data-total]')).toHaveText('Total 25 000 F · crédit 5 000 F');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b).locator('.form-error')).toHaveText('Une vente à crédit demande un client');
+  await sheet(b).locator('input[name=new_customer]').fill('Ama Restaurant');
+  await shot(b, '23-manager-sale');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('#toast')).toContainText('Vente enregistrée');
+  await expect(b.locator('[data-heads]')).toHaveText(String(headsBefore - 10)); // the sale lowers the batch
+  await expect(b.locator('.content')).toContainText('25 000 F');
+
+  await tab(b, 'Argent');
+  await expect(b.locator('[data-cash]')).toHaveText('20 000 F');
+  await expect(b.locator('.content')).not.toContainText('Charges fixes'); // the owner's only
+  await expect(b.locator('.content')).not.toContainText('Payé par le propriétaire');
+  await b.getByRole('link', { name: /Ama Restaurant/ }).click();
+  await expect(b.locator('[data-credit]')).toHaveText('5 000 F');
+  await b.getByRole('button', { name: 'Remboursement' }).click();
+  await expect(sheet(b).locator('[data-owes]')).toHaveText('Il doit 5 000 F');
+  await sheet(b).locator('input[name=amount]').fill('3000');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('[data-credit]')).toHaveText('2 000 F');
+  await tab(b, 'Argent');
+  await b.getByRole('button', { name: 'Dépense' }).click();
+  await sheet(b).locator('select[name=category_id]').selectOption({ label: 'Carburant' });
+  await sheet(b).locator('input[name=amount]').fill('4000');
+  await sheet(b).locator('input[data-receipt]').setInputFiles(bigImage(800, 600, 'recu.bmp'));
+  await expect(sheet(b).locator('.photo-slot.done')).toHaveCount(1);
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('[data-cash]')).toHaveText('19 000 F');
+  await synced(b);
+  await shot(b, '24-manager-money');
+
+  // ---------- the owner: fixed charges, an investment, what each customer owes ----------
+  await syncNow(c);
+  await tab(c, 'Argent');
+  await expect(c.locator('[data-cash]')).toHaveText('19 000 F');
+  await expect(c.locator('.content')).toContainText('Ama Restaurant');
+  await c.getByRole('button', { name: 'Entrée d’argent' }).click();
+  await sheet(c).locator('select[name=category_id]').selectOption({ label: 'Apport du propriétaire' });
+  await sheet(c).locator('input[name=amount]').fill('50000');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('[data-cash]')).toHaveText('69 000 F');
+  await c.getByRole('button', { name: 'Nouvelle charge fixe' }).click();
+  await sheet(c).locator('input[name=name]').fill('Salaire du gardien');
+  await sheet(c).locator('input[name=amount_per_month]').fill('30000');
+  await sheet(c).locator('input[name=start_date]').fill(firstOfMonth);
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  const charge = c.locator('[data-rec^="fixed_charges:"]', { hasText: 'Salaire du gardien' });
+  await expect(charge).toContainText('Reste 30 000 F');
+  await charge.click();
+  await sheet(c).getByRole('button', { name: 'Payer' }).click();
+  await expect(sheet(c).locator('input[name=amount]')).toHaveValue('30 000');
+  await sheet(c).locator('select[name=category_id]').selectOption({ label: 'Salaires' });
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(charge).toContainText('À jour');
+  await expect(c.locator('[data-cash]')).toHaveText('39 000 F');
+  await c.getByRole('button', { name: 'Nouvel investissement' }).click();
+  await sheet(c).locator('input[name=what]').fill('Pompe solaire');
+  await sheet(c).locator('select[name=type]').selectOption('water_energy');
+  await sheet(c).locator('input[name=amount]').fill('600000');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('[data-rec^="investments:"]', { hasText: 'Pompe solaire' })).toContainText('10 000 F par mois sur 5 ans, reste 590 000 F');
+  await synced(c);
+  await shot(c, '25-owner-money');
+
+  // The manager never receives the owner's tables.
+  await syncNow(b);
+  const ownerRows = await local(b, async () => {
+    const { openDb, getAll } = await import('/js/db.js');
+    await openDb();
+    return (await Promise.all(['fixed_charges', 'investments', 'owner_expenses'].map((t) => getAll(t)))).flat().length;
+  });
+  expect(ownerRows).toBe(0);
 
   // ---------- the admin sees the template ----------
   await tab(a, 'Fermes');

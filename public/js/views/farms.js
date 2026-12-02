@@ -13,7 +13,7 @@ import { canSetUp } from './settings.js';
 import { openReports, canAnswer } from './reports.js';
 
 export function farmsView(d, content) {
-  setChrome({ title: t('nav.farms'), tab: 'farms', fab: isAdmin() ? { label: t('farms.new'), onClick: () => farmSheet() } : null });
+  setChrome({ title: t('nav.farms'), tab: 'me', back: true, fab: isAdmin() ? { label: t('farms.new'), onClick: () => farmSheet() } : null });
   const template = d.allFarms.find((f) => f.is_template);
   const templateCard = template
     ? `<div class="group-title">${esc(t('farms.templateGroup'))}</div><div class="card"><a class="row" href="#/settings/${esc(template.id)}">
