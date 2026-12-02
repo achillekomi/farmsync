@@ -1,0 +1,118 @@
+// Money calculations, shared by the phone (screens) and the Worker (the Sunday report).
+// Pure functions over plain rows: balances, customer credits and what is left to pay are
+// never stored, they are computed here, so two phones adding rows offline never lose
+// anything and both places always show the same numbers.
+//
+// `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
+
+import { USEFUL_LIFE } from './tables.js';
+import { addDays, daysBetween } from './livestock.js';
+
+// Accounts that are not the manager's money: what the owner pays himself, and debts to
+// suppliers (the feed mill). They count in costs and margins, not in the manager's cash.
+export const OUTSIDE_CASH = ['owner_paid', 'supplier_debt'];
+// A customer's credit with no purchase for this long is an alert.
+export const CREDIT_ALERT_DAYS = 30;
+
+const rowsOf = (d, table, farmId) => (d.rows[table] || []).filter((r) => r.farm_id === farmId);
+
+// ---------- sales and customers ----------
+
+export const saleAmount = (s) => Math.round((s.quantity || 0) * (s.unit_price || 0));
+export const saleCredit = (s) => Math.max(0, saleAmount(s) - (s.paid_now || 0));
+// Heads a sale takes out of the herd.
+export const headsSold = (s) => (s.animal_id ? 1 : s.quantity_heads || 0);
+
+// What each customer owes: opening credit + sales on credit − repayments, with the date
+// of their last purchase; an alert when they owe and bought nothing for 30 days.
+export function receivables(d, farmId, day) {
+  const out = [];
+  for (const c of rowsOf(d, 'customers', farmId)) {
+    const sales = rowsOf(d, 'sales', farmId).filter((s) => s.customer_id === c.id);
+    const paidBack = rowsOf(d, 'repayments', farmId).filter((r) => r.customer_id === c.id).reduce((n, r) => n + r.amount, 0);
+    const credit = (c.opening_credit || 0) + sales.reduce((n, s) => n + saleCredit(s), 0) - paidBack;
+    const last = sales.map((s) => s.date).sort().pop() || null;
+    out.push({ customer: c, credit, lastPurchase: last, alert: credit > 0 && (!last || daysBetween(last, day) > CREDIT_ALERT_DAYS) });
+  }
+  return out.sort((a, b) => b.credit - a.credit || a.customer.name.localeCompare(b.customer.name));
+}
+export const customerCredit = (d, farmId, customerId, day) => receivables(d, farmId, day).find((r) => r.customer.id === customerId)?.credit ?? 0;
+
+// ---------- accounts ----------
+
+// Every account's balance on `day` (or today): opening + money in − money out. Sales
+// paid now and repayments come in; cash entries go in or out; an investment paid from an
+// account goes out.
+export function balances(d, farmId, day = null) {
+  const upTo = (r) => !day || r.date <= day;
+  const bal = new Map(rowsOf(d, 'money_accounts', farmId).map((a) => [a.id, a.opening_balance || 0]));
+  const add = (id, n) => id && bal.has(id) && bal.set(id, bal.get(id) + n);
+  for (const s of rowsOf(d, 'sales', farmId)) if (upTo(s)) add(s.account_id, s.paid_now || 0);
+  for (const r of rowsOf(d, 'repayments', farmId)) if (upTo(r)) add(r.account_id, r.amount);
+  for (const c of rowsOf(d, 'cash_entries', farmId)) if (upTo(c)) add(c.account_id, c.direction === 'in' ? c.amount : -c.amount);
+  for (const i of rowsOf(d, 'investments', farmId)) if (upTo(i)) add(i.account_id, -i.amount);
+  return rowsOf(d, 'money_accounts', farmId).map((account) => ({ account, balance: bal.get(account.id) }));
+}
+
+// The manager's cash position: every account except the owner's and the debts.
+export const managerCash = (d, farmId, day = null) =>
+  balances(d, farmId, day).filter((b) => !OUTSIDE_CASH.includes(b.account.kind)).reduce((n, b) => n + b.balance, 0);
+// What is owed to suppliers (a debt account goes below zero when buying on credit).
+export const supplierDebt = (d, farmId, day = null) =>
+  balances(d, farmId, day).filter((b) => b.account.kind === 'supplier_debt').reduce((n, b) => n - b.balance, 0);
+
+// ---------- fixed charges ----------
+
+// Due dates of a monthly charge from its start until `day` (and its end, if any).
+export function dueDates(charge, day) {
+  const out = [];
+  const pay = Math.min(28, Math.max(1, charge.payment_day || 1));
+  let [y, m] = charge.start_date.split('-').map(Number);
+  for (let i = 0; i < 1200; i++) {
+    const date = `${y}-${String(m).padStart(2, '0')}-${String(pay).padStart(2, '0')}`;
+    if (date > day || (charge.end_date && date > charge.end_date)) break;
+    if (date >= charge.start_date) out.push(date);
+    m === 12 ? ((m = 1), y++) : m++;
+  }
+  return out;
+}
+function nextDue(charge, day) {
+  const after = addDays(day, 1);
+  const list = dueDates(charge, addDays(day, 62)).filter((x) => x >= after);
+  return list[0] || null;
+}
+
+// Where a charge stands: due since its start, paid (cash entries and owner expenses that
+// point to it), left to pay, the next due date. "Paid by owner" charges pay themselves.
+export function chargeState(d, charge, day) {
+  const due = dueDates(charge, day);
+  const dueTotal = due.length * charge.amount_per_month;
+  const account = charge.usual_account_id ? d.byId.money_accounts?.get(charge.usual_account_id) : null;
+  const auto = account?.kind === 'owner_paid';
+  const paid = auto
+    ? dueTotal
+    : [...(d.rows.cash_entries || []), ...(d.rows.owner_expenses || [])]
+        .filter((r) => r.fixed_charge_id === charge.id && (!r.direction || r.direction === 'out'))
+        .reduce((n, r) => n + r.amount, 0);
+  const left = dueTotal - paid;
+  return { due, dueTotal, paid, left, auto, next: nextDue(charge, day), late: left > 0 };
+}
+
+// ---------- investments ----------
+
+const monthsBetween = (from, to) => {
+  const [y1, m1, d1] = from.split('-').map(Number);
+  const [y2, m2, d2] = to.split('-').map(Number);
+  return Math.max(0, (y2 - y1) * 12 + (m2 - m1) - (d2 < d1 ? 1 : 0));
+};
+
+// An investment spread over its useful life: cost per month, months already counted
+// (the month of purchase counts), amount already counted in the margins, and what is left.
+export function investmentShare(inv, day) {
+  const years = inv.useful_life_years || USEFUL_LIFE[inv.type] || USEFUL_LIFE.other;
+  const months = years * 12;
+  const perMonth = inv.amount / months;
+  const counted = inv.date > day ? 0 : Math.min(months, monthsBetween(inv.date, day) + 1);
+  const already = Math.round(perMonth * counted);
+  return { years, months, perMonth: Math.round(perMonth), counted, already, left: inv.amount - already };
+}

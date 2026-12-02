@@ -77,7 +77,12 @@ export const ENUMS = {
   bag_state: ['full', 'opened', 'empty_returned', 'missing'],
   // The two photos of a feed exit: the bag on the scale, then the feeders.
   photo_kind: ['scale', 'feeders'],
+  cash_direction: ['in', 'out'],
+  investment_type: ['building', 'tools', 'water_energy', 'breeding_animals', 'plantation', 'vehicle', 'other'],
 };
+
+// Years an investment is spread over when the owner gives none.
+export const USEFUL_LIFE = { building: 10, tools: 5, water_energy: 5, breeding_animals: 4, plantation: 10, vehicle: 5, other: 3 };
 
 // Events that need a number of heads, and those that must say which animal or batch.
 export const COUNT_EVENTS = ['birth', 'death', 'purchase', 'culling', 'consumed_or_given'];
@@ -101,9 +106,9 @@ const name = (max = 80) => R.text(max, { min: 1 });
 const ref = (table) => R.id({ ref: table });
 
 // Records the manager's report of a mistake can point to. Grows with each business table.
-export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'stock_movements', 'feed_batches_made'];
-// Records photos can be added to.
-export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'correction_requests', 'stock_movements'];
+export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'stock_movements', 'feed_batches_made', 'sales', 'repayments', 'cash_entries'];
+// Records photos can be added to (a receipt, a bag on the scale…).
+export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'correction_requests', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'owner_expenses', 'investments'];
 
 // Business records: the manager adds them and never changes them afterwards (he
 // reports an error instead); the owner and the admin correct and delete, with history.
@@ -128,6 +133,8 @@ const notFuture = (date) => {
   const limit = new Date(Date.now() + 36 * 3600 * 1000).toISOString().slice(0, 10);
   return date > limit ? { code: 'future_date', message: 'This date is in the future' } : null;
 };
+// A money row belongs to one activity: a species, a crop, or neither (General).
+const oneActivity = (r) => (r.species_id && r.crop_id ? { code: 'one_activity', message: 'Choose a species or a crop, not both' } : null);
 const unique = (col, code) => ({
   col: 'farm_id',
   check: (r, others) => {
@@ -502,6 +509,135 @@ export const TABLES = {
       check: (r) => notFuture(r.handover_date) || notFuture(r.check_date),
       siblings: unique('bag_number', 'bag_taken'),
     }
+  ),
+
+  // ---------- money ----------
+  // Amounts are whole F CFA. Balances, credits and what is left to pay are never stored:
+  // they are computed from these rows (shared/money.js). The activity of a row is a
+  // species or a crop; neither means "General" (shared between activities).
+
+  // A sale. Paid now defaults to the amount; the rest is the customer's credit. Heads sold
+  // from a batch lower its headcount, and a sold animal leaves the herd: no second entry.
+  // The phone refuses a sale above the headcount or during a medicine's withdrawal
+  // period; the server keeps a real sale anyway and the owner sees an alert.
+  sales: record(
+    {
+      date: R.date(),
+      customer_id: ref('customers'),
+      item_id: ref('items'),
+      quantity: R.num(0.01, 10000000),
+      unit_id: ref('units'),
+      unit_price: R.money(),
+      paid_now: R.money(),
+      account_id: ref('money_accounts'),
+      sms_reference: R.text(60),
+      batch_id: ref('batches'),
+      animal_id: ref('animals'),
+      quantity_heads: R.int(1, 1000000),
+      note: R.text(500),
+    },
+    {
+      required: ['date', 'item_id', 'quantity', 'unit_price', 'paid_now'],
+      money: ['unit_price', 'paid_now'],
+      indexes: ['farm_id', 'customer_id', 'batch_id', 'animal_id'],
+      check: (r) => {
+        if (r.batch_id && r.animal_id) return { code: 'one_target', message: 'Choose either a batch or an animal' };
+        if (r.batch_id && !r.quantity_heads) return { code: 'count_required', message: 'Say how many animals' };
+        if (r.animal_id && r.quantity_heads > 1) return { code: 'one_animal', message: 'An animal is one head' };
+        const amount = Math.round((r.quantity || 0) * (r.unit_price || 0));
+        if (r.paid_now > amount) return { code: 'paid_more', amount, message: 'Paid now is more than the amount' };
+        if (r.paid_now > 0 && !r.account_id) return { code: 'account_required', message: 'Say where the money went' };
+        if (r.paid_now < amount && !r.customer_id) return { code: 'customer_required', message: 'A sale on credit needs a customer' };
+        return notFuture(r.date);
+      },
+    }
+  ),
+
+  // A customer pays back (part of) their credit.
+  repayments: record(
+    { date: R.date(), customer_id: ref('customers'), amount: R.money({ min: 1 }), account_id: ref('money_accounts'), sms_reference: R.text(60), note: R.text(500) },
+    { required: ['date', 'customer_id', 'amount', 'account_id'], money: ['amount'], indexes: ['farm_id', 'customer_id'], check: (r) => notFuture(r.date) }
+  ),
+
+  // Money in and out of an account (cash, Flooz…): expenses, the owner's contributions,
+  // casual labour, transfers between accounts (two rows, category "Transfer").
+  cash_entries: record(
+    {
+      date: R.date(),
+      account_id: ref('money_accounts'),
+      direction: R.enum(ENUMS.cash_direction),
+      category_id: ref('categories'),
+      amount: R.money({ min: 1 }),
+      species_id: ref('species'),
+      crop_id: ref('crops'),
+      reference: R.text(60),
+      fixed_charge_id: ref('fixed_charges'),
+      note: R.text(500),
+    },
+    {
+      required: ['date', 'account_id', 'direction', 'category_id', 'amount'],
+      money: ['amount'],
+      indexes: ['farm_id', 'account_id', 'fixed_charge_id'],
+      check: (r) => oneActivity(r) || notFuture(r.date),
+    }
+  ),
+
+  // What the owner pays from his own pocket: counts in costs and margins, never in the
+  // manager's cash, never seen by the manager.
+  owner_expenses: record(
+    {
+      date: R.date(),
+      category_id: ref('categories'),
+      amount: R.money({ min: 1 }),
+      species_id: ref('species'),
+      crop_id: ref('crops'),
+      fixed_charge_id: ref('fixed_charges'),
+      reference: R.text(60),
+      note: R.text(500),
+    },
+    { ...OWNER_ONLY, required: ['date', 'category_id', 'amount'], money: ['amount'], indexes: ['farm_id', 'fixed_charge_id'], check: (r) => oneActivity(r) || notFuture(r.date) }
+  ),
+
+  // Monthly charges (salaries, guard, the owner's Saturday travel, phone credit). Paid by
+  // cash entries or owner expenses that point to them; a charge whose usual account is
+  // "Paid by owner" counts as paid by itself.
+  fixed_charges: record(
+    {
+      name: R.text(80, { min: 1 }),
+      worker_id: ref('workers'),
+      amount_per_month: R.money({ min: 1 }),
+      payment_day: R.int(1, 28),
+      species_id: ref('species'),
+      crop_id: ref('crops'),
+      start_date: R.date(),
+      end_date: R.date(),
+      usual_account_id: ref('money_accounts'),
+      note: R.text(500),
+    },
+    {
+      ...OWNER_ONLY,
+      required: ['name', 'amount_per_month', 'payment_day', 'start_date'],
+      defaults: { payment_day: 1 },
+      money: ['amount_per_month'],
+      check: (r) => (r.end_date && r.start_date && r.end_date < r.start_date ? { code: 'end_before_start', message: 'The end is before the start' } : oneActivity(r)),
+    }
+  ),
+
+  // Things bought to last (a building, a pump, breeding animals…): their cost is spread
+  // over their useful life in the margins.
+  investments: record(
+    {
+      date: R.date(),
+      what: R.text(120, { min: 1 }),
+      type: R.enum(ENUMS.investment_type),
+      species_id: ref('species'),
+      crop_id: ref('crops'),
+      amount: R.money({ min: 1 }),
+      account_id: ref('money_accounts'),
+      useful_life_years: R.int(1, 50),
+      note: R.text(500),
+    },
+    { ...OWNER_ONLY, required: ['date', 'what', 'type', 'amount'], money: ['amount'], check: (r) => oneActivity(r) || notFuture(r.date) }
   ),
 
   // ---------- control ----------
