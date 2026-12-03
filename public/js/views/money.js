@@ -12,7 +12,7 @@ import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
 import { can, TABLES, CORRECTABLE, ENUMS, USEFUL_LIFE } from '../../shared/tables.js';
 import { headcount, withdrawalUntil } from '../../shared/livestock.js';
-import { saleAmount, saleCredit, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH } from '../../shared/money.js';
+import { saleAmount, saleCredit, ownersSale, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH } from '../../shared/money.js';
 import { newRecord, editRecord, detailRows } from '../ui/record.js';
 import { rowName } from '../ui/fields.js';
 import { photosHtml, wirePhotos, addPhotos } from '../ui/photos.js';
@@ -162,10 +162,11 @@ function recentRow(d, table, r) {
     amount = r.amount;
     sign = r.direction === 'in' ? '+' : '−';
   }
+  const hidden = table === 'sales' && ownersSale(r);
   const credit = table === 'sales' && saleCredit(r) ? ` · ${t('money.onCredit', { n: formatMoney(saleCredit(r)) })}` : '';
   const flag = d.rows.correction_requests.some((x) => x.record_id === r.id && x.status === 'open');
   return `<button class="row" data-rec="${table}:${esc(r.id)}"><span class="label">${esc(what)}${flag ? ` ${icon('flag')}` : ''}<small>${esc(formatDate(r.date))}${esc(credit)}</small></span>
-    <span class="value ${sign === '+' ? 'pos' : ''}">${sign} ${esc(formatMoney(amount))}</span>${d.pending.has(r.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}</button>`;
+    <span class="value ${sign === '+' && !hidden ? 'pos' : ''}">${hidden ? `<small>${esc(t('money.ownersAccount'))}</small>` : `${sign} ${esc(formatMoney(amount))}`}</span>${d.pending.has(r.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}</button>`;
 }
 
 // ---------- a customer ----------
@@ -449,7 +450,8 @@ export function moneyDetail(d, table, r) {
   const day = today();
   const cols = Object.keys(TABLES[table].cols).filter((c) => c !== 'farm_id' && r[c] !== null && r[c] !== undefined && r[c] !== '');
   const extra = [];
-  if (table === 'sales') {
+  if (table === 'sales' && ownersSale(r)) extra.push([t('money.paidInto'), t('money.ownersAccount')]);
+  else if (table === 'sales') {
     extra.push([t('money.amount'), formatMoney(saleAmount(r))]);
     if (saleCredit(r)) extra.push([t('money.creditShort'), formatMoney(saleCredit(r))]);
   }
@@ -464,7 +466,8 @@ export function moneyDetail(d, table, r) {
     const s = investmentShare(r, day);
     extra.push([t('money.lifeYears'), String(s.years)], [t('money.perMonthShort'), formatMoney(s.perMonth)], [t('money.counted'), formatMoney(s.already)], [t('money.left'), formatMoney(s.left)]);
   }
-  const photos = TABLES.attachments.cols.parent_table.values.includes(table);
+  // A sale paid into the owner's accounts comes without its photos (the receipt).
+  const photos = TABLES.attachments.cols.parent_table.values.includes(table) && !(table === 'sales' && ownersSale(r));
   const reports = CORRECTABLE.includes(table);
   const sh = openSheet(
     `<h3>${esc(TITLE[table](d, r))}</h3>

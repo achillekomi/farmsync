@@ -30,6 +30,9 @@
 //                (e.g. the feeding stages of one species must not overlap)
 //   keepDeleteReason false: deleting needs no reason (everything else asks for one,
 //                kept in change_log with the old values)
+//   onOwnerAccount { col, mask? }: a row whose `col` is one of the owner's accounts
+//                (OWNER_ACCOUNT_KINDS) is never sent to a manager or a viewer; with
+//                `mask`, the row is sent but those columns are emptied (see ownerPart)
 //
 // Reference columns are R.id({ ref: 'table' }): the server checks the row exists on
 // the same farm, and the template copy rewires them to the new farm's rows.
@@ -42,6 +45,11 @@ import { R } from './validate.js';
 
 export const ROLES = ['admin', 'owner', 'manager', 'viewer'];
 export const FARM_ROLES = ['owner', 'manager', 'viewer'];
+// Where the farm's earnings are kept: the bank and the tontine are the owner's accounts.
+// Managers and viewers never receive them, nor the money that goes in or out of them,
+// so they can't see what the farm makes; they keep the daily cash (cash, mobile money).
+export const OWNER_ACCOUNT_KINDS = ['bank', 'savings_group'];
+export const seesOwnerAccounts = (role) => role === 'admin' || role === 'owner';
 export const LANGS = ['fr', 'ee', 'en'];
 export const OPS = ['read', 'create', 'update', 'delete'];
 
@@ -549,6 +557,9 @@ export const TABLES = {
       required: ['date', 'item_id', 'quantity', 'unit_price', 'paid_now'],
       money: ['unit_price', 'paid_now'],
       indexes: ['farm_id', 'customer_id', 'batch_id', 'animal_id'],
+      // A sale paid into the bank still takes the heads out of the herd on the
+      // manager's phone, without its amount.
+      onOwnerAccount: { col: 'account_id', mask: ['unit_price', 'paid_now', 'account_id', 'sms_reference'] },
       check: (r) => {
         if (r.batch_id && r.animal_id) return { code: 'one_target', message: 'Choose either a batch or an animal' };
         if (r.batch_id && !r.quantity_heads) return { code: 'count_required', message: 'Say how many animals' };
@@ -565,7 +576,7 @@ export const TABLES = {
   // A customer pays back (part of) their credit.
   repayments: record(
     { date: R.date(), customer_id: ref('customers'), amount: R.money({ min: 1 }), account_id: ref('money_accounts'), sms_reference: R.text(60), note: R.text(500) },
-    { required: ['date', 'customer_id', 'amount', 'account_id'], money: ['amount'], indexes: ['farm_id', 'customer_id'], check: (r) => notFuture(r.date) }
+    { required: ['date', 'customer_id', 'amount', 'account_id'], money: ['amount'], indexes: ['farm_id', 'customer_id'], onOwnerAccount: { col: 'account_id' }, check: (r) => notFuture(r.date) }
   ),
 
   // Money in and out of an account (cash, Flooz…): expenses, the owner's contributions,
@@ -587,6 +598,7 @@ export const TABLES = {
       required: ['date', 'account_id', 'direction', 'category_id', 'amount'],
       money: ['amount'],
       indexes: ['farm_id', 'account_id', 'fixed_charge_id'],
+      onOwnerAccount: { col: 'account_id' },
       check: (r) => oneActivity(r) || notFuture(r.date),
     }
   ),
@@ -853,6 +865,18 @@ export function can(table, role, op) {
 }
 
 export const visibleTo = (table) => TABLES[table].visibleTo || ROLES;
+
+// The owner's part of a row, for a role that doesn't see the owner's accounts:
+// 'row' (not sent at all), a list of columns to send empty, or null (sent as it is).
+// isOwnerAccount(id) says whether an account id is one of OWNER_ACCOUNT_KINDS.
+export function ownerPart(table, row, isOwnerAccount) {
+  if (table === 'money_accounts') return OWNER_ACCOUNT_KINDS.includes(row.kind) ? 'row' : null;
+  const rule = TABLES[table]?.onOwnerAccount;
+  if (!rule || !row[rule.col] || !isOwnerAccount(row[rule.col])) return null;
+  return rule.mask || 'row';
+}
+// Tables whose rows can belong to the owner's accounts.
+export const OWNER_ACCOUNT_TABLES = Object.keys(TABLES).filter((t) => TABLES[t].onOwnerAccount);
 export const hiddenFor = (table, role) => TABLES[table].hiddenColumns?.[role] || [];
 export const colNames = (table) => Object.keys(TABLES[table].cols);
 export const SYNCED_TABLES = Object.keys(TABLES);
@@ -891,6 +915,10 @@ export function registryErrors() {
     for (const [c, t] of refCols(name)) if (!TABLES[t] || TABLES[t].scope !== 'farm_id') errs.push(`${name}: ${c} refers to unknown table ${t}`);
     for (const c of Object.keys(def.writableBy || {})) if (!def.cols[c]) errs.push(`${name}: writableBy ${c} not in cols`);
     if (def.siblings && !def.cols[def.siblings.col]) errs.push(`${name}: siblings column not in cols`);
+    if (def.onOwnerAccount) {
+      if (def.cols[def.onOwnerAccount.col]?.ref !== 'money_accounts') errs.push(`${name}: onOwnerAccount column must refer to money_accounts`);
+      for (const c of def.onOwnerAccount.mask || []) if (!def.cols[c]) errs.push(`${name}: masked ${c} not in cols`);
+    }
     if (def.catalog && def.scope !== 'farm_id') errs.push(`${name}: catalogs belong to a farm`);
     for (const c of Object.keys(def.cols))
       if (['id', 'seq', 'deleted', 'created_by', 'created_at', 'updated_by', 'updated_at'].includes(c)) errs.push(`${name}: ${c} is server-managed`);

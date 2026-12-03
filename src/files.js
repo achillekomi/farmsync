@@ -3,13 +3,21 @@
 // row is on the server, and only from the person who added it.
 
 import { json, fail, bumpSeq, CUR_SEQ } from './http.js';
-import { TABLES, can } from '../shared/tables.js';
-import { visibleRow } from './sync.js';
+import { TABLES, can, seesOwnerAccounts } from '../shared/tables.js';
+import { visibleRow, OWNER_ACCOUNTS_SQL } from './sync.js';
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const FILE_TABLE = Object.keys(TABLES).find((t) => TABLES[t].files);
 // Only raster images are shown inline; anything else downloads.
 const INLINE = /^image\/(jpeg|png|gif|webp|avif)$/;
+
+// A photo of a record that went through the owner's accounts (a sale paid into the
+// bank) is the owner's, like the record's amount.
+async function isOwnersRecord(env, role, table, id) {
+  const rule = TABLES[table].onOwnerAccount;
+  if (seesOwnerAccounts(role) || !rule) return false;
+  return !!(await env.DB.prepare(`SELECT 1 FROM ${table} WHERE id = ? AND ${rule.col} IN (${OWNER_ACCOUNTS_SQL})`).bind(id).first());
+}
 
 export async function fileRoutes(req, env, ctx, path, method) {
   const m = path.match(/^\/api\/files\/([A-Za-z0-9-]{8,64})$/);
@@ -22,7 +30,7 @@ export async function fileRoutes(req, env, ctx, path, method) {
   // Same rules as the pull: the role on the file's farm must read files and the record they belong to.
   const role = ctx.roleOn(row.farm_id);
   const parentTable = TABLES[FILE_TABLE].parent.tables.includes(row.parent_table) ? row.parent_table : null;
-  if (!visibleRow(ctx, FILE_TABLE, row) || !parentTable || !can(parentTable, role, 'read'))
+  if (!visibleRow(ctx, FILE_TABLE, row) || !parentTable || !can(parentTable, role, 'read') || (await isOwnersRecord(env, role, parentTable, row.parent_id)))
     return fail(403, 'forbidden', 'This file belongs to a farm you don’t have access to');
 
   if (method === 'PUT') {
