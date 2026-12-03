@@ -23,6 +23,7 @@ import { matingSheet } from './breeding.js';
 import { feedSheet } from './today.js';
 import { saleSheet, moneyDetail } from './money.js';
 import { saleAmount, ownersSale } from '../../shared/money.js';
+import { recordMoney } from '../../shared/report.js';
 
 const KEY = { batches: 'batch_id', animals: 'animal_id' };
 const BATCH_COLS = ['species_id', 'code', 'arrival_date', 'age_at_arrival_days', 'initial_headcount', 'plot_id', 'purchase_cost', 'account_id', 'status', 'note'];
@@ -109,6 +110,7 @@ export function herdView(d, target, id, content) {
     ${sales.length ? `<div class="group-title">${esc(t('money.salesOf'))}</div><div class="card rows">${sales
       .map((x) => `<button class="row" data-sale="${esc(x.id)}"><span class="label">${esc(formatDate(x.date))}<small>${esc([x.quantity_heads ? t('money.headsN', { n: x.quantity_heads }) : '', x.customer_id ? rowName(d, 'customers', d.byId.customers.get(x.customer_id)) : ''].filter(Boolean).join(' · '))}</small></span><span class="value">${ownersSale(x) ? `<small>${esc(t('money.ownersAccount'))}</small>` : esc(formatMoney(saleAmount(x)))}</span>${icon('chev')}</button>`)
       .join('')}</div>` : ''}
+    ${can('owner_expenses', role, 'read') ? moneyHtml(d, target, row) : ''}
     ${controls.length ? `<div class="group-title">${esc(t('control.title'))}</div><div class="card rows">${controls.map((c) => controlRow(d, target, row, c)).join('')}</div>` : ''}
     ${eggs && eggs.length ? `<div class="group-title">${esc(t('eggs.title'))}</div><div class="card rows">${eggs.slice(0, 14).map((e) => eggRow(d, row, heads, e)).join('')}</div>` : ''}
     ${!isBatch && (young.length || matings.length) ? familyHtml(d, row, young, matings) : ''}
@@ -149,6 +151,19 @@ export function herdView(d, target, id, content) {
 }
 
 const signed = (n) => (n > 0 ? `+${n}` : String(n));
+// The owner's result of a batch or an animal since the start: what it cost, what it brought.
+function moneyHtml(d, target, row) {
+  const m = recordMoney(d, target, row, today());
+  if (!m.cost && !m.sold) return '';
+  const line = (key, n, extra = '') => `<div class="row"><span class="label">${esc(t(key))}</span><span class="value${extra}">${esc(formatMoney(n))}</span></div>`;
+  return `<div class="group-title">${esc(t('herd.money'))}</div>
+    <div class="card rows" data-money>${line('herd.moneyPurchase', m.purchase)}${line('herd.moneyFeed', m.feed)}${line('herd.moneyCare', m.care)}
+      ${target === 'batches' && m.perHead ? `<div class="row"><span class="label">${esc(t('herd.moneyCost'))}<small>${esc(t('board.costPerHead', { n: formatMoney(m.perHead) }))}</small></span><span class="value">${esc(formatMoney(m.cost))}</span></div>` : line('herd.moneyCost', m.cost)}
+      ${line('herd.moneySold', m.sold, ' pos')}
+      <div class="row"><span class="label"><b>${esc(t('herd.moneyResult'))}</b></span><span class="value"><b data-result class="${m.result < 0 ? 'neg' : 'pos'}">${esc(formatMoney(m.result))}</b></span></div></div>
+    <p class="hint" style="margin:8px 4px 0">${esc(t('herd.moneyHint'))}</p>`;
+}
+
 const editOptions = (target, col) =>
   col === 'mother_id' ? { filter: (a) => a.sex === 'female' } : col === 'father_id' ? { filter: (a) => a.sex === 'male' } : col === 'species_id' ? { filter: (s) => (target === 'batches' ? s.tracking !== 'individual' : s.tracking !== 'batch') } : {};
 

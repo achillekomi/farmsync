@@ -57,13 +57,13 @@ function saleActivity(d, s) {
 }
 
 // Income, costs and margin of every activity from the start until `day`. Costs: money
-// spent for the activity, animals bought, feed given (at its average cost), days of work,
+// spent for the activity, animals bought, care paid on events, feed given (at its average cost), days of work,
 // its share of the pumping fuel, fixed charges due and the investments' share so far.
 // What is for no activity in particular is the "whole farm" line.
 export function margins(d, farm, day) {
   const out = new Map();
   const get = (key) => {
-    if (!out.has(key)) out.set(key, { key, income: 0, spent: 0, purchase: 0, feed: 0, labour: 0, water: 0, fixed: 0, investment: 0 });
+    if (!out.has(key)) out.set(key, { key, income: 0, spent: 0, purchase: 0, care: 0, feed: 0, labour: 0, water: 0, fixed: 0, investment: 0 });
     return out.get(key);
   };
   const upTo = (r) => !r.date || r.date <= day;
@@ -75,6 +75,12 @@ export function margins(d, farm, day) {
     get(activityKey(c)).spent += c.amount;
   }
   for (const p of animalPurchases(d, farm.id)) if (!p.date || p.date <= day) get(`species:${p.species_id}`).purchase += p.amount;
+  // Care paid (cost written on an event) and heads added to a batch later.
+  for (const e of rowsOf(d, 'livestock_events', farm.id).filter(upTo)) {
+    if (!e.cost) continue;
+    const target = targetOf(d, e);
+    if (target) get(`species:${target.species_id}`)[e.type === 'purchase' ? 'purchase' : 'care'] += e.cost;
+  }
   const costs = new Map();
   for (const m of rowsOf(d, 'stock_movements', farm.id).filter(upTo)) {
     if (m.type !== 'exit' || !(m.batch_id || m.animal_id)) continue;
@@ -107,28 +113,40 @@ export function margins(d, farm, day) {
     else if (rest) get('general').water += rest;
   }
   return [...out.values()]
-    .map((a) => ({ ...a, costs: a.spent + a.purchase + a.feed + a.labour + a.water + a.fixed + a.investment }))
+    .map((a) => ({ ...a, costs: a.spent + a.purchase + a.care + a.feed + a.labour + a.water + a.fixed + a.investment }))
     .map((a) => ({ ...a, margin: a.income - a.costs }))
     .sort((a, b) => (a.key === 'general') - (b.key === 'general') || b.income - a.income);
 }
 
 // ---------- livestock ----------
 
-// A batch's cost per head so far (purchase + feed given at its cost) and its sales.
-export function batchMoney(d, batch, day) {
-  const exits = rowsOf(d, 'stock_movements', batch.farm_id).filter((m) => m.batch_id === batch.id && m.type === 'exit' && m.date <= day);
+// What a batch or an animal has cost and brought in so far: its purchase (with heads
+// bought later), the feed given at its average cost, the care paid (cost on its events),
+// its sales, and the result. The shared costs (water, fixed charges, investments) stay in
+// the species' margin. Cost per head over every head it ever had.
+export function recordMoney(d, target, row, day) {
+  const key = target === 'batches' ? 'batch_id' : 'animal_id';
   let feed = 0;
-  for (const m of exits) {
+  for (const m of rowsOf(d, 'stock_movements', row.farm_id)) {
+    if (m[key] !== row.id || m.type !== 'exit' || m.date > day) continue;
     const item = d.byId.items?.get(m.item_id);
-    const per = item ? averageCost(d, item) : null;
+    if (!isFeed(item)) continue;
+    const per = averageCost(d, item);
     const kg = toKg(d, m.unit_id, m.quantity);
-    if (per !== null && kg !== null) feed += kg * per;
+    if (per !== null && kg !== null) feed += (kgPerUnit(d, item.usual_unit_id) ? kg : m.quantity) * per;
   }
-  const sales = rowsOf(d, 'sales', batch.farm_id).filter((s) => s.batch_id === batch.id && s.date <= day);
-  const cost = (batch.purchase_cost || 0) + Math.round(feed);
-  const heads = batch.initial_headcount + eventsOf(d, 'batches', batch.id).filter((e) => ['birth', 'purchase'].includes(e.type)).reduce((n, e) => n + (e.count || 0), 0);
-  return { cost, feed: Math.round(feed), perHead: heads ? Math.round(cost / heads) : null, sold: sales.reduce((n, s) => n + saleAmount(s), 0), headsSold: sales.reduce((n, s) => n + headsSold(s), 0) };
+  const events = eventsOf(d, target, row.id).filter((e) => e.date <= day);
+  const boughtLater = events.filter((e) => e.type === 'purchase').reduce((n, e) => n + (e.cost || 0), 0);
+  const bought = target === 'batches' ? row.purchase_cost || 0 : row.origin === 'bought' && (!row.purchase_date || row.purchase_date <= day) ? row.purchase_cost || 0 : 0;
+  const purchase = (target === 'batches' && row.arrival_date > day ? 0 : bought) + boughtLater;
+  const care = events.filter((e) => e.type !== 'purchase').reduce((n, e) => n + (e.cost || 0), 0);
+  const sales = rowsOf(d, 'sales', row.farm_id).filter((s) => s[key] === row.id && s.date <= day);
+  const sold = sales.reduce((n, s) => n + saleAmount(s), 0);
+  const cost = purchase + Math.round(feed) + care;
+  const heads = target === 'batches' ? row.initial_headcount + events.filter((e) => ['birth', 'purchase'].includes(e.type)).reduce((n, e) => n + (e.count || 0), 0) : 1;
+  return { purchase, feed: Math.round(feed), care, cost, perHead: heads ? Math.round(cost / heads) : null, sold, headsSold: sales.reduce((n, s) => n + headsSold(s), 0), result: sold - cost };
 }
+export const batchMoney = (d, batch, day) => recordMoney(d, 'batches', batch, day);
 
 // "Ready to sell": the target age is reached, or keeping the animals one more day costs
 // more feed than the weight they gain is worth (gain per day × price per kg live).

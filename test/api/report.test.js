@@ -2,7 +2,7 @@
 // text (shared/report.js), and the Sunday jobs (report kept in R2, e-mail, backup).
 import { describe, it, expect } from 'vitest';
 import { env, admin, push, mut, uuid, farmTeam, speciesId, catalogId, batch, call } from './helpers.js';
-import { margins, weeklyReport, alertsOf, readyToSell, fmtMoney, fmtNumber } from '../../shared/report.js';
+import { margins, recordMoney, weeklyReport, alertsOf, readyToSell, fmtMoney, fmtNumber } from '../../shared/report.js';
 import { supplierDebt, managerCash } from '../../shared/money.js';
 import { weeklyReports, weeklyBackup, pruneBackups, translator } from '../../src/cron.js';
 import { sendReport, reportHtml, reportSubject } from '../../src/mail.js';
@@ -90,6 +90,27 @@ describe('margins and the Sunday report', () => {
     expect(r.text).toContain('Caisse espèces : 35 000 F');
     // This week: 25 000 F for the goat (the owner's goat was bought earlier), no cash entry.
     expect(r.text).toContain(t('report.spentWeek', { n: fmtMoney(25000) }));
+  });
+
+  it('the result of a batch and of an animal: purchase, feed, care, sales; care paid counts in the margin', () => {
+    const rows = base();
+    rows.livestock_events = [
+      { id: 'e1', farm_id: F, date: '2026-11-05', type: 'vaccine', batch_id: 'b', cost: 4000 },
+      { id: 'e2', farm_id: F, date: '2026-11-06', type: 'purchase', batch_id: 'b', count: 10, cost: 6000 }, // 10 more chicks
+      { id: 'e3', farm_id: F, date: '2026-12-01', type: 'care', batch_id: 'b', cost: 9000 }, // after the day
+    ];
+    rows.species.push({ id: 'goat', farm_id: F, name: 'Chèvre', group_name: 'small_ruminants', water_l_per_head: 0 });
+    rows.animals = [{ id: 'g', farm_id: F, tag: 'C26-01', species_id: 'goat', sex: 'male', origin: 'bought', status: 'present', purchase_date: '2026-11-02', purchase_cost: 40000, account_id: 'cash' }];
+    rows.stock_movements.push({ id: 'out2', farm_id: F, date: '2026-11-21', type: 'exit', item_id: 'feed', quantity: 10, unit_id: null, animal_id: 'g' });
+    rows.sales.push({ id: 's3', farm_id: F, date: '2026-11-28', item_id: 'chicken', quantity: 1, unit_price: 60000, paid_now: 60000, account_id: 'cash', animal_id: 'g' });
+    const d = farmData(rows);
+    // Batch: 50 000 + 6 000 bought, 15 000 of feed (50 kg at 300 F), 4 000 of care; 35 000 sold; 110 heads.
+    expect(recordMoney(d, 'batches', d.byId.batches.get('b'), '2026-11-29')).toMatchObject({ purchase: 56000, feed: 15000, care: 4000, cost: 75000, perHead: 682, sold: 35000, result: -40000 });
+    // Goat: 40 000 bought, 3 000 of feed, sold 60 000.
+    expect(recordMoney(d, 'animals', d.byId.animals.get('g'), '2026-11-29')).toMatchObject({ purchase: 40000, feed: 3000, care: 0, cost: 43000, perHead: 43000, sold: 60000, result: 17000 });
+    const m = Object.fromEntries(margins(d, farm, '2026-11-29').map((a) => [a.key, a]));
+    expect(m['species:broiler']).toMatchObject({ purchase: 56000, care: 4000 });
+    expect(m['species:goat']).toMatchObject({ purchase: 40000, feed: 3000, income: 60000 });
   });
 
   it('alerts and the report text', () => {

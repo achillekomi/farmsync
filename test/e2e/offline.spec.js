@@ -221,8 +221,9 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(badge(b)).toHaveText(/Hors ligne, [1-9]\d* en attente/);
   const waiting = Number(await badge(b).getAttribute('data-waiting'));
   expect(waiting).toBe(4); // death, weighing, photo details, photo bytes
-  // The manager can't change the batch: no editable rows, no delete.
+  // The manager can't change the batch: no editable rows, no delete, and no result (the owner's).
   await expect(b.locator('[data-edit]')).toHaveCount(0);
+  await expect(b.locator('[data-money]')).toHaveCount(0);
   await expect(b.getByRole('button', { name: 'Supprimer le lot' })).toHaveCount(0);
   await shot(b, '05-manager-offline');
 
@@ -386,9 +387,14 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(c.locator('.content')).toContainText('Prix d’achat');
   await expect(c.locator('.content')).toContainText('85 000 F');
   await expect(c.locator('.content')).toContainText('Payé par le propriétaire');
+  // The owner sees what it cost so far.
+  await expect(c.locator('[data-money]')).toContainText('Achat');
+  await expect(c.locator('[data-money] [data-result]')).toHaveText('-85 000 F');
   await synced(c); // the page re-renders when the animal is sent
   await c.evaluate(() => document.querySelector('[data-edit=purchase_cost]')?.scrollIntoView({ block: 'center' }));
   await shot(c, '12b-owner-bought');
+  await c.evaluate(() => document.querySelector('[data-money]')?.scrollIntoView({ block: 'center' }));
+  await shot(c, '12c-owner-result');
   await tab(c, 'Animaux');
   await c.getByRole('link', { name: /^Reproduction/ }).click();
   await c.getByRole('button', { name: 'Vérifier un couple' }).click();
