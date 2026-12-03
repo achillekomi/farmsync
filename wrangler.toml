@@ -51,8 +51,15 @@ bucket_name = "farmsync-files"
 name = "EMAIL"
 
 # Weekly owner report: Sunday 19:00 in Africa/Lome (UTC+0, so the same in UTC).
+# Every 4 hours: photos of the scale whose weight could not be read yet (src/scale.js;
+# SCALE_CRON in src/scale.js).
 [triggers]
-crons = ["0 19 * * SUN"]
+crons = ["0 19 * * SUN", "20 */4 * * *"]
+
+# Workers AI reads the weight on the photos of the scale (src/scale.js). Free plan:
+# 10,000 neurons a day; a photo costs a few dozen.
+[ai]
+binding = "AI"
 
 # Request logs in the Cloudflare dashboard (free plan: 200,000 a day).
 [observability]

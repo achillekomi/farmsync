@@ -169,6 +169,20 @@ describe('margins and the Sunday report', () => {
     expect(alertsOf(d, farm, '2026-11-29', t).map((a) => a.text)).toContain('PC-1 : poids 0,8 kg au lieu de 1,12 kg (-29 %), vérifier la ration');
   });
 
+  it('the weight read on the photo of the scale against the manager’s weighing', () => {
+    const d = farmData({
+      ...base(),
+      livestock_events: [{ id: 'w', farm_id: F, batch_id: 'b', type: 'weighing', average_weight_kg: 1.2, count: 2, date: '2026-11-27' }, { id: 'w2', farm_id: F, batch_id: 'b', type: 'weighing', average_weight_kg: 1, date: '2026-11-28' }],
+      attachments: [
+        { id: 'p1', farm_id: F, parent_table: 'livestock_events', parent_id: 'w', kind: 'scale', read_status: 'ok', read_kg: 1.0 },
+        { id: 'p2', farm_id: F, parent_table: 'livestock_events', parent_id: 'w', kind: 'scale', read_status: 'ok', read_kg: 1.0 },
+      ],
+    });
+    const r = weeklyReport(d, farm, '2026-11-29', t);
+    expect(r.text).toContain('PC-1 (27/11/2026) : le gérant a saisi 1,2 kg, la photo de la balance montre 1 kg (+20 %)');
+    expect(r.text).toContain('1 pesée(s) sans photo de la balance ou avec un poids illisible');
+  });
+
   it('a feed mill debt on the first day is typed as the amount owed', () => {
     const d = farmData({ ...base(), money_accounts: [...base().money_accounts, { id: 'mill', farm_id: F, name: 'Dette provenderie', kind: 'supplier_debt', opening_balance: 40000 }] });
     expect(supplierDebt(d, F, '2026-11-29')).toBe(40000);

@@ -14,7 +14,7 @@ import { ENUMS } from '../../shared/tables.js';
 import { addDays, isActiveBatch, isPresent } from '../../shared/livestock.js';
 import { feedControl, bagsOf, bagState, handoverPlan, nextBagNumber, BAG_KG } from '../../shared/stock.js';
 import { controlFarms, movementSheet, movementDetail, qtyText } from './stock.js';
-import { controlSheet } from './herd.js';
+import { controlSheet, eventDetail } from './herd.js';
 import { ui } from './animals.js';
 
 // Four weeks back: last Saturday's control and anything left from the ones before.
@@ -82,6 +82,15 @@ function alertText(d, a) {
       });
     case 'weighing_gap':
       return t('fc.weighing_gap', { name: a.target === 'batches' ? a.row.code : a.row.tag, gap: a.gap > 0 ? `+${a.gap}` : a.gap });
+    case 'scale_gap':
+    case 'scale_unreadable':
+    case 'weighing_no_photo':
+      return t(`fc.${a.code}`, {
+        name: a.target === 'batches' ? a.row.code : a.row.tag,
+        typed: formatNumber(a.event.average_weight_kg),
+        read: formatNumber(a.check.readKg),
+        gap: a.check.gap > 0 ? `+${a.check.gap}` : a.check.gap,
+      });
     default:
       return t(`fc.${a.code}`, { n: a.bag, left: formatNumber(Math.abs(a.left)), taken: formatNumber(a.taken) });
   }
@@ -92,6 +101,7 @@ const alertRow = (d, a, key) =>
 function openAlert(d, a) {
   if (!a) return;
   if (a.movement) return movementDetail(d, a.movement);
+  if (a.event) return eventDetail(d, a.event);
   if (a.code === 'count_gap') return (location.hash = `#/item/${a.item.id}`);
   if (a.target === 'batches' && (a.code === 'ration_low' || a.code === 'ration_high')) return (location.hash = `#/batch/${a.row.id}`);
   if (a.target === 'species') return (location.hash = '#/animals');

@@ -11,7 +11,7 @@ import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
 import { can, ENUMS, COUNT_EVENTS } from '../../shared/tables.js';
 import {
-  headcount, animalStatus, stageAt, rationToday, careDue, growthCheck, CARE_PHOTO_TYPES, withdrawalUntil, lastWeighing, compareControl, birthsToRegister, eventsOf, nextTag,
+  headcount, animalStatus, stageAt, rationToday, careDue, growthCheck, CARE_PHOTO_TYPES, scaleCheck, withdrawalUntil, lastWeighing, compareControl, birthsToRegister, eventsOf, nextTag,
   likelyFather, lineColour, eggStats, matingState, outsideFathers,
 } from '../../shared/livestock.js';
 import { newRecord, editRecord, detailRows } from '../ui/record.js';
@@ -264,23 +264,29 @@ function eventChooser(d, target, row) {
 }
 
 export function eventSheet(d, target, row, type, values = {}) {
-  // A vaccine or a deworming: a photo of the product (vial, box) as proof. The manager
-  // must take it; the owner may.
-  const proof = CARE_PHOTO_TYPES.includes(type);
+  // A vaccine or a deworming: a photo of the product (vial, box) as proof. A weighing:
+  // a photo of each animal on the scale (the server reads the weight for the owner).
+  // The manager must take them; the owner may.
+  const weighing = type === 'weighing';
+  const proof = weighing || CARE_PHOTO_TYPES.includes(type);
   const mustProve = proof && !can('livestock_events', roleOn(row.farm_id), 'update');
-  const held = { file: null };
+  const held = { files: [] };
+  const slotText = () => (weighing ? (held.files.length ? t('event.scalePhotos', { n: held.files.length }) : t('event.scalePhoto')) : t('event.photo'));
   const showHeld = (sh) => {
-    const slot = $('[data-kind=product]', sh);
+    const slot = $('[data-kind=proof]', sh);
     if (!slot) return;
-    slot.classList.toggle('done', !!held.file);
+    const last = held.files[held.files.length - 1];
+    slot.classList.toggle('done', !!last);
     $('img', slot)?.remove();
-    if (held.file) {
+    $('span', slot).textContent = slotText();
+    if (last) {
       const img = new Image();
-      img.alt = t('event.photo');
-      img.src = URL.createObjectURL(held.file);
+      img.alt = slotText();
+      img.src = URL.createObjectURL(last);
       slot.prepend(img);
     }
   };
+  const hint = weighing ? (mustProve ? 'event.scaleHint' : 'event.scaleOptional') : mustProve ? 'event.photoHint' : 'event.photoOptional';
   newRecord(d, {
     table: 'livestock_events',
     farmId: row.farm_id,
@@ -289,26 +295,28 @@ export function eventSheet(d, target, row, type, values = {}) {
     fixed: { [KEY[target]]: row.id, type },
     values,
     extra: proof
-      ? `<div class="files photo-pair"><label class="tile add photo-slot" data-kind="product">${icon('camera')}<span>${esc(t('event.photo'))}</span><input type="file" accept="image/*" capture="environment" class="hidden" data-proof></label></div><p class="hint" style="margin:6px 4px 14px">${esc(t(mustProve ? 'event.photoHint' : 'event.photoOptional'))}</p>`
+      ? `<div class="files photo-pair"><label class="tile add photo-slot" data-kind="proof">${icon('camera')}<span>${esc(slotText())}</span><input type="file" accept="image/*" capture="environment" class="hidden" data-proof></label></div><p class="hint" style="margin:6px 4px 14px">${esc(t(hint))}</p>`
       : '',
     mount: (sh) => {
       const inp = $('[data-proof]', sh);
       if (inp)
         inp.onchange = () => {
-          held.file = inp.files[0] || held.file;
+          const file = inp.files[0];
           inp.value = '';
+          // A weighing keeps every photo (one per animal); a care keeps the last one.
+          if (file) held.files = weighing ? [...held.files, file] : [file];
           $('.form-error', sh)?.classList.add('hidden');
           showHeld(sh);
         };
       showHeld(sh);
     },
     prepare: () => {
-      if (mustProve && !held.file) throw Object.assign(new Error('photo'), { code: 'care_photo_required' });
-      return held.file;
+      if (mustProve && !held.files.length) throw Object.assign(new Error('photo'), { code: weighing ? 'scale_photo_required' : 'care_photo_required' });
+      return held.files;
     },
     saved: t('event.saved'),
-    after: async (id, saved, file) => {
-      if (file) await addPhotos('livestock_events', { id, farm_id: row.farm_id }, [file]);
+    after: async (id, saved, files) => {
+      if (files?.length) await addPhotos('livestock_events', { id, farm_id: row.farm_id }, files, null, weighing ? { kind: 'scale' } : {});
       // A birth: register the young right away (also offered later on the mother).
       if (type === 'birth') setTimeout(() => registerYoung(d, row, saved), 300);
     },
@@ -322,7 +330,7 @@ function careSheet(d, target, row, planId) {
   eventSheet(d, target, row, type, { health_plan_id: planId, product_id: plan?.product_id || null, count: target === 'batches' ? headcount(d, row) : null });
 }
 
-function eventDetail(d, e) {
+export function eventDetail(d, e) {
   if (!e) return;
   const role = roleOn(e.farm_id);
   const cols = ['date', 'type', 'count', 'average_weight_kg', 'health_plan_id', 'product_id', 'disease_id', 'symptoms', 'cost', 'withdrawal_until', 'note'].filter(
@@ -331,6 +339,7 @@ function eventDetail(d, e) {
   const sh = openSheet(
     `<h3>${esc(t(`enum.${e.type}`))}, ${esc(formatDate(e.date))}</h3>
      <div class="card rows">${detailRows(d, 'livestock_events', e, cols)}</div>
+     ${e.type === 'weighing' && can('control_weighings', role, 'read') ? scaleCallout(scaleCheck(d, e), e) : ''}
      <p class="hint" style="margin:10px 4px 0">${esc(t('herd.createdBy', { who: userName(d, e.created_by), when: relTime(e.created_at) }))}</p>
      ${photosHtml(d, 'livestock_events', e.id, e.farm_id)}
      ${reportsBlockHtml(d, 'livestock_events', e.id, e.farm_id)}
@@ -342,6 +351,13 @@ function eventDetail(d, e) {
   if (del) del.onclick = () => deleteSheet('livestock_events', e.id, `${t(`enum.${e.type}`)}, ${formatDate(e.date)}`, () => toast(t('event.deleted')));
   wirePhotos(d, sh, 'livestock_events', e);
   wireReports(d, sh, 'livestock_events', e);
+}
+
+// The owner's view of a weighing: the weight read on the photos of the scale.
+function scaleCallout(c, e) {
+  const vars = { read: formatNumber(c.readKg), typed: formatNumber(e.average_weight_kg), gap: c.gap > 0 ? `+${c.gap}` : c.gap, n: c.read, photos: c.photos };
+  const cls = c.state === 'ok' ? '' : c.state === 'pending' ? '' : ' bad';
+  return `<div class="callout${cls}" style="margin-top:12px" data-scale="${esc(c.state)}">${esc(t(`scale.${c.state}`, vars))}</div>`;
 }
 
 // ---------- births ----------

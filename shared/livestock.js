@@ -252,6 +252,64 @@ export function caresWithoutPhoto(d, farmId, from, to) {
     .sort((a, b) => b.date.localeCompare(a.date));
 }
 
+// ---------- weight read on the photo of the scale ----------
+
+// The manager photographs each animal weighed on the scale; the server reads the weight
+// on each photo (src/scale.js: read_status, read_kg, owner's eyes only). The weight
+// typed is the average of the photos read, give or take this much (%): an animal alone
+// is weighed once, a batch's sample varies more. Within SCALE_SLACK_KG (50 g) it is the scale.
+export const SCALE_GAP = { animals: 5, batches: 10 };
+export const SCALE_SLACK_KG = 0.05;
+// The server tries a photo this many times before giving up (src/scale.js).
+export const SCALE_MAX_TRIES = 3;
+
+export const scalePhotosOf = (d, eventId) =>
+  (d.rows.attachments || []).filter((a) => a.parent_table === 'livestock_events' && a.parent_id === eventId && a.kind === 'scale');
+
+// Was this event recorded by the farm's manager (who must prove a weighing)? Without
+// the members list, assume so.
+function byManager(d, e) {
+  const members = d.rows.farm_members;
+  if (!members?.length) return true;
+  return members.some((m) => m.farm_id === e.farm_id && m.user_id === e.created_by && m.role === 'manager');
+}
+
+// One weighing against its photos: { state, photos, read, readKg, gap (%), alert }.
+// state: 'no_photo', 'pending' (not read yet), 'unreadable', 'ok' or 'gap'.
+export function scaleCheck(d, e) {
+  const photos = scalePhotosOf(d, e.id);
+  const base = { photos: photos.length, read: 0, readKg: null, gap: null, alert: false };
+  if (!photos.length) return { ...base, state: 'no_photo', alert: byManager(d, e) };
+  const read = photos.filter((a) => a.read_status === 'ok' && a.read_kg > 0);
+  if (!read.length) {
+    const waiting = photos.some((a) => !a.read_status || (a.read_status === 'failed' && (a.read_tries || 0) < SCALE_MAX_TRIES));
+    return { ...base, state: waiting ? 'pending' : 'unreadable', alert: !waiting };
+  }
+  const readKg = Math.round((read.reduce((n, a) => n + a.read_kg, 0) / read.length) * 1000) / 1000;
+  const typed = e.average_weight_kg || 0;
+  const gap = Math.round(((typed - readKg) / readKg) * 100);
+  const tolerance = Math.max((readKg * SCALE_GAP[e.batch_id ? 'batches' : 'animals']) / 100, SCALE_SLACK_KG);
+  const alert = Math.abs(typed - readKg) > tolerance;
+  return { ...base, read: read.length, readKg, gap, alert, state: alert ? 'gap' : 'ok' };
+}
+
+// The weighings of a farm between `from` and `to` that need the owner's eye:
+// [{ code: 'scale_gap' | 'scale_unreadable' | 'weighing_no_photo', date, event, target, row, check }].
+export function scaleChecks(d, farmId, from, to) {
+  const out = [];
+  for (const e of d.rows.livestock_events) {
+    if (e.farm_id !== farmId || e.type !== 'weighing' || e.date < from || e.date > to) continue;
+    const check = scaleCheck(d, e);
+    if (!check.alert) continue;
+    const target = e.batch_id ? 'batches' : 'animals';
+    const row = d.byId[target]?.get(e.batch_id || e.animal_id);
+    if (!row) continue;
+    const code = { gap: 'scale_gap', unreadable: 'scale_unreadable', no_photo: 'weighing_no_photo' }[check.state];
+    out.push({ code, date: e.date, event: e, target, row, check });
+  }
+  return out.sort((a, b) => b.date.localeCompare(a.date));
+}
+
 // The latest "do not sell before" date still to come, if any.
 export function withdrawalUntil(d, target, row, day) {
   const dates = eventsOf(d, target, row.id).map((e) => e.withdrawal_until).filter((x) => x && x >= day);

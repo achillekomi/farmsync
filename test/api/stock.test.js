@@ -253,8 +253,9 @@ describe('stock calculations', () => {
       livestock_events: [{ id: 'w', farm_id: 'F', batch_id: 'b1', type: 'weighing', average_weight_kg: 1.3, date: '2026-11-20' }],
       control_weighings: [{ id: 'c', farm_id: 'F', batch_id: 'b1', date: '2026-11-21', average_weight_kg: 1, sample_count: 10 }],
     });
-    expect(feedControl(d, 'F').map((x) => x.code)).toEqual(['bag_missing', 'count_gap', 'weighing_gap', 'exit_unknown_bag', 'exit_no_bag', 'exit_no_photo']);
-    expect(feedControl(d, 'F', '2026-11-19').map((x) => x.code)).toEqual(['bag_missing', 'count_gap', 'weighing_gap', 'exit_unknown_bag']);
+    // The manager's weighing has no photo of the scale either.
+    expect(feedControl(d, 'F').map((x) => x.code)).toEqual(['bag_missing', 'count_gap', 'weighing_gap', 'weighing_no_photo', 'exit_unknown_bag', 'exit_no_bag', 'exit_no_photo']);
+    expect(feedControl(d, 'F', '2026-11-19').map((x) => x.code)).toEqual(['bag_missing', 'count_gap', 'weighing_gap', 'weighing_no_photo', 'exit_unknown_bag']);
   });
   it('the week’s feed against the ration: batches one by one, animals per species', () => {
     const species = [{ id: 'sp', name: 'Poulet de chair' }, { id: 'goat', name: 'Chèvre' }];

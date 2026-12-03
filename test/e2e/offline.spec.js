@@ -215,12 +215,20 @@ test('phones offline and online: nothing is lost, errors get reported and correc
     await s.locator('select[name=disease_id]').selectOption({ label: 'Coup de chaleur' });
   });
   await expect(b.locator('[data-heads]')).toHaveText('197');
-  await addEvent(b, 'Pesée', async (s) => s.locator('input[name=average_weight_kg]').fill('0,3'));
+  // A weighing needs a photo of the animal on the scale (the server reads the weight).
+  await addEvent(b, 'Pesée', async (s) => {
+    await s.locator('input[name=average_weight_kg]').fill('0,3');
+    await s.getByRole('button', { name: 'Continuer' }).click();
+    await expect(s.locator('.form-error')).toHaveText('Prenez la photo de l’animal sur la balance, chiffres visibles');
+    await s.locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'balance.bmp'));
+    await expect(s.locator('.photo-slot.done')).toContainText('1 photo(s), en ajouter');
+    await shot(s.page(), '05a-manager-weighing-photo');
+  });
   await b.locator('input[data-upload=camera]').setInputFiles(bigImage());
   await expect(b.locator('.tile[data-att] .badge')).toHaveText('Pas envoyé');
   await expect(badge(b)).toHaveText(/Hors ligne, [1-9]\d* en attente/);
   const waiting = Number(await badge(b).getAttribute('data-waiting'));
-  expect(waiting).toBe(4); // death, weighing, photo details, photo bytes
+  expect(waiting).toBe(6); // death, weighing, 2 × (photo details, photo bytes)
   // The manager can't change the batch: no editable rows, no delete, and no result (the owner's).
   await expect(b.locator('[data-edit]')).toHaveCount(0);
   await expect(b.locator('[data-money]')).toHaveCount(0);
@@ -230,8 +238,8 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   // The photo was shrunk and re-encoded on the phone before being stored.
   const stored = await local(b, async () => {
     const { getAll } = await import('/js/db.js');
-    const [blob] = await getAll('blobs');
-    const [att] = await getAll('attachments');
+    const att = (await getAll('attachments')).find((x) => x.kind !== 'scale');
+    const blob = (await getAll('blobs')).find((x) => x.id === att.id);
     return { size: blob.size, type: blob.blob.type, pinned: blob.pinned, width: att.width, height: att.height, mime: att.mime };
   });
   expect(stored.type).toBe('image/jpeg');
@@ -245,7 +253,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(b.locator('#title')).toHaveText('Lot PC-2026-01');
   await expect(b.locator('[data-heads]')).toHaveText('197');
   await expect(b.locator('[data-event-id]', { hasText: 'Mort' })).toContainText('Coup de chaleur');
-  await expect(badge(b)).toHaveText(/Hors ligne, 4 en attente/);
+  await expect(badge(b)).toHaveText(/Hors ligne, 6 en attente/);
 
   // Signing out is refused while work is unsent.
   await tab(b, 'Compte');
@@ -602,6 +610,13 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(toCheck.filter({ hasText: 'Sac n° 2 manquant' })).toHaveCount(1);
   await expect(toCheck.filter({ hasText: 'Aliment démarrage chair : compté 150, attendu 189,5 (-21 %)' })).toHaveCount(1);
   await expect(toCheck.filter({ hasText: 'PC-2026-01 : votre pesée est à +20 % de celle du gérant' })).toHaveCount(1);
+  // The weight read on the photo of the scale (0,24 kg) against the manager's 0,3 kg.
+  const scaleAlert = toCheck.filter({ hasText: 'PC-2026-01 : pesée du gérant 0,3 kg, la balance affiche 0,24 kg sur la photo (+25 %)' });
+  await expect(scaleAlert).toHaveCount(1);
+  await scaleAlert.click();
+  await expect(sheet(c).locator('[data-scale=gap]')).toHaveText('Poids lu sur la photo : 0,24 kg, mais le gérant a saisi 0,3 kg (+25 %). Regardez la photo.');
+  await shot(c, '21a-owner-scale-gap');
+  await c.keyboard.press('Escape');
   await expect(toCheck.filter({ hasText: 'Sortie sans' })).toHaveCount(0); // bag and photos were there
   await synced(c);
   await shot(c, '21-owner-control');

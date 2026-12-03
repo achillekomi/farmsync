@@ -7,6 +7,8 @@ export default defineConfig(async () => {
     plugins: [
       cloudflareTest({
         wrangler: { configPath: './wrangler.toml' },
+        // Workers AI (photos of the scale) only exists remotely: tests give the Worker a fake.
+        remoteBindings: false,
         miniflare: {
           // Generated at every run: no secret is ever written to a file.
           bindings: { AUTH_SECRET: crypto.randomUUID() + crypto.randomUUID(), TEST_MIGRATIONS: migrations },
