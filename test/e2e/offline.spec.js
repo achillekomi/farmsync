@@ -541,6 +541,22 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await tab(b, 'Stock');
   await expect(b.locator('.item', { hasText: 'Aliment démarrage chair' })).toContainText('189,5 kg (3,79 sac 50 kg)');
 
+  // A vaccine needs a photo of the vial or the box when the manager records it.
+  await tab(b, 'Animaux');
+  await b.locator('.item', { hasText: 'PC-2026-01' }).click();
+  await b.getByRole('button', { name: 'Ajouter un événement' }).click();
+  await sheet(b).getByRole('button', { name: 'Vaccin', exact: true }).click();
+  await sheet(b).locator('input[name=count]').fill('197');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b).locator('.form-error')).toHaveText('Prenez la photo du flacon ou de la boîte du produit');
+  await sheet(b).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'flacon.bmp'));
+  await expect(sheet(b).locator('.photo-slot.done')).toHaveCount(1);
+  await shot(b, '35-manager-vaccine');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('#toast')).toContainText('Événement enregistré');
+  await synced(b);
+
   // ---------- Saturday: the owner counts, checks the bags and sees what does not add up ----------
   await syncNow(c);
   await expect(bagRow(1)).toContainText('10,5 kg sortis, reste 39,5 kg');

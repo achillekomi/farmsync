@@ -4,13 +4,17 @@
 //
 // `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
 
-import { rationToday, headcount, isActiveBatch, isPresent, compareControl } from './livestock.js';
+import { rationToday, headcount, headcountOn, isActiveBatch, isPresent, compareControl, addDays } from './livestock.js';
 
 export const BAG_KG = 50;
 // A count further than this from the computed level is an alert (5 %).
 export const COUNT_GAP = 0.05;
 // A control weighing further than this from the manager's weighing is an alert (15 %).
 export const WEIGHING_GAP = 15;
+// Feed given over a week further than this from the planned ration is an alert (15 %).
+export const RATION_GAP = 15;
+// Below this many kilos planned in the week, a gap says nothing (a few chicks).
+const RATION_MIN_KG = 2;
 // Kilos of slack before a bag's contents and its exits disagree (scales, spills).
 const BAG_SLACK_KG = 1;
 
@@ -151,6 +155,55 @@ export function feedingToday(d, farmId, day) {
   return out;
 }
 
+// The week's feed against the ration: for the 7 days ending `to`, the kilos planned
+// (ration of each day × heads that day) and the kilos given. Batches are compared one
+// by one. Animals followed one by one are often fed together, so they are compared per
+// species: everything planned for the species against everything given to its animals.
+// [{ target: 'batches', row, planned, given, pct } | { target: 'species', row: species, count, planned, given, pct }]
+export function rationWeek(d, farmId, to, days = 7) {
+  const from = addDays(to, -(days - 1));
+  const dates = Array.from({ length: days }, (_, i) => addDays(from, i));
+  const givenTo = (field, ids) =>
+    d.rows.stock_movements
+      .filter((m) => ids.has(m[field]) && m.type === 'exit' && m.date >= from && m.date <= to && isFeed(d.byId.items.get(m.item_id)))
+      .reduce((s, m) => s + (toKg(d, m.unit_id, m.quantity) || 0), 0);
+  const line = (o) => ({ ...o, planned: round(o.planned, 10), given: round(o.given, 10), pct: o.planned ? Math.round(((o.given - o.planned) / o.planned) * 100) : null });
+  // Days before a batch or an animal was recorded in the app say nothing: its feed was
+  // not recorded either (a farm starting with the app, an animal bought).
+  const recorded = (row) => (row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : '0000-00-00');
+  const out = [];
+  for (const b of d.rows.batches.filter((x) => x.farm_id === farmId && isActiveBatch(x))) {
+    let planned = 0;
+    for (const day of dates) {
+      if (day < recorded(b)) continue;
+      const heads = headcountOn(d, b, day);
+      if (heads <= 0) continue;
+      planned += rationToday(d, 'batches', b, day, heads)?.kg || 0;
+    }
+    if (planned > 0) out.push(line({ target: 'batches', row: b, planned, given: givenTo('batch_id', new Set([b.id])) }));
+  }
+  const bySpecies = new Map();
+  for (const a of d.rows.animals.filter((x) => x.farm_id === farmId && isPresent(d, x))) {
+    let planned = 0;
+    for (const day of dates) if (day >= recorded(a)) planned += rationToday(d, 'animals', a, day, 1)?.kg || 0;
+    const sp = bySpecies.get(a.species_id) || { ids: new Set(), planned: 0 };
+    sp.ids.add(a.id);
+    sp.planned += planned;
+    bySpecies.set(a.species_id, sp);
+  }
+  for (const [speciesId, sp] of bySpecies) {
+    const species = d.byId.species.get(speciesId);
+    if (species && sp.planned > 0) out.push(line({ target: 'species', row: species, count: sp.ids.size, planned: sp.planned, given: givenTo('animal_id', sp.ids) }));
+  }
+  return out;
+}
+
+// The lines of rationWeek where the feed given is too far from the ration.
+export const rationGaps = (d, farmId, to, days = 7) =>
+  rationWeek(d, farmId, to, days)
+    .filter((r) => r.planned >= RATION_MIN_KG && Math.abs(r.pct) > RATION_GAP)
+    .map((r) => ({ ...r, code: r.pct < 0 ? 'ration_low' : 'ration_high', date: to, from: addDays(to, -(days - 1)) }));
+
 // ---------- numbered bags ----------
 
 export const bagsOf = (d, farmId) => d.rows.feed_bags.filter((b) => b.farm_id === farmId).sort((a, b) => a.bag_number - b.bag_number);
@@ -197,8 +250,10 @@ export function handoverPlan(d, farmId, day, days = 7) {
 // inconsistent bags, feed exits without a bag number or without their two photos,
 // bag numbers that were never handed over, count gaps above 5 %, and control weighings
 // more than 15 % away from the manager's weighing. `since` limits it to recent rows.
-export function feedControl(d, farmId, since = '0000-00-00') {
-  const out = [];
+// With `day`, the feed given in the 7 days before it (today is not over) is compared
+// with the ration too.
+export function feedControl(d, farmId, since = '0000-00-00', day = null) {
+  const out = day ? rationGaps(d, farmId, addDays(day, -1)) : [];
   const bags = new Map(bagsOf(d, farmId).map((b) => [b.bag_number, b]));
   for (const m of feedExits(d, farmId)) {
     if (m.date < since) continue;

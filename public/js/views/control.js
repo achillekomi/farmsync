@@ -31,7 +31,7 @@ export function controlView(d, content) {
   const day = today();
   content.innerHTML = farms
     .map((farm) => {
-      const alerts = feedControl(d, farm.id, addDays(day, -SINCE_DAYS));
+      const alerts = feedControl(d, farm.id, addDays(day, -SINCE_DAYS), day);
       const bags = bagsOf(d, farm.id).filter((b) => b.handover_date >= addDays(day, -21) || !b.state).reverse();
       return `${farms.length > 1 ? `<h2 class="section">${esc(farm.name)}</h2>` : ''}
         <div class="actions" style="margin-top:8px">
@@ -46,7 +46,7 @@ export function controlView(d, content) {
     })
     .join('');
   content.onclick = null;
-  const alertsOf = Object.fromEntries(farms.map((f) => [f.id, feedControl(d, f.id, addDays(day, -SINCE_DAYS))]));
+  const alertsOf = Object.fromEntries(farms.map((f) => [f.id, feedControl(d, f.id, addDays(day, -SINCE_DAYS), day)]));
   $$('[data-alert]', content).forEach(
     (b) =>
       (b.onclick = () => {
@@ -72,6 +72,14 @@ function alertText(d, a) {
       return t('fc.exit_unknown_bag', { n: a.bag, qty: qtyText(d, a.movement), name: target(a.movement) });
     case 'count_gap':
       return t('fc.count_gap', { item: a.item.name, counted: formatNumber(a.count.counted), expected: formatNumber(a.count.before), pct: a.count.pct === null ? '—' : a.count.pct });
+    case 'ration_low':
+    case 'ration_high':
+      return t(`fc.${a.code}`, {
+        name: a.target === 'batches' ? a.row.code : t('report.speciesAnimals', { name: a.row.name, n: a.count }),
+        given: formatNumber(a.given),
+        planned: formatNumber(a.planned),
+        gap: a.pct,
+      });
     case 'weighing_gap':
       return t('fc.weighing_gap', { name: a.target === 'batches' ? a.row.code : a.row.tag, gap: a.gap > 0 ? `+${a.gap}` : a.gap });
     default:
@@ -85,6 +93,8 @@ function openAlert(d, a) {
   if (!a) return;
   if (a.movement) return movementDetail(d, a.movement);
   if (a.code === 'count_gap') return (location.hash = `#/item/${a.item.id}`);
+  if (a.target === 'batches' && (a.code === 'ration_low' || a.code === 'ration_high')) return (location.hash = `#/batch/${a.row.id}`);
+  if (a.target === 'species') return (location.hash = '#/animals');
   if (a.code === 'weighing_gap') return (location.hash = `#/${a.target === 'batches' ? 'batch' : 'animal'}/${a.row.id}`);
   if (a.row) return bagSheet(d, a.row);
 }
