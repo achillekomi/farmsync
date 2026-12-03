@@ -22,7 +22,7 @@ import { reportsBlockHtml, wireReports } from './reports.js';
 import { matingSheet } from './breeding.js';
 import { feedSheet } from './today.js';
 import { saleSheet, moneyDetail } from './money.js';
-import { saleAmount } from '../../shared/money.js';
+import { saleAmount, ownersSale } from '../../shared/money.js';
 
 const KEY = { batches: 'batch_id', animals: 'animal_id' };
 const BATCH_COLS = ['species_id', 'code', 'arrival_date', 'age_at_arrival_days', 'initial_headcount', 'plot_id', 'purchase_cost', 'account_id', 'status', 'note'];
@@ -105,7 +105,7 @@ export function herdView(d, target, id, content) {
     <div class="group-title">${esc(t('herd.events'))}</div>
     ${events.length ? `<div class="card rows">${events.map((e) => eventRow(d, e)).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('herd.noEvents'))}</p>`}
     ${sales.length ? `<div class="group-title">${esc(t('money.salesOf'))}</div><div class="card rows">${sales
-      .map((x) => `<button class="row" data-sale="${esc(x.id)}"><span class="label">${esc(formatDate(x.date))}<small>${esc([x.quantity_heads ? t('money.headsN', { n: x.quantity_heads }) : '', x.customer_id ? rowName(d, 'customers', d.byId.customers.get(x.customer_id)) : ''].filter(Boolean).join(' · '))}</small></span><span class="value">${esc(formatMoney(saleAmount(x)))}</span>${icon('chev')}</button>`)
+      .map((x) => `<button class="row" data-sale="${esc(x.id)}"><span class="label">${esc(formatDate(x.date))}<small>${esc([x.quantity_heads ? t('money.headsN', { n: x.quantity_heads }) : '', x.customer_id ? rowName(d, 'customers', d.byId.customers.get(x.customer_id)) : ''].filter(Boolean).join(' · '))}</small></span><span class="value">${ownersSale(x) ? `<small>${esc(t('money.ownersAccount'))}</small>` : esc(formatMoney(saleAmount(x)))}</span>${icon('chev')}</button>`)
       .join('')}</div>` : ''}
     ${controls.length ? `<div class="group-title">${esc(t('control.title'))}</div><div class="card rows">${controls.map((c) => controlRow(d, target, row, c)).join('')}</div>` : ''}
     ${eggs && eggs.length ? `<div class="group-title">${esc(t('eggs.title'))}</div><div class="card rows">${eggs.slice(0, 14).map((e) => eggRow(d, row, heads, e)).join('')}</div>` : ''}

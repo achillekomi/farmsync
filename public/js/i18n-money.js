@@ -92,6 +92,9 @@ export const fr = {
   'money.headsN': '{n} têtes',
 
   'err.paid_more': 'Payé maintenant dépasse le montant de la vente',
+  'err.account_kind_locked': 'Une banque ou une tontine reste un compte du propriétaire : créez plutôt un nouveau compte.',
+  'money.ownersAccount': 'Compte du propriétaire',
+  'money.paidInto': 'Encaissé sur',
   'err.account_required': 'Dites où l’argent est rangé (le compte)',
   'err.customer_required': 'Une vente à crédit demande un client',
   'err.one_animal': 'Un animal, c’est une seule tête',
@@ -220,6 +223,9 @@ export const en = {
   'money.headsN': '{n} heads',
 
   'err.paid_more': 'Paid now is more than the sale amount',
+  'err.account_kind_locked': 'A bank or tontine account stays the owner’s: create a new account instead.',
+  'money.ownersAccount': 'Owner’s account',
+  'money.paidInto': 'Paid into',
   'err.account_required': 'Say where the money went (the account)',
   'err.customer_required': 'A sale on credit needs a customer',
   'err.one_animal': 'An animal is one head',
