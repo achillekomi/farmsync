@@ -25,8 +25,11 @@ import { saleSheet, moneyDetail } from './money.js';
 import { saleAmount } from '../../shared/money.js';
 
 const KEY = { batches: 'batch_id', animals: 'animal_id' };
-const BATCH_COLS = ['species_id', 'code', 'arrival_date', 'age_at_arrival_days', 'initial_headcount', 'plot_id', 'purchase_cost', 'status', 'note'];
+const BATCH_COLS = ['species_id', 'code', 'arrival_date', 'age_at_arrival_days', 'initial_headcount', 'plot_id', 'purchase_cost', 'account_id', 'status', 'note'];
 const ANIMAL_COLS = ['species_id', 'tag', 'sex', 'birth_date', 'origin', 'mother_id', 'father_id', 'line_colour_id', 'pen', 'status', 'note'];
+// A bought animal also shows when it was bought, its price and who paid.
+const PURCHASE_COLS = ['purchase_date', 'purchase_cost', 'account_id'];
+const animalCols = (row) => (row.origin === 'bought' ? ANIMAL_COLS.flatMap((c) => (c === 'origin' ? [c, ...PURCHASE_COLS] : [c])) : ANIMAL_COLS);
 
 const gone = (content, title) => {
   setChrome({ title, back: true });
@@ -109,7 +112,7 @@ export function herdView(d, target, id, content) {
     ${!isBatch && (young.length || matings.length) ? familyHtml(d, row, young, matings) : ''}
 
     <div class="group-title">${esc(t('herd.details'))}</div>
-    <div class="card rows">${detailRows(d, target, row, isBatch ? BATCH_COLS : ANIMAL_COLS)}
+    <div class="card rows">${detailRows(d, target, row, isBatch ? BATCH_COLS : animalCols(row))}
       ${!isBatch && lineColour(d, row) && !row.line_colour_id ? `<div class="row"><span class="label">${esc(t('herd.lineFromFather'))}</span><span class="value">${esc(rowName(d, 'collar_colours', d.byId.collar_colours.get(lineColour(d, row))))}</span></div>` : ''}
     </div>
     ${photosHtml(d, target, id, row.farm_id)}

@@ -18,6 +18,10 @@ import { canScan, scanSheet } from './labels.js';
 
 export const ui = { all: false, farm: null, fromList: false };
 
+const PURCHASE_COLS = ['purchase_date', 'purchase_cost', 'account_id'];
+// The manager's cash proposed as the account that paid.
+const cashFirst = (d, farmId) => d.rows.money_accounts.find((a) => a.farm_id === farmId && a.kind === 'cash')?.id || null;
+
 const farmsWhere = (d, table, op = 'create') => d.farms.filter((f) => can(table, roleOn(f.id), op));
 const shownFarms = (d) => (ui.farm && d.farms.some((f) => f.id === ui.farm) ? d.farms.filter((f) => f.id === ui.farm) : d.farms);
 
@@ -205,9 +209,14 @@ export function batchSheet(d, farmId) {
       ['age_at_arrival_days'],
       ['initial_headcount'],
       ['plot_id'],
-      ['purchase_cost'],
+      ['purchase_cost', { hint: t('herd.purchaseHint') }],
+      ['account_id', { label: t('herd.paidWith'), value: cashFirst(d, farmId) }],
       ['note'],
     ],
+    // No price: nothing was paid, so no account.
+    prepare: (f, row) => {
+      if (!row.purchase_cost) delete row.account_id;
+    },
     saved: t('herd.batchAdded'),
     after: (id) => go(`#/batch/${id}`)(),
   });
@@ -226,6 +235,9 @@ export function animalSheet(d, farmId, values = {}) {
       ['tag', { value: sp ? nextTag(d, farmId, sp, today().slice(0, 4)) : '', hint: t('herd.tagHint') }],
       ['sex', { value: 'female' }],
       ['origin', { value: 'bought' }],
+      ['purchase_date', { value: today() }],
+      ['purchase_cost', { hint: t('herd.purchaseHint') }],
+      ['account_id', { label: t('herd.paidWith'), value: cashFirst(d, farmId) }],
       ['birth_date'],
       ['mother_id', { filter: (a) => a.sex === 'female' }],
       ['father_id', { filter: (a) => a.sex === 'male' }],
@@ -234,9 +246,19 @@ export function animalSheet(d, farmId, values = {}) {
       ['note'],
     ],
     values,
+    // Only a bought animal keeps its purchase; with no price there is no account.
+    prepare: (f, row) => {
+      if (row.origin !== 'bought') for (const c of PURCHASE_COLS) delete row[c];
+      else if (!row.purchase_cost) delete row.account_id;
+    },
     saved: t('herd.animalAdded'),
     after: (id) => go(`#/animal/${id}`)(),
   });
+  // The purchase fields show only for a bought animal.
+  const originSel = sh.querySelector('[name=origin]');
+  const showPurchase = () => PURCHASE_COLS.forEach((c) => sh.querySelector(`[name=${c}]`)?.closest('.field')?.classList.toggle('hidden', originSel.value !== 'bought'));
+  originSel.addEventListener('change', showPurchase);
+  showPurchase();
   // A new species or birth year proposes the next free tag of that letter and year.
   const spSel = sh.querySelector('[name=species_id]');
   const tagIn = sh.querySelector('[name=tag]');
