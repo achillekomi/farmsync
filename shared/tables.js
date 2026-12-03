@@ -199,6 +199,9 @@ export const TABLES = {
     serverCols: ['is_template'],
     permissions: { admin: 'crud', owner: 'ru', manager: 'r', viewer: 'r' },
     hiddenColumns: { manager: ['report_recipients', 'report_from'], viewer: ['report_recipients', 'report_from'] },
+    // The sender address is set by the admin only: an owner could otherwise send as
+    // any address of an onboarded domain (another farm's included). Owners see it.
+    writableBy: { report_from: ['admin'] },
   },
 
   // Who works on which farm, with which role. Phones receive it to show names and

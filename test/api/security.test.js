@@ -75,7 +75,8 @@ describe('test e-mail', () => {
   it('one a minute per farm, so the button can’t flood anyone', async () => {
     const a = await admin();
     const { farm_id, owner } = await farmTeam(a);
-    await push(owner, [mut('farms', farm_id, { report_recipients: 'owner@farm.test', report_from: 'rapport@farm.test' })]);
+    await push(owner, [mut('farms', farm_id, { report_recipients: 'owner@farm.test' })]);
+    await push(a, [mut('farms', farm_id, { report_from: 'rapport@farm.test' })]);
     const sent = [];
     const mailEnv = { ...env, EMAIL: { send: async (m) => (sent.push(m), { messageId: 'x' }) } };
     // The Worker's env has no EMAIL binding in tests: call the route with one.
