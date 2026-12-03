@@ -9,8 +9,9 @@ import { handlePush, handlePull } from './sync.js';
 import { fileRoutes } from './files.js';
 import { json, readJson } from './http.js';
 import { brandedAsset } from './brand.js';
+import { readPendingScalePhotos, SCALE_CRON } from './scale.js';
 
-async function api(req, env, url) {
+async function api(req, env, url, exec) {
   const path = url.pathname;
   const method = req.method;
   if (!env.AUTH_SECRET) return fail(500, 'server_config', 'AUTH_SECRET is not configured on the server');
@@ -21,6 +22,8 @@ async function api(req, env, url) {
   const auth = await authenticate(req, env);
   if (auth.error) return auth.error;
   const { ctx } = auth;
+  // Work that may finish after the response (reading a photo of the scale).
+  ctx.later = (promise) => (exec?.waitUntil ? exec.waitUntil(promise) : promise);
 
   if (path === '/api/sync/push' && method === 'POST') {
     const res = await handlePush(await readJson(req), env, ctx);
@@ -36,7 +39,7 @@ async function api(req, env, url) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, exec) {
     const url = new URL(req.url);
     // Never over plain http (passwords and PINs would cross the network readable):
     // send the person to the https address. Cloudflare's edge says which scheme the
@@ -48,7 +51,7 @@ export default {
     }
     if (url.pathname.startsWith('/api/')) {
       try {
-        return await api(req, env, url);
+        return await api(req, env, url, exec);
       } catch (err) {
         if (err instanceof HttpError) return fail(err.status, err.code, err.message);
         console.error(err);
@@ -59,6 +62,8 @@ export default {
   },
 
   async scheduled(controller, env, ctx) {
+    // Every few hours: photos of the scale whose reading failed or never ran.
+    if (controller.cron === SCALE_CRON) return ctx.waitUntil(readPendingScalePhotos(env, controller.scheduledTime));
     ctx.waitUntil(sundayJobs(env, controller.scheduledTime));
   },
 };

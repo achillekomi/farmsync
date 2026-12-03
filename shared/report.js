@@ -293,6 +293,10 @@ export function weeklyReport(d, farm, day, t) {
     fcCount(['bag_missing']) && t('report.bagsMissing', { n: fcCount(['bag_missing']) }),
     fcCount(['exit_no_photo', 'exit_no_bag', 'exit_unknown_bag']) && t('report.exitsNoProof', { n: fcCount(['exit_no_photo', 'exit_no_bag', 'exit_unknown_bag']) }),
     fcCount(['weighing_gap']) && t('report.weighingGaps', { n: fcCount(['weighing_gap']) }),
+    ...fc
+      .filter((a) => a.code === 'scale_gap')
+      .map((a) => t('report.scaleGap', { name: a.target === 'batches' ? a.row.code : a.row.tag, date: fmtDate(a.date), typed: fmtNumber(a.event.average_weight_kg), read: fmtNumber(a.check.readKg), gap: a.check.gap > 0 ? `+${a.check.gap}` : a.check.gap })),
+    fcCount(['weighing_no_photo', 'scale_unreadable']) && t('report.scaleNoProof', { n: fcCount(['weighing_no_photo', 'scale_unreadable']) }),
     fcCount(['count_gap']) && t('report.countGaps', { n: fcCount(['count_gap']) }),
     fcCount(['bag_over', 'bag_empty_unexplained', 'bag_full_used', 'bag_other_feed']) && t('report.bagProblems', { n: fcCount(['bag_over', 'bag_empty_unexplained', 'bag_full_used', 'bag_other_feed']) }),
   ].filter(Boolean);

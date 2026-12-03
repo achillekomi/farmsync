@@ -4,7 +4,7 @@
 //
 // `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
 
-import { rationToday, headcount, headcountOn, isActiveBatch, isPresent, compareControl, addDays } from './livestock.js';
+import { rationToday, headcount, headcountOn, isActiveBatch, isPresent, compareControl, addDays, scaleChecks } from './livestock.js';
 
 export const BAG_KG = 50;
 // A count further than this from the computed level is an alert (5 %).
@@ -278,5 +278,7 @@ export function feedControl(d, farmId, since = '0000-00-00', day = null) {
     const cmp = compareControl(d, target, row, c);
     if (cmp.gapManager !== null && Math.abs(cmp.gapManager) > WEIGHING_GAP) out.push({ code: 'weighing_gap', date: c.date, control: c, target, row, gap: cmp.gapManager });
   }
+  // The manager's weighings against the weight read on the photos of the scale.
+  out.push(...scaleChecks(d, farmId, since, day || '9999-12-31'));
   return out.sort((a, b) => b.date.localeCompare(a.date));
 }

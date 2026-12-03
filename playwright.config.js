@@ -22,8 +22,9 @@ export default defineConfig({
     trace: 'off',
   },
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
+  // wrangler dev has no vision model: every photo of the scale reads 0.24 kg (src/scale.js).
   webServer: {
-    command: `npx wrangler d1 migrations apply farmsync-db --local --persist-to ${STATE} && npx wrangler dev --port ${PORT} --persist-to ${STATE} --var AUTH_SECRET:${SECRET}`,
+    command: `npx wrangler d1 migrations apply farmsync-db --local --persist-to ${STATE} && npx wrangler dev --local --port ${PORT} --persist-to ${STATE} --var AUTH_SECRET:${SECRET} --var SCALE_TEST_ANSWER:0.24`,
     url: `http://localhost:${PORT}/api/auth/status`,
     timeout: 120000,
     reuseExistingServer: false,

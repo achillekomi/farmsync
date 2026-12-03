@@ -5,6 +5,7 @@
 import { json, fail, bumpSeq, CUR_SEQ } from './http.js';
 import { TABLES, can, seesOwnerAccounts } from '../shared/tables.js';
 import { visibleRow, OWNER_ACCOUNTS_SQL } from './sync.js';
+import { isWeighingPhoto, readScalePhoto } from './scale.js';
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const FILE_TABLE = Object.keys(TABLES).find((t) => TABLES[t].files);
@@ -51,6 +52,9 @@ export async function fileRoutes(req, env, ctx, path, method) {
       bumpSeq(env.DB),
       env.DB.prepare(`UPDATE ${FILE_TABLE} SET uploaded = 1, updated_at = ?, seq = ${CUR_SEQ} WHERE id = ?`).bind(Date.now(), id),
     ]);
+    // A photo of the scale on a weighing: read the weight after answering the phone
+    // (the scheduled job retries what fails).
+    if (await isWeighingPhoto(env, row)) ctx.later(readScalePhoto(env, row));
     return json({ ok: true });
   }
 

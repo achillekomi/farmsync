@@ -83,7 +83,8 @@ export const ENUMS = {
   // Stock ledger: levels are always computed from these rows (shared/stock.js).
   stock_type: ['entry', 'exit', 'opening_inventory', 'loss', 'count', 'consumed_or_given'],
   bag_state: ['full', 'opened', 'empty_returned', 'missing'],
-  // The two photos of a feed exit: the bag on the scale, then the feeders.
+  // The two photos of a feed exit: the bag on the scale, then the feeders. A weighing's
+  // photos are 'scale' too (one per animal weighed): the server reads the weight on them.
   photo_kind: ['scale', 'feeders'],
   cash_direction: ['in', 'out'],
   investment_type: ['building', 'tools', 'water_energy', 'breeding_animals', 'plantation', 'vehicle', 'other'],
@@ -118,6 +119,9 @@ const ref = (table) => R.id({ ref: table });
 
 // Records the manager's report of a mistake can point to. Grows with each business table.
 export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'stock_movements', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'crop_cycles', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments'];
+// What the server reads on a photo of the scale (src/scale.js): owner's control only.
+export const SCALE_READ_COLS = ['read_kg', 'read_status', 'read_at', 'read_tries'];
+
 // Records photos can be added to (a receipt, a bag on the scale…).
 export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'correction_requests', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'owner_expenses', 'investments', 'harvests', 'fuel_log', 'payments'];
 
@@ -844,7 +848,10 @@ export const TABLES = {
     required: ['farm_id', 'parent_table', 'parent_id', 'name', 'mime', 'size'],
     // The stored bytes are checked against these details, so they never change.
     immutableAfterCreate: ['farm_id', 'parent_table', 'parent_id', 'name', 'mime', 'size', 'width', 'height', 'kind'],
-    serverCols: ['uploaded'],
+    // The weight read by the server on a photo of the scale (src/scale.js) is the
+    // owner's control: the manager and the viewer never receive it.
+    serverCols: ['uploaded', ...SCALE_READ_COLS],
+    hiddenColumns: { manager: SCALE_READ_COLS, viewer: SCALE_READ_COLS },
     permissions: {
       admin: { read: true, create: true, update: false, delete: true },
       owner: { read: true, create: true, update: false, delete: true },
@@ -925,7 +932,7 @@ export function registryErrors() {
       errs.push(`${name}: scope ${def.scope} must be immutableAfterCreate`);
     for (const role of Object.keys(def.permissions)) if (!ROLES.includes(role)) errs.push(`${name}: unknown role ${role}`);
     for (const [role, cols] of Object.entries(def.hiddenColumns || {}))
-      for (const c of cols) if (!def.cols[c]) errs.push(`${name}: hidden ${c} for ${role} not in cols`);
+      for (const c of cols) if (!def.cols[c] && !def.serverCols?.includes(c)) errs.push(`${name}: hidden ${c} for ${role} not in cols`);
     if (def.parent?.table && !TABLES[def.parent.table]) errs.push(`${name}: unknown parent ${def.parent.table}`);
     if (def.parent && !def.cols[def.parent.col]) errs.push(`${name}: parent column not in cols`);
     for (const [c, t] of refCols(name)) if (!TABLES[t] || TABLES[t].scope !== 'farm_id') errs.push(`${name}: ${c} refers to unknown table ${t}`);

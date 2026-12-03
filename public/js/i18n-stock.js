@@ -130,6 +130,9 @@ export const fr = {
   'fc.bag_other_feed': 'Sac n° {n} : une sortie d’un autre aliment porte ce numéro',
   'fc.count_gap': '{item} : compté {counted}, attendu {expected} ({pct} %)',
   'fc.weighing_gap': '{name} : votre pesée est à {gap} % de celle du gérant',
+  'fc.scale_gap': '{name} : pesée du gérant {typed} kg, la balance affiche {read} kg sur la photo ({gap} %)',
+  'fc.scale_unreadable': '{name} : poids illisible sur la photo de la balance, à regarder',
+  'fc.weighing_no_photo': '{name} : pesée sans photo de la balance',
   'fc.ration_low': '{name} : {given} kg d’aliment donnés en 7 jours pour {planned} kg prévus ({gap} %)',
   'fc.ration_high': '{name} : {given} kg d’aliment donnés en 7 jours pour {planned} kg prévus (+{gap} %)',
 
@@ -301,6 +304,9 @@ export const en = {
   'fc.bag_other_feed': 'Bag no. {n}: an exit of another feed carries this number',
   'fc.count_gap': '{item}: counted {counted}, expected {expected} ({pct} %)',
   'fc.weighing_gap': '{name}: your weighing is {gap} % from the manager’s',
+  'fc.scale_gap': '{name}: manager’s weighing {typed} kg, the scale shows {read} kg on the photo ({gap} %)',
+  'fc.scale_unreadable': '{name}: weight unreadable on the photo of the scale, to look at',
+  'fc.weighing_no_photo': '{name}: weighing without a photo of the scale',
   'fc.ration_low': '{name}: {given} kg of feed given in 7 days for {planned} kg planned ({gap} %)',
   'fc.ration_high': '{name}: {given} kg of feed given in 7 days for {planned} kg planned (+{gap} %)',
 
