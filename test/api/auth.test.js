@@ -70,7 +70,7 @@ describe('sign-in', () => {
     expect(login.status).toBe(200);
     expect(login.body.user.phone).toBe(`+228${local}`);
     expect(login.body.user.farms).toEqual([{ farm_id: f, role: 'manager' }]);
-    expect(login.body.scope).toBe(`${f}:manager`);
+    expect(login.body.scope).toBe(`${f}:manager;r2`);
   });
 
   it('refuses a PIN for owners and admins', async () => {

@@ -255,7 +255,7 @@ describe('pull', () => {
     await push(owner, [mut('batches', uuid(), batch(farm_id, sp))]);
     const next = await pullAll(manager, first.cursor);
     expect(next.rows.filter((r) => r._t !== 'users')).toEqual([]);
-    expect(next.last.scope).toBe('none');
+    expect(next.last.scope).toBe('none;r2');
     expect(next.last.scope).not.toBe(first.last.scope); // the phone wipes and starts again
   });
 
