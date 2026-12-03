@@ -5,7 +5,7 @@
 //
 // `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
 
-import { USEFUL_LIFE } from './tables.js';
+import { USEFUL_LIFE, OWNER_ACCOUNT_KINDS } from './tables.js';
 import { addDays, daysBetween } from './livestock.js';
 
 // Accounts that are not the manager's money: what the owner pays himself, and debts to
@@ -19,6 +19,9 @@ const rowsOf = (d, table, farmId) => (d.rows[table] || []).filter((r) => r.farm_
 // ---------- sales and customers ----------
 
 export const saleAmount = (s) => Math.round((s.quantity || 0) * (s.unit_price || 0));
+// A sale paid into the owner's bank or tontine reaches a manager's phone without its
+// amount (the server empties it): it still counts in the herd, never in his money.
+export const ownersSale = (s) => s.unit_price === null || s.unit_price === undefined;
 export const saleCredit = (s) => Math.max(0, saleAmount(s) - (s.paid_now || 0));
 // Heads a sale takes out of the herd.
 export const headsSold = (s) => (s.animal_id ? 1 : s.quantity_heads || 0);
@@ -58,9 +61,10 @@ export function balances(d, farmId, day = null) {
   return rowsOf(d, 'money_accounts', farmId).map((account) => ({ account, balance: bal.get(account.id) }));
 }
 
-// The manager's cash position: every account except the owner's and the debts.
+// The manager's cash position, the same on his phone and the owner's: cash and mobile
+// money; not what the owner pays, the debts, nor the owner's bank and tontine.
 export const managerCash = (d, farmId, day = null) =>
-  balances(d, farmId, day).filter((b) => !OUTSIDE_CASH.includes(b.account.kind)).reduce((n, b) => n + b.balance, 0);
+  balances(d, farmId, day).filter((b) => !OUTSIDE_CASH.includes(b.account.kind) && !OWNER_ACCOUNT_KINDS.includes(b.account.kind)).reduce((n, b) => n + b.balance, 0);
 // What is owed to suppliers (a debt account goes below zero when buying on credit).
 export const supplierDebt = (d, farmId, day = null) =>
   balances(d, farmId, day).filter((b) => b.account.kind === 'supplier_debt').reduce((n, b) => n - b.balance, 0);

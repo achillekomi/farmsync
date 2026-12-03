@@ -81,6 +81,11 @@ export async function loadMemberships(db, userId) {
   return results;
 }
 
+// Bumped when the rules of what a manager or a viewer may hold on their phone change,
+// so every phone wipes its copy once and downloads again under the new rules.
+// r2: the bank and the tontine are the owner's (shared/tables.js OWNER_ACCOUNT_KINDS).
+export const SCOPE_RULES = 'r2';
+
 // The request context every authenticated route receives.
 export function makeCtx(user, memberships, payload = null) {
   const roles = new Map(memberships.map((m) => [m.farm_id, m.role]));
@@ -94,7 +99,8 @@ export function makeCtx(user, memberships, payload = null) {
     roleOn: (farmId) => (isAdmin ? 'admin' : roles.get(farmId) || null),
     // A stable description of what this phone may hold. When it changes, the phone
     // wipes its synced copy and downloads again (roles change hidden columns too).
-    scopeKey: isAdmin ? 'admin' : [...roles].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, r]) => `${f}:${r}`).join(',') || 'none',
+    // SCOPE_RULES changes when what a role may hold changes (e.g. the owner's accounts).
+    scopeKey: isAdmin ? 'admin' : `${[...roles].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, r]) => `${f}:${r}`).join(',') || 'none'};${SCOPE_RULES}`,
   };
 }
 

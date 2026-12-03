@@ -691,9 +691,16 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   const ownerRows = await local(b, async () => {
     const { openDb, getAll } = await import('/js/db.js');
     await openDb();
-    return (await Promise.all(['fixed_charges', 'investments', 'owner_expenses'].map((t) => getAll(t)))).flat().length;
+    const accounts = (await getAll('money_accounts')).filter((a) => ['bank', 'savings_group'].includes(a.kind));
+    return (await Promise.all(['fixed_charges', 'investments', 'owner_expenses'].map((t) => getAll(t)))).flat().length + accounts.length;
   });
   expect(ownerRows).toBe(0);
+  // Nor the owner's bank and tontine: only the daily cash.
+  await tab(b, 'Argent');
+  await expect(b.locator('[data-cash]')).toHaveText((await c.locator('[data-cash]').textContent()).trim());
+  await expect(b.locator('.content')).not.toContainText('Banque');
+  await expect(b.locator('.content')).not.toContainText('Tontine');
+  await expect(c.locator('.content')).toContainText('Banque');
 
   // ---------- the owner lists the workers ----------
   await tab(c, 'Fermes');

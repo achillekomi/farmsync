@@ -19,6 +19,7 @@
 
 import {
   TABLES, SYNCED_TABLES, CATALOG_TABLES, TEMPLATE_FARM_ID, can, visibleTo, hiddenFor, childrenOf, refCols, needsDeleteReason, canWriteCol,
+  OWNER_ACCOUNT_KINDS, OWNER_ACCOUNT_TABLES, seesOwnerAccounts, ownerPart,
 } from '../shared/tables.js';
 import { check, isId } from '../shared/validate.js';
 import { signToken, profile, TOKEN_RENEW_BEFORE_MS } from './auth.js';
@@ -45,9 +46,34 @@ function parentTable(def, row) {
   return p.tables.includes(row?.[p.tableCol]) ? row[p.tableCol] : null;
 }
 
+// The owner's accounts (bank, tontine) and the records that go through them, which
+// managers and viewers never see: { accounts: Set of ids, records: Set of 'table:id' }.
+const NO_PRIVATE = { accounts: new Set(), records: new Set() };
+const KINDS_SQL = OWNER_ACCOUNT_KINDS.map((k) => `'${k}'`).join(', ');
+export const OWNER_ACCOUNTS_SQL = `SELECT id FROM money_accounts WHERE kind IN (${KINDS_SQL})`;
+
+// From rows already loaded (the push's in-memory state).
+function privateFrom(state) {
+  const accounts = new Set([...state.money_accounts.values()].filter((a) => OWNER_ACCOUNT_KINDS.includes(a.kind)).map((a) => a.id));
+  const records = new Set();
+  for (const t of OWNER_ACCOUNT_TABLES)
+    for (const r of state[t].values()) if (accounts.has(r[TABLES[t].onOwnerAccount.col])) records.add(`${t}:${r.id}`);
+  return { accounts, records };
+}
+
+// What of this row is the owner's, for this role: 'row', columns to empty, or null.
+export function ownersPart(role, table, row, priv) {
+  if (seesOwnerAccounts(role)) return null;
+  const parent = TABLES[table].parent;
+  // A photo of a sale paid into the bank goes with the sale.
+  if (parent?.tables && priv.records.has(`${row[parent.tableCol]}:${row[parent.col]}`)) return 'row';
+  return ownerPart(table, row, (id) => priv.accounts.has(id));
+}
+
 // A row as this person may see it: null when their role on its farm can't read the
-// table, otherwise without the columns hidden from that role.
-export function visibleRow(ctx, table, row) {
+// table or the row is the owner's, otherwise without the columns hidden from that role
+// (and with the owner's part emptied).
+export function visibleRow(ctx, table, row, priv = NO_PRIVATE) {
   if (!row) return null;
   const role = ctx.roleOn(farmOf(table, row.id, row));
   if (!can(table, role, 'read')) return null;
@@ -55,9 +81,12 @@ export function visibleRow(ctx, table, row) {
   // not sent either, not even its details.
   const parent = TABLES[table].parent;
   if (parent?.tables && !can(row[parent.tableCol], role, 'read')) return null;
+  const part = ownersPart(role, table, row, priv);
+  if (part === 'row') return null;
   const hidden = hiddenFor(table, role);
-  if (!hidden.length) return row;
+  if (!hidden.length && !part) return row;
   const out = { ...row };
+  for (const c of part || []) out[c] = null;
   for (const c of hidden) delete out[c];
   return out;
 }
@@ -200,6 +229,7 @@ export async function handlePush(body, env, ctx) {
   );
 
   // 3. Validate, authorize and build one atomic batch.
+  const priv = privateFrom(state);
   const now = Date.now();
   const stmts = [];
   const applied = [];
@@ -295,6 +325,12 @@ export async function handlePush(body, env, ctx) {
     if (hidden) return no('forbidden', `You aren’t allowed to change ${label(hidden).toLowerCase()}`);
     const notMine = Object.keys(fields).find((c) => !canWriteCol(m.table, role, c));
     if (notMine) return no('forbidden', `Only the owner can set ${label(notMine).toLowerCase()}`);
+    // The owner's rows don't exist for a manager or a viewer.
+    if (existing && ownersPart(role, m.table, existing, priv) === 'row') return no('forbidden', 'This belongs to a farm you don’t have access to');
+    // An account can't move between the daily cash and the owner's accounts: phones
+    // that hold it, and the records that went through it, would keep the old side.
+    if (m.table === 'money_accounts' && existing && 'kind' in fields && OWNER_ACCOUNT_KINDS.includes(fields.kind) !== OWNER_ACCOUNT_KINDS.includes(existing.kind))
+      return no('account_kind_locked', 'Bank and tontine accounts stay the owner’s: create a new account instead');
 
     if (op === 'delete') {
       if (m.table === 'farms' && m.row_id === TEMPLATE_FARM_ID) return no('template_farm', 'The template farm can’t be deleted');
@@ -305,7 +341,9 @@ export async function handlePush(body, env, ctx) {
       for (const [c, t] of refCols(m.table)) {
         if (!(c in fields) || fields[c] === null) continue;
         const target = state[t].get(fields[c]);
-        if (!target || target[TABLES[t].scope] !== farmId) return no('no_ref', `${label(c)} was not found on this farm`);
+        // The owner's accounts don't exist for a manager or a viewer.
+        if (!target || target[TABLES[t].scope] !== farmId || ownersPart(role, t, target, priv) === 'row')
+          return no('no_ref', `${label(c)} was not found on this farm`);
       }
       const rowErr = def.check?.(merged);
       if (rowErr) return fromRule(rowErr);
@@ -322,7 +360,7 @@ export async function handlePush(body, env, ctx) {
       const parent = pt && state[pt].get(merged[def.parent.col]);
       if (!parent || parent.deleted) return no('no_parent', 'The item this belongs to was not found');
       if (farmOf(pt, parent.id, parent) !== farmId) return no('invalid', 'Farm does not match the item this belongs to');
-      if (!can(pt, role, 'read')) return no('forbidden', 'This belongs to a farm you don’t have access to');
+      if (!can(pt, role, 'read') || ownersPart(role, pt, parent, priv) === 'row' || ownersPart(role, m.table, merged, priv) === 'row') return no('forbidden', 'This belongs to a farm you don’t have access to');
     }
     if (op === 'delete' && m.table === 'farms' && farmsWithPeople.has(m.row_id)) return no('farm_has_people', 'Remove the people of this farm first');
     return { op, merged };
@@ -348,7 +386,7 @@ export async function handlePush(body, env, ctx) {
     const res = decide(m, existing, fields);
     if (res instanceof Reject) {
       rejected.push({
-        id: m.id, reason: res.reason, code: res.code, table: m.table, row_id: m.row_id, row: visibleRow(ctx, m.table, existing), ...(res.details ? { details: res.details } : {}),
+        id: m.id, reason: res.reason, code: res.code, table: m.table, row_id: m.row_id, row: visibleRow(ctx, m.table, existing, priv), ...(res.details ? { details: res.details } : {}),
       });
       continue;
     }
@@ -407,7 +445,7 @@ export async function handlePush(body, env, ctx) {
       console.error('Rejected change', fresh[0].m.id, err);
       const { m, existing } = fresh[0];
       applied.splice(applied.indexOf(m.id), 1);
-      rejected.push({ id: m.id, reason: 'The server could not save this change', code: 'server_refused', table: m.table, row_id: m.row_id, row: visibleRow(ctx, m.table, existing) });
+      rejected.push({ id: m.id, reason: 'The server could not save this change', code: 'server_refused', table: m.table, row_id: m.row_id, row: visibleRow(ctx, m.table, existing, priv) });
       return { status: 200, body: { applied, rejected } };
     }
   }
@@ -455,11 +493,28 @@ export async function handlePull(url, env, ctx) {
           }) ORDER BY seq LIMIT ?2`
         ).bind(since, PULL_PAGE, ctx.user.id, ...myFarms)
   );
+  // The owner's accounts and the records that go through them, on the farms where this
+  // person is a manager or a viewer (read in the same snapshot as the rows).
+  const restricted = ctx.isAdmin ? [] : [...ctx.roles].filter(([, role]) => !seesOwnerAccounts(role)).map(([f]) => f);
+  const privTables = restricted.length ? ['money_accounts', ...OWNER_ACCOUNT_TABLES] : [];
+  const inFarms = restricted.map(() => '?').join(',');
+  for (const t of privTables)
+    stmts.push(
+      t === 'money_accounts'
+        ? env.DB.prepare(`${OWNER_ACCOUNTS_SQL} AND farm_id IN (${inFarms})`).bind(...restricted)
+        : env.DB.prepare(`SELECT id FROM ${t} WHERE farm_id IN (${inFarms}) AND ${TABLES[t].onOwnerAccount.col} IN (${OWNER_ACCOUNTS_SQL})`).bind(...restricted)
+    );
   // Read in the same batch (one consistent snapshot): when nothing hit the page limit,
   // every row up to this value has been seen, tombstones skipped on a first sync included.
   stmts.push(env.DB.prepare("SELECT value FROM counters WHERE name = 'seq'"));
   const results = await env.DB.batch(stmts);
   const head = results.pop().results[0].value;
+  const priv = { accounts: new Set(), records: new Set() };
+  for (const t of privTables.slice().reverse()) {
+    const ids = results.pop().results.map((r) => r.id);
+    if (t === 'money_accounts') ids.forEach((id) => priv.accounts.add(id));
+    else ids.forEach((id) => priv.records.add(`${t}:${id}`));
+  }
 
   // Pagination across tables: only rows up to the smallest "last seq" of any table
   // that hit the page limit are guaranteed complete.
@@ -469,8 +524,12 @@ export async function handlePull(url, env, ctx) {
     const list = r.results || [];
     if (list.length === PULL_PAGE) cutoff = Math.min(cutoff, list[list.length - 1].seq);
     for (const row of list) {
-      const shown = names[i] === 'users' ? row : visibleRow(ctx, names[i], row);
-      if (shown) rows.push({ _t: names[i], ...shown });
+      const t = names[i];
+      const shown = t === 'users' ? row : visibleRow(ctx, t, row, priv);
+      if (shown) rows.push({ _t: t, ...shown });
+      // A row that became the owner's (a repayment moved to the bank) leaves the phone.
+      else if (since > 0 && t !== 'users' && can(t, ctx.roleOn(farmOf(t, row.id, row)), 'read'))
+        rows.push({ _t: t, id: row.id, [TABLES[t].scope]: row[TABLES[t].scope], seq: row.seq, deleted: 1 });
     }
   });
   const page = rows.filter((r) => r.seq <= cutoff).sort((a, b) => a.seq - b.seq);
