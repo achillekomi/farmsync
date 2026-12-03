@@ -108,6 +108,60 @@ export function compareControl(d, target, row, control) {
   return { manager: before || null, gapManager: pct(before?.average_weight_kg, control.average_weight_kg), expected, gapExpected: pct(control.average_weight_kg, expected) };
 }
 
+// Heads in a batch at the end of `day` (only what happened up to that day counts).
+export function headcountOn(d, batch, day) {
+  if (batch.arrival_date && batch.arrival_date > day) return 0;
+  let n = batch.initial_headcount || 0;
+  for (const e of eventsOf(d, 'batches', batch.id)) {
+    if (e.date > day) continue;
+    if (ADD.includes(e.type)) n += e.count || 0;
+    if (REMOVE.includes(e.type)) n -= e.count || 0;
+  }
+  for (const s of d.rows.sales || []) if (s.batch_id === batch.id && s.date <= day) n -= s.quantity_heads || 0;
+  return Math.max(0, n);
+}
+
+// A weighing that shows a growth problem is above this gap with the expected weight (%).
+export const GROWTH_GAP = 15;
+// A growing batch or animal should be weighed at least this often (days).
+export const WEIGH_EVERY_DAYS = 14;
+
+// The day a batch or an animal started on this farm: arrival, birth, or when a bought
+// animal was recorded.
+function onFarmSince(target, row) {
+  if (target === 'batches') return row.arrival_date || null;
+  if (row.origin === 'born_here' && row.birth_date) return row.birth_date;
+  return row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : row.birth_date || null;
+}
+
+// Growth on `day`: the latest weighing (the manager's or the owner's control weighing),
+// how far it is from the expected weight, and whether a weighing is due. Only for a
+// batch or an animal in a growing stage (its end weight is above its start weight).
+// { kind: 'growth_low' | 'weighing_due', ... } or null.
+export function growthCheck(d, target, row, day) {
+  const age = ageOn(target, row, day);
+  if (age === null) return null;
+  const stage = rationsOf(d, row.species_id).find((r) => r.day_from <= age && age <= r.day_to);
+  if (!stage || stage.weight_start_kg == null || stage.weight_end_kg == null || !(stage.weight_end_kg > stage.weight_start_kg)) return null;
+  const field = target === 'batches' ? 'batch_id' : 'animal_id';
+  const weighings = [
+    ...eventsOf(d, target, row.id).filter((e) => e.type === 'weighing' && e.average_weight_kg && e.date <= day).map((e) => ({ date: e.date, weight: e.average_weight_kg, by: 'manager' })),
+    ...(d.rows.control_weighings || []).filter((c) => c[field] === row.id && c.date <= day).map((c) => ({ date: c.date, weight: c.average_weight_kg, by: 'owner' })),
+  ].sort((a, b) => b.date.localeCompare(a.date) || (a.by === 'owner' ? -1 : 1));
+  const last = weighings[0] || null;
+  if (last && daysBetween(last.date, day) <= WEIGHING_RECENT_DAYS) {
+    const expected = expectedWeight(d, row.species_id, ageOn(target, row, last.date));
+    const gap = expected ? Math.round(((last.weight - expected) / expected) * 100) : null;
+    if (gap !== null && gap < -GROWTH_GAP) return { kind: 'growth_low', date: last.date, weight: last.weight, expected, gap, by: last.by };
+  }
+  const since = onFarmSince(target, row);
+  const from = last ? last.date : since;
+  if (from && daysBetween(from, day) > WEIGH_EVERY_DAYS) return { kind: 'weighing_due', date: day, last: last?.date || null };
+  return null;
+}
+// A weighing older than this no longer says how the animals grow now (days).
+const WEIGHING_RECENT_DAYS = 28;
+
 // ---------- health plan ----------
 
 // The next care of each line of the health plan: done earlier (and when), due, overdue
@@ -143,6 +197,59 @@ export function careDue(d, target, row, day, soonDays = 7) {
     out.push({ plan, due, state: left < 0 ? 'overdue' : 'soon', lastDone: done?.date || null });
   }
   return out.sort((a, b) => a.due.localeCompare(b.due));
+}
+
+// When a care of the health plan, recorded by `event`, was due: after the same care
+// done before it (plus its repeat), otherwise at the plan's age (as careDue). Null when
+// it was not due (an extra dose, a care that fell before the batch arrived).
+export function careDueFor(d, target, row, event) {
+  const plan = d.byId.health_plan?.get(event.health_plan_id);
+  if (!plan) return null;
+  const before = eventsOf(d, target, row.id)
+    .filter((e) => e.id !== event.id && e.health_plan_id === plan.id && e.date < event.date)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  if (before) return plan.repeat_every_days ? addDays(before.date, plan.repeat_every_days) : null;
+  const arrivedAt = target === 'batches' ? row.age_at_arrival_days || 0 : 0;
+  if (plan.age_days < arrivedAt) return null;
+  const start = birthDay(target, row);
+  if (!start) return null;
+  let due = addDays(start, plan.age_days);
+  const since = target === 'animals' && row.origin !== 'born_here' && row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : null;
+  if (since && due < since) {
+    if (!plan.repeat_every_days) return null;
+    due = addDays(due, Math.ceil(daysBetween(due, since) / plan.repeat_every_days) * plan.repeat_every_days);
+  }
+  return due;
+}
+
+// A care is "done late" when it was recorded more than this many days after its date.
+export const CARE_LATE_DAYS = 3;
+
+// Cares of the health plan done late between `from` and `to`, on a farm:
+// [{ target, row, event, plan, due, late (days) }].
+export function caresDoneLate(d, farmId, from, to) {
+  const out = [];
+  for (const e of d.rows.livestock_events) {
+    if (e.farm_id !== farmId || !e.health_plan_id || e.date < from || e.date > to) continue;
+    const target = e.batch_id ? 'batches' : 'animals';
+    const row = d.byId[target]?.get(e.batch_id || e.animal_id);
+    if (!row) continue;
+    const due = careDueFor(d, target, row, e);
+    if (!due) continue;
+    const late = daysBetween(due, e.date);
+    if (late > CARE_LATE_DAYS) out.push({ target, row, event: e, plan: d.byId.health_plan.get(e.health_plan_id), due, late });
+  }
+  return out.sort((a, b) => b.event.date.localeCompare(a.event.date));
+}
+
+// Vaccines and deworming done without a photo of the product (the manager takes one;
+// the server keeps a care without it and the owner sees it).
+export const CARE_PHOTO_TYPES = ['vaccine', 'deworming'];
+export function caresWithoutPhoto(d, farmId, from, to) {
+  const withPhoto = new Set((d.rows.attachments || []).filter((a) => a.parent_table === 'livestock_events').map((a) => a.parent_id));
+  return d.rows.livestock_events
+    .filter((e) => e.farm_id === farmId && CARE_PHOTO_TYPES.includes(e.type) && e.date >= from && e.date <= to && !withPhoto.has(e.id))
+    .sort((a, b) => b.date.localeCompare(a.date));
 }
 
 // The latest "do not sell before" date still to come, if any.

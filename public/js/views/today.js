@@ -6,7 +6,7 @@ import { t } from '../i18n.js';
 import { today, formatNumber, formatDate } from '../format.js';
 import { roleOn, isAdmin } from '../auth.js';
 import { can } from '../../shared/tables.js';
-import { careDue, birthsToRegister, isActiveBatch, isPresent, addDays } from '../../shared/livestock.js';
+import { careDue, birthsToRegister, isActiveBatch, isPresent, addDays, growthCheck } from '../../shared/livestock.js';
 import { feedingToday, openBags, bagState, feedControl } from '../../shared/stock.js';
 import { newRecord } from '../ui/record.js';
 import { addPhotos } from '../ui/photos.js';
@@ -74,6 +74,8 @@ export function todayView(d, content) {
     ];
     const care = herd.flatMap(([target, row]) => careDue(d, target, row, day).map((c) => ({ ...c, target, row }))).sort((a, b) => a.due.localeCompare(b.due));
     const births = herd.filter(([target]) => target === 'animals').map(([, a]) => [a, birthsToRegister(d, a, day)]).filter(([, b]) => b);
+    // Growing batches and animals to weigh (not weighed for 14 days).
+    const toWeigh = herd.filter(([target, row]) => growthCheck(d, target, row, day)?.kind === 'weighing_due');
     const todo = [
       ...care.map(
         (c) => `<a class="row" href="${esc(hrefOf(c.target, c.row))}"><span class="label">${esc(c.plan.intervention)}<small>${esc(nameOf(c.target, c.row))}</small></span>
@@ -83,8 +85,12 @@ export function todayView(d, content) {
         ([a, b]) => `<a class="row" href="${esc(hrefOf('animals', a))}"><span class="label">${esc(t('herd.youngToRegister', { n: b.missing }))}<small>${esc(a.tag)}</small></span>
           ${b.late ? `<span class="status refused">${esc(t('today.late'))}</span>` : ''}${icon('chev')}</a>`
       ),
+      ...toWeigh.map(
+        ([target, row]) => `<a class="row" href="${esc(hrefOf(target, row))}"><span class="label">${esc(t('enum.weighing'))}<small>${esc(nameOf(target, row))}</small></span>
+          <span class="status pending">${esc(t('herd.toWeigh'))}</span>${icon('chev')}</a>`
+      ),
     ];
-    const control = controlFarms(d).some((f) => f.id === farm.id) ? feedControl(d, farm.id, addDays(day, -28)).length : null;
+    const control = controlFarms(d).some((f) => f.id === farm.id) ? feedControl(d, farm.id, addDays(day, -28), day).length : null;
     return `${many ? `<h2 class="section">${esc(farm.name)}</h2>` : ''}
       ${control !== null ? `<a class="card row" href="#/control" style="margin:8px 0 4px">${icon('check')}<span class="label"><b style="font-weight:650">${esc(t('control.screen'))}</b><small>${esc(t('control.screenHint'))}</small></span>${control ? `<span class="status refused">${esc(t('control.alerts', { n: control }))}</span>` : ''}${icon('chev')}</a>` : ''}
       <div class="group-title">${esc(t('today.feed'))}</div>

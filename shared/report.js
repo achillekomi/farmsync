@@ -5,7 +5,7 @@
 //
 // `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
 
-import { addDays, daysBetween, headcount, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf } from './livestock.js';
+import { addDays, daysBetween, headcount, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto } from './livestock.js';
 import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit } from './stock.js';
 import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold } from './money.js';
 import { cycleState, rainBetween, fuelStock, pumpings, labourByActivity } from './fieldwork.js';
@@ -197,9 +197,13 @@ export function alertsOf(d, farm, day, t) {
     ...rowsOf(d, 'batches', farm.id).filter(isActiveBatch).map((b) => ['batches', b, b.code]),
     ...rowsOf(d, 'animals', farm.id).filter((a) => isPresent(d, a)).map((a) => ['animals', a, a.tag]),
   ];
+  const toWeigh = []; // one line for all of them: a long list would hide the rest
   for (const [target, row, name] of herd) {
     const href = `#/${target === 'batches' ? 'batch' : 'animal'}/${row.id}`;
     for (const c of careDue(d, target, row, day).filter((x) => x.state === 'overdue')) add(t('report.a.care', { name, care: c.plan.intervention, date: fmtDate(c.due) }), href);
+    const growth = growthCheck(d, target, row, day);
+    if (growth?.kind === 'growth_low') add(t('report.a.growthLow', { name, gap: growth.gap, kg: fmtNumber(growth.weight), expected: fmtNumber(growth.expected) }), href);
+    if (growth?.kind === 'weighing_due') toWeigh.push(name);
     const deaths = deathsSince(d, target, row, day, 7);
     if (deaths && target === 'batches') add(t('report.a.deaths', { name, n: deaths }), href, 'warn');
     if (target === 'animals') {
@@ -209,10 +213,13 @@ export function alertsOf(d, farm, day, t) {
     const ready = readyToSell(d, target, row, day, target === 'batches' ? headcount(d, row) : 1);
     if (ready) add(t('report.a.ready', { name }), href, 'info');
   }
+  if (toWeigh.length) add(t('report.a.toWeigh', { n: toWeigh.length, names: toWeigh.join(', ') }), '#/animals', 'warn');
   for (const e of rowsOf(d, 'livestock_events', farm.id).filter((x) => x.date > addDays(day, -7) && x.disease_id && d.byId.diseases?.get(x.disease_id)?.alert))
     add(t('report.a.disease', { name: d.byId.diseases.get(e.disease_id).name, date: fmtDate(e.date) }), null);
-  const fc = feedControl(d, farm.id, addDays(day, -7));
+  const fc = feedControl(d, farm.id, addDays(day, -7), day);
   if (fc.length) add(t('report.a.feed', { n: fc.length }), '#/control');
+  const noPhoto = caresWithoutPhoto(d, farm.id, addDays(day, -6), day);
+  if (noPhoto.length) add(t('report.a.careNoPhoto', { n: noPhoto.length }), null, 'warn');
   // Low stock: one line, however many items (a long list would hide the rest).
   const moved = new Set(rowsOf(d, 'stock_movements', farm.id).map((m) => m.item_id));
   const low = rowsOf(d, 'items', farm.id).filter((item) => moved.has(item.id) && stockLevel(d, item, day).low).sort((a, b) => a.name.localeCompare(b.name));
@@ -270,12 +277,19 @@ export function weeklyReport(d, farm, day, t) {
     [h.births && t('report.births', { n: h.births }), h.deaths && t('report.deaths', { n: h.deaths }), h.sold && t('report.sold', { n: h.sold })].filter(Boolean).map((x) => `, ${x}`).join('')
   );
   const ready = alertsOf(d, farm, day, t).filter((a) => a.level === 'info').map((a) => a.text);
-  S(t('report.s.herd'), [...herd, ...ready]);
+  const late = caresDoneLate(d, farm.id, from, day).map((c) =>
+    t('report.careLate', { name: c.target === 'batches' ? c.row.code : c.row.tag, care: c.plan.intervention, n: c.late, date: fmtDate(c.event.date) })
+  );
+  S(t('report.s.herd'), [...herd, ...ready, ...late]);
 
   // Feed control
-  const fc = feedControl(d, farm.id, from);
+  const fc = feedControl(d, farm.id, from, day);
   const fcCount = (codes) => fc.filter((a) => codes.includes(a.code)).length;
+  const rationName = (a) => (a.target === 'batches' ? a.row.code : t('report.speciesAnimals', { name: a.row.name, n: a.count }));
   const feedLines = [
+    ...fc
+      .filter((a) => a.code === 'ration_low' || a.code === 'ration_high')
+      .map((a) => t(`report.${a.code}`, { name: rationName(a), given: fmtNumber(a.given), planned: fmtNumber(a.planned), gap: Math.abs(a.pct) })),
     fcCount(['bag_missing']) && t('report.bagsMissing', { n: fcCount(['bag_missing']) }),
     fcCount(['exit_no_photo', 'exit_no_bag', 'exit_unknown_bag']) && t('report.exitsNoProof', { n: fcCount(['exit_no_photo', 'exit_no_bag', 'exit_unknown_bag']) }),
     fcCount(['weighing_gap']) && t('report.weighingGaps', { n: fcCount(['weighing_gap']) }),

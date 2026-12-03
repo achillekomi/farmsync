@@ -130,6 +130,8 @@ export const fr = {
   'fc.bag_other_feed': 'Sac n° {n} : une sortie d’un autre aliment porte ce numéro',
   'fc.count_gap': '{item} : compté {counted}, attendu {expected} ({pct} %)',
   'fc.weighing_gap': '{name} : votre pesée est à {gap} % de celle du gérant',
+  'fc.ration_low': '{name} : {given} kg d’aliment donnés en 7 jours pour {planned} kg prévus ({gap} %)',
+  'fc.ration_high': '{name} : {given} kg d’aliment donnés en 7 jours pour {planned} kg prévus (+{gap} %)',
 
   'err.target_exit_only': 'Seule une sortie va vers un lot ou un animal',
   'err.quantity_required': 'Indiquez une quantité plus grande que 0',
@@ -299,6 +301,8 @@ export const en = {
   'fc.bag_other_feed': 'Bag no. {n}: an exit of another feed carries this number',
   'fc.count_gap': '{item}: counted {counted}, expected {expected} ({pct} %)',
   'fc.weighing_gap': '{name}: your weighing is {gap} % from the manager’s',
+  'fc.ration_low': '{name}: {given} kg of feed given in 7 days for {planned} kg planned ({gap} %)',
+  'fc.ration_high': '{name}: {given} kg of feed given in 7 days for {planned} kg planned (+{gap} %)',
 
   'err.target_exit_only': 'Only an exit goes to a batch or an animal',
   'err.quantity_required': 'Give a quantity above 0',
