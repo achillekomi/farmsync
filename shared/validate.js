@@ -15,6 +15,9 @@ export const MAX_MONEY = 1e12; // F CFA; far above any farm amount, well inside 
 export const isId = (v) => typeof v === 'string' && ID_RE.test(v);
 
 // A real calendar date, not only the right shape (rejects 2026-02-30).
+// The error code of a secretError() message.
+export const secretCode = (err) => (err === WEAK_PIN ? 'weak_pin' : 'bad_secret');
+
 export function isDate(v) {
   if (typeof v !== 'string' || !DATE_RE.test(v)) return false;
   const d = new Date(`${v}T00:00:00Z`);
@@ -109,9 +112,20 @@ export function parseIdentifier(input) {
   return phone ? { kind: 'phone', value: phone } : null;
 }
 
+// PINs anyone would try first: one digit repeated (0000, 111111) or digits in a row
+// (1234, 123456, 9876, 7890).
+export const WEAK_PIN = 'This PIN is too easy to guess';
+export function weakPin(pin) {
+  return /^(\d)\1+$/.test(pin) || '01234567890123'.includes(pin) || '98765432109876'.includes(pin);
+}
+
 // Owners and admins use a password; managers and viewers may use a 4–6 digit PIN.
+// Returns null, WEAK_PIN, or another short English sentence.
 export function secretError(kind, secret) {
-  if (kind === 'pin') return typeof secret === 'string' && PIN_RE.test(secret) ? null : 'PIN must be 4 to 6 digits';
+  if (kind === 'pin') {
+    if (typeof secret !== 'string' || !PIN_RE.test(secret)) return 'PIN must be 4 to 6 digits';
+    return weakPin(secret) ? WEAK_PIN : null;
+  }
   if (kind === 'password')
     return typeof secret === 'string' && secret.length >= 8 && secret.length <= 200 ? null : 'Password must be 8 to 200 characters';
   return 'Choose a password or a PIN';

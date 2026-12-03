@@ -7,7 +7,7 @@
 
 import { json, fail, readJson, bumpSeq, CUR_SEQ, selectIn } from './http.js';
 import { hashSecret, insertUser } from './auth.js';
-import { normalizeEmail, normalizePhone, secretError, isId } from '../shared/validate.js';
+import { normalizeEmail, normalizePhone, secretError, secretCode, isId } from '../shared/validate.js';
 import { FARM_ROLES } from '../shared/tables.js';
 
 const ownedFarms = (ctx) => [...ctx.roles].filter(([, r]) => r === 'owner').map(([f]) => f);
@@ -157,7 +157,7 @@ export async function adminRoutes(req, env, ctx, path, method) {
         if (target.is_admin || roles) return fail(400, 'password_required', 'Owners and admins sign in with a password');
       }
       const err = secretError(kind, b.secret);
-      if (err) return fail(400, 'bad_secret', err);
+      if (err) return fail(400, secretCode(err), err);
       const { hash, salt } = await hashSecret(b.secret);
       sets.push('secret_kind = ?', 'secret_hash = ?', 'secret_salt = ?'), binds.push(kind, hash, salt);
       revoke = true;

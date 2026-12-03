@@ -3,7 +3,7 @@
 // Web Crypto only.
 
 import { json, fail, readJson, bumpSeq, CUR_SEQ } from './http.js';
-import { parseIdentifier, normalizeEmail, normalizePhone, secretError } from '../shared/validate.js';
+import { parseIdentifier, normalizeEmail, normalizePhone, secretError, secretCode } from '../shared/validate.js';
 import { LANGS } from '../shared/tables.js';
 
 const enc = new TextEncoder();
@@ -12,7 +12,9 @@ export const TOKEN_TTL_MS = 30 * 24 * 3600 * 1000; // 30 days: survives long off
 export const TOKEN_RENEW_BEFORE_MS = 7 * 24 * 3600 * 1000;
 
 // Lockout: after LIMIT failures, refuse for the lock duration, which doubles after
-// each new lock. A quiet day resets the doubling.
+// each new lock (up to a day). A quiet day, counted from the end of the last lock,
+// resets the doubling: otherwise someone could wait out each one-day lock and start
+// again from 15 minutes.
 const ACCOUNT_LIMIT = 5;
 const IP_LIMIT = 30; // many phones share an IP behind mobile carriers
 const FIRST_LOCK_MS = 15 * 60 * 1000;
@@ -147,8 +149,8 @@ function recordFailure(db, key, limit, now) {
       .prepare(
         `INSERT INTO login_failures (key, failures, locked_until, next_lock_ms, updated_at) VALUES (?1, 1, 0, ?3, ?2)
          ON CONFLICT (key) DO UPDATE SET
-           failures     = CASE WHEN updated_at < ?2 - ?4 AND locked_until < ?2 THEN 1 ELSE failures + 1 END,
-           next_lock_ms = CASE WHEN updated_at < ?2 - ?4 AND locked_until < ?2 THEN ?3 ELSE next_lock_ms END,
+           failures     = CASE WHEN MAX(updated_at, locked_until) < ?2 - ?4 THEN 1 ELSE failures + 1 END,
+           next_lock_ms = CASE WHEN MAX(updated_at, locked_until) < ?2 - ?4 THEN ?3 ELSE next_lock_ms END,
            updated_at   = ?2`
       )
       .bind(key, now, FIRST_LOCK_MS, QUIET_RESET_MS),
@@ -220,16 +222,26 @@ export async function authRoutes(req, env, path, method) {
 // Routes for the signed-in person's own account.
 export async function selfRoutes(req, env, ctx, path, method) {
   // Change your own password or PIN. Every other session of this person is signed out.
+  // Wrong current secrets count towards the same lock as sign-in, so a phone left
+  // signed in can't be used to try every PIN.
   if (path === '/api/auth/secret' && method === 'POST') {
     const b = await readJson(req);
     const { user } = ctx;
-    if (!(await verifySecret(String(b.current ?? '').slice(0, 200), user.secret_hash, user.secret_salt)))
+    const now = Date.now();
+    const acctKey = `acct:${user.id}`;
+    const until = await lockedUntil(env.DB, [acctKey], now);
+    if (until) return lockedResponse(until, now);
+    if (!(await verifySecret(String(b.current ?? '').slice(0, 200), user.secret_hash, user.secret_salt))) {
+      await env.DB.batch(recordFailure(env.DB, acctKey, ACCOUNT_LIMIT, now));
+      const after = await lockedUntil(env.DB, [acctKey], now);
+      if (after) return lockedResponse(after, now);
       return fail(403, 'bad_current', 'Current password or PIN is incorrect');
+    }
     const kind = b.secret_kind ?? user.secret_kind;
     if (kind === 'pin' && (user.is_admin || [...ctx.roles.values()].includes('owner')))
       return fail(400, 'password_required', 'Owners and admins sign in with a password');
     const err = secretError(kind, b.secret);
-    if (err) return fail(400, 'bad_secret', err);
+    if (err) return fail(400, secretCode(err), err);
     const { hash, salt } = await hashSecret(b.secret);
     await env.DB.batch([
       bumpSeq(env.DB),
@@ -280,7 +292,7 @@ export async function insertUser(env, b, createdBy, first = false) {
   const kind = b.secret_kind === 'pin' ? 'pin' : 'password';
   if (kind === 'pin' && (b.is_admin || b.role === 'owner')) return { error: 'Owners and admins sign in with a password', code: 'password_required' };
   const err = secretError(kind, b.secret ?? b.password);
-  if (err) return { error: err, code: 'bad_secret' };
+  if (err) return { error: err, code: secretCode(err) };
 
   const dup = await env.DB.prepare('SELECT email, phone FROM users WHERE email = ? OR phone = ?').bind(email, phone).first();
   if (dup && !first) return { error: dup.email && dup.email === email ? 'Someone already uses this e-mail address' : 'Someone already uses this phone number', code: 'duplicate', status: 409 };

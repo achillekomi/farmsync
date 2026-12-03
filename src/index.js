@@ -38,6 +38,14 @@ async function api(req, env, url) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    // Never over plain http (passwords and PINs would cross the network readable):
+    // send the person to the https address. Cloudflare's edge says which scheme the
+    // phone used (x-forwarded-proto); local development (wrangler dev) has no such
+    // header and stays on http.
+    if (url.protocol === 'http:' && req.headers.get('x-forwarded-proto') === 'http') {
+      url.protocol = 'https:';
+      return Response.redirect(url.toString(), 308);
+    }
     if (url.pathname.startsWith('/api/')) {
       try {
         return await api(req, env, url);

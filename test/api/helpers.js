@@ -1,12 +1,19 @@
 // Test helpers: call the Worker like a phone would, and build fixtures.
 // Every credential is random and generated at runtime.
 import { env, exports } from 'cloudflare:workers';
+import { weakPin } from '../../shared/validate.js';
 
 export { env };
 
 export const rnd = () => crypto.randomUUID().slice(0, 8);
 export const password = () => `pw-${crypto.randomUUID()}`;
-export const pin = () => String(1000 + Math.floor(Math.random() * 900000)).slice(0, 6);
+// A random PIN the server accepts (never an easy one like 1111 or 1234).
+export const pin = () => {
+  for (;;) {
+    const p = String(1000 + Math.floor(Math.random() * 900000)).slice(0, 6);
+    if (!weakPin(p)) return p;
+  }
+};
 export const phone = () => `+2289${String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}`;
 
 export async function call(method, path, { token, body, ip, headers = {} } = {}) {

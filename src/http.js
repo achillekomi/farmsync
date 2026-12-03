@@ -9,7 +9,13 @@
 export const json = (body, status = 200, headers = {}) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-server-time': String(Date.now()), ...headers },
+    headers: {
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'x-server-time': String(Date.now()),
+      ...headers,
+    },
   });
 
 export const fail = (status, code, error, extra = {}) => json({ error, code, ...extra }, status);
