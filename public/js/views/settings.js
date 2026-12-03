@@ -7,7 +7,7 @@ import { toast } from '../ui/toast.js';
 import { t } from '../i18n.js';
 import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
-import { TABLES, CATALOG_TABLES, FORMULA_COLS, can, hiddenFor, formulaTotal } from '../../shared/tables.js';
+import { TABLES, CATALOG_TABLES, FORMULA_COLS, can, canWriteCol, hiddenFor, formulaTotal } from '../../shared/tables.js';
 import { fieldHtml, readFields, displayValue, colLabel, rowName, siblingProblem } from '../ui/fields.js';
 import { deleteSheet, historyHtml } from './history.js';
 import { formatNumber } from '../format.js';
@@ -88,7 +88,8 @@ export function settingsView(d, farmId, table, content) {
   $$('[data-section]', content).forEach(
     (b) =>
       (b.onclick = () => {
-        const cols = SECTIONS.find(([k]) => k === b.dataset.section)[1].filter((c) => !hidden.includes(c));
+        // Only what this role may change (the report's sender address is the admin's).
+        const cols = SECTIONS.find(([k]) => k === b.dataset.section)[1].filter((c) => !hidden.includes(c) && canWriteCol('farms', role, c));
         formSheet(
           t(`settings.section.${b.dataset.section}`),
           cols.map((c) => fieldHtml(d, 'farms', c, farm[c], farmId)).join(''),

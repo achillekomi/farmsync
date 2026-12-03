@@ -1,7 +1,7 @@
 // The owner's dashboard and the Sunday report: margins per activity, alerts, the report
 // text (shared/report.js), and the Sunday jobs (report kept in R2, e-mail, backup).
 import { describe, it, expect } from 'vitest';
-import { env, admin, push, mut, uuid, farmTeam, speciesId, catalogId, batch, call } from './helpers.js';
+import { env, admin, push, mut, uuid, farmTeam, speciesId, catalogId, batch, call, pullAll, ofTable } from './helpers.js';
 import { margins, recordMoney, weeklyReport, alertsOf, readyToSell, fmtMoney, fmtNumber } from '../../shared/report.js';
 import { supplierDebt, managerCash } from '../../shared/money.js';
 import { weeklyReports, weeklyBackup, pruneBackups, translator } from '../../src/cron.js';
@@ -253,8 +253,9 @@ describe('Report e-mail (Cloudflare Email Service)', () => {
   it('the Sunday job sends each farm’s report from its address', async () => {
     const a = await admin();
     const { farm_id, owner } = await farmTeam(a);
-    const r = await push(owner, [mut('farms', farm_id, { report_recipients: 'owner@farm.test', report_from: 'rapport@sepopo.efermes.com' })]);
+    const r = await push(owner, [mut('farms', farm_id, { report_recipients: 'owner@farm.test' })]);
     expect(r.body.rejected).toEqual([]);
+    expect((await push(a, [mut('farms', farm_id, { report_from: 'rapport@sepopo.efermes.com' })])).body.rejected).toEqual([]);
     const EMAIL = fakeMail();
     const reports = await weeklyReports({ ...env, EMAIL }, Date.UTC(2026, 11, 6, 19));
     expect(reports.find((x) => x.farm_id === farm_id).sent).toBe(true);
@@ -263,13 +264,21 @@ describe('Report e-mail (Cloudflare Email Service)', () => {
     expect(m.subject).not.toContain('*');
   });
 
-  it('the sender address is a single valid e-mail, hidden from the manager', async () => {
+  it('the sender address is a single valid e-mail, set by the admin only', async () => {
     const a = await admin();
     const { farm_id, owner, manager } = await farmTeam(a);
-    const bad = await push(owner, [mut('farms', farm_id, { report_from: 'a@x.test, b@x.test' })]);
+    const bad = await push(a, [mut('farms', farm_id, { report_from: 'a@x.test, b@x.test' })]);
     expect(bad.body.rejected.length).toBe(1);
     const no = await push(manager, [mut('farms', farm_id, { report_from: 'a@x.test' })]);
     expect(no.body.rejected.length).toBe(1);
+    // The owner can't pick another sender (another farm's address, for example)…
+    const owners = await push(owner, [mut('farms', farm_id, { report_from: 'rapport@other.efermes.com' })]);
+    expect(owners.body.rejected[0].code).toBe('forbidden');
+    // …but still sets the recipients, and sees the address the admin chose.
+    expect((await push(owner, [mut('farms', farm_id, { report_recipients: 'owner@farm.test' })])).body.rejected).toEqual([]);
+    expect((await push(a, [mut('farms', farm_id, { report_from: 'rapport@farm.efermes.com' })])).body.rejected).toEqual([]);
+    const seen = ofTable((await pullAll(owner)).rows, 'farms').find((f) => f.id === farm_id);
+    expect(seen.report_from).toBe('rapport@farm.efermes.com');
   });
 
   it('only the owner or an admin can send a test, and it says what is missing', async () => {
