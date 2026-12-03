@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { admin, person, push, pullAll, mut, del, uuid, ofTable, farmTeam, speciesId, catalogId, batch, animal } from './helpers.js';
 import {
   headcount, animalStatus, stageAt, rationToday, expectedWeight, careDue, birthsToRegister, familyProblem, nextTag, matingState, likelyFather, lineColour,
-  compareControl, withdrawalUntil, addDays,
+  compareControl, withdrawalUntil, addDays, headcountOn, growthCheck, careDueFor, caresDoneLate, caresWithoutPhoto,
 } from '../../shared/livestock.js';
 
 const codes = (r) => r.body.rejected.map((x) => x.code);
@@ -327,5 +327,41 @@ describe('livestock calculations', () => {
     expect(likelyFather(d, 'sow', '2026-10-23')).toBe('boar');
     expect(likelyFather(d, 'sow', '2026-06-01')).toBe(null);
     expect(lineColour(d, d.byId.animals.get('young'))).toBe('red');
+  });
+  it('growth: a weighing too far under the expected weight, and a weighing due every 14 days', () => {
+    const b = { id: 'b1', farm_id: 'F', species_id: 'sp-broiler', arrival_date: '2026-11-01', age_at_arrival_days: 1, initial_headcount: 100 };
+    let d = farmData({ rations, batches: [b] });
+    expect(growthCheck(d, 'batches', b, '2026-11-10')).toBe(null); // 9 days on the farm
+    expect(growthCheck(d, 'batches', b, '2026-11-20')).toEqual({ kind: 'weighing_due', date: '2026-11-20', last: null });
+    // 0,5 kg at 18 days, 0,61 kg expected: 18 % under.
+    const w = { id: 'w', farm_id: 'F', batch_id: 'b1', type: 'weighing', average_weight_kg: 0.5, date: '2026-11-18' };
+    d = farmData({ rations, batches: [b], livestock_events: [w] });
+    expect(growthCheck(d, 'batches', b, '2026-11-20')).toMatchObject({ kind: 'growth_low', weight: 0.5, expected: 0.61, gap: -18, by: 'manager' });
+    // The owner's control weighing the day after is the latest: 0,6 kg for 0,68 expected (−12 %), fine.
+    d = farmData({ rations, batches: [b], livestock_events: [w], control_weighings: [{ id: 'c', farm_id: 'F', batch_id: 'b1', date: '2026-11-19', average_weight_kg: 0.6 }] });
+    expect(growthCheck(d, 'batches', b, '2026-11-20')).toBe(null);
+    expect(growthCheck(d, 'batches', b, '2026-12-04')).toBe(null); // 35 days old: no growing stage left
+    // Not growing (adult weights equal): never asked.
+    const flat = [{ id: 'a', species_id: 'sp-pig', stage: 'Adulte', day_from: 0, day_to: 3000, grams_per_day: 2000, weight_start_kg: 150, weight_end_kg: 150 }];
+    const sow = { id: 'sow', species_id: 'sp-pig', birth_date: '2024-01-01', origin: 'born_here' };
+    expect(growthCheck(farmData({ rations: flat, animals: [sow] }), 'animals', sow, '2026-11-20')).toBe(null);
+    expect(headcountOn(farmData({ batches: [b], livestock_events: [{ id: 'x', batch_id: 'b1', type: 'death', count: 5, date: '2026-11-05' }] }), b, '2026-11-04')).toBe(100);
+  });
+
+  it('cares done late, and vaccines without a photo of the product', () => {
+    const b = { id: 'b1', farm_id: 'F', code: 'PC-1', species_id: 'sp-broiler', arrival_date: '2026-11-01', age_at_arrival_days: 1 };
+    const plan = [
+      { id: 'h2', species_id: 'sp-broiler', intervention: 'Gumboro', age_days: 14 }, // due 14/11
+      { id: 'h4', species_id: 'sp-broiler', intervention: 'Déparasitage', age_days: 12, repeat_every_days: 30 }, // due 12/11
+    ];
+    const ev = (id, planId, type, date) => ({ id, farm_id: 'F', batch_id: 'b1', type, health_plan_id: planId, date });
+    const events = [ev('g', 'h2', 'vaccine', '2026-11-20'), ev('w1', 'h4', 'deworming', '2026-11-13'), ev('w2', 'h4', 'deworming', '2026-12-20'), ev('c', null, 'vaccine', '2026-11-21')];
+    const d = farmData({ batches: [b], health_plan: plan, livestock_events: events, attachments: [{ id: 'p', farm_id: 'F', parent_table: 'livestock_events', parent_id: 'w1' }] });
+    expect(careDueFor(d, 'batches', b, events[0])).toBe('2026-11-14');
+    expect(careDueFor(d, 'batches', b, events[2])).toBe('2026-12-13'); // 30 days after the first one
+    expect(caresDoneLate(d, 'F', '2026-11-01', '2026-12-31').map((c) => [c.event.id, c.late])).toEqual([['w2', 7], ['g', 6]]);
+    expect(caresDoneLate(d, 'F', '2026-11-01', '2026-11-30').map((c) => c.event.id)).toEqual(['g']);
+    // Vaccines and deworming only; the one with its photo is fine.
+    expect(caresWithoutPhoto(d, 'F', '2026-11-01', '2026-12-31').map((e) => e.id)).toEqual(['w2', 'c', 'g']);
   });
 });

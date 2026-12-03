@@ -11,12 +11,12 @@ import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
 import { can, ENUMS, COUNT_EVENTS } from '../../shared/tables.js';
 import {
-  headcount, animalStatus, stageAt, rationToday, careDue, withdrawalUntil, lastWeighing, compareControl, birthsToRegister, eventsOf, nextTag,
+  headcount, animalStatus, stageAt, rationToday, careDue, growthCheck, CARE_PHOTO_TYPES, withdrawalUntil, lastWeighing, compareControl, birthsToRegister, eventsOf, nextTag,
   likelyFather, lineColour, eggStats, matingState, outsideFathers,
 } from '../../shared/livestock.js';
 import { newRecord, editRecord, detailRows } from '../ui/record.js';
 import { displayValue, rowName } from '../ui/fields.js';
-import { photosHtml, wirePhotos } from '../ui/photos.js';
+import { photosHtml, wirePhotos, addPhotos } from '../ui/photos.js';
 import { deleteSheet, historyHtml } from './history.js';
 import { reportsBlockHtml, wireReports } from './reports.js';
 import { matingSheet } from './breeding.js';
@@ -53,6 +53,7 @@ export function herdView(d, target, id, content) {
   const care = careDue(d, target, row, day);
   const withdrawal = withdrawalUntil(d, target, row, day);
   const weighing = lastWeighing(d, target, row);
+  const growth = status === 'active' || status === 'present' ? growthCheck(d, target, row, day) : null;
   const canEvent = can('livestock_events', role, 'create');
   const owner = can('control_weighings', role, 'create');
 
@@ -76,6 +77,7 @@ export function herdView(d, target, id, content) {
       <span class="status ${c.state === 'overdue' ? 'refused' : 'pending'}">${esc(t(c.state === 'overdue' ? 'herd.overdueOn' : 'herd.dueOn', { date: formatDate(c.due) }))}</span>
       ${canEvent ? `<button class="btn small" data-care="${esc(c.plan.id)}">${esc(t('herd.careDone'))}</button>` : ''}</div>`),
     withdrawal ? `<div class="row"><span class="label">${icon('alert')} ${esc(t('herd.noSaleBefore', { date: formatDate(withdrawal) }))}</span></div>` : '',
+    growth ? growthRow(growth, canEvent) : '',
   ].filter(Boolean);
 
   const births = !isBatch && birthsToRegister(d, row, day);
@@ -132,6 +134,8 @@ export function herdView(d, target, id, content) {
   $$('[data-sale]', content).forEach((b) => (b.onclick = () => moneyDetail(d, 'sales', d.byId.sales.get(b.dataset.sale))));
   on('[data-register]', () => registerYoung(d, row));
   on('[data-mating]', () => matingSheet(d, row.farm_id, { female_id: row.id }));
+  const weigh = $('[data-weighnow]', content);
+  if (weigh) weigh.onclick = () => eventSheet(d, target, row, 'weighing');
   $$('[data-care]', content).forEach((b) => (b.onclick = () => careSheet(d, target, row, b.dataset.care)));
   $$('[data-event-id]', content).forEach((b) => (b.onclick = () => eventDetail(d, d.byId.livestock_events.get(b.dataset.eventId))));
   on('[data-delete]', () =>
@@ -194,6 +198,19 @@ function familyHtml(d, row, young, matings) {
   </div>`;
 }
 
+// A weighing to do, or a weight too far under the expected one.
+function growthRow(g, canEvent) {
+  const text =
+    g.kind === 'growth_low'
+      ? t('herd.growthLow', { gap: g.gap, kg: formatNumber(g.weight), expected: formatNumber(g.expected) })
+      : g.last
+        ? t('herd.weighingDue', { date: formatDate(g.last) })
+        : t('herd.neverWeighed');
+  return `<div class="row"><span class="label">${icon('scale')} ${esc(text)}</span>
+    <span class="status ${g.kind === 'growth_low' ? 'refused' : 'pending'}">${esc(t(g.kind === 'growth_low' ? 'herd.growthCheck' : 'herd.toWeigh'))}</span>
+    ${canEvent && g.kind === 'weighing_due' ? `<button class="btn small" data-weighnow>${esc(t('herd.weighNow'))}</button>` : ''}</div>`;
+}
+
 // ---------- events ----------
 
 // The columns asked for each kind of event (beyond the date).
@@ -232,6 +249,23 @@ function eventChooser(d, target, row) {
 }
 
 export function eventSheet(d, target, row, type, values = {}) {
+  // A vaccine or a deworming: a photo of the product (vial, box) as proof. The manager
+  // must take it; the owner may.
+  const proof = CARE_PHOTO_TYPES.includes(type);
+  const mustProve = proof && !can('livestock_events', roleOn(row.farm_id), 'update');
+  const held = { file: null };
+  const showHeld = (sh) => {
+    const slot = $('[data-kind=product]', sh);
+    if (!slot) return;
+    slot.classList.toggle('done', !!held.file);
+    $('img', slot)?.remove();
+    if (held.file) {
+      const img = new Image();
+      img.alt = t('event.photo');
+      img.src = URL.createObjectURL(held.file);
+      slot.prepend(img);
+    }
+  };
   newRecord(d, {
     table: 'livestock_events',
     farmId: row.farm_id,
@@ -239,8 +273,27 @@ export function eventSheet(d, target, row, type, values = {}) {
     fields: eventFields(d, target, row, type),
     fixed: { [KEY[target]]: row.id, type },
     values,
+    extra: proof
+      ? `<div class="files photo-pair"><label class="tile add photo-slot" data-kind="product">${icon('camera')}<span>${esc(t('event.photo'))}</span><input type="file" accept="image/*" capture="environment" class="hidden" data-proof></label></div><p class="hint" style="margin:6px 4px 14px">${esc(t(mustProve ? 'event.photoHint' : 'event.photoOptional'))}</p>`
+      : '',
+    mount: (sh) => {
+      const inp = $('[data-proof]', sh);
+      if (inp)
+        inp.onchange = () => {
+          held.file = inp.files[0] || held.file;
+          inp.value = '';
+          $('.form-error', sh)?.classList.add('hidden');
+          showHeld(sh);
+        };
+      showHeld(sh);
+    },
+    prepare: () => {
+      if (mustProve && !held.file) throw Object.assign(new Error('photo'), { code: 'care_photo_required' });
+      return held.file;
+    },
     saved: t('event.saved'),
-    after: (id, saved) => {
+    after: async (id, saved, file) => {
+      if (file) await addPhotos('livestock_events', { id, farm_id: row.farm_id }, [file]);
       // A birth: register the young right away (also offered later on the mother).
       if (type === 'birth') setTimeout(() => registerYoung(d, row, saved), 300);
     },

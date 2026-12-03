@@ -2,7 +2,7 @@
 // photos of a feed exit; and the shared calculations (shared/stock.js).
 import { describe, it, expect } from 'vitest';
 import { env, admin, person, push, pullAll, mut, del, uuid, ofTable, farmTeam, speciesId, catalogId, batch, animal } from './helpers.js';
-import { stockLevel, averageCost, bagState, openBags, handoverPlan, formulaNeeds, feedControl, feedingToday, nextBagNumber } from '../../shared/stock.js';
+import { stockLevel, averageCost, bagState, openBags, handoverPlan, formulaNeeds, feedControl, feedingToday, nextBagNumber, rationWeek, rationGaps } from '../../shared/stock.js';
 import { addDays } from '../../shared/livestock.js';
 
 const codes = (r) => r.body.rejected.map((x) => x.code);
@@ -255,5 +255,51 @@ describe('stock calculations', () => {
     });
     expect(feedControl(d, 'F').map((x) => x.code)).toEqual(['bag_missing', 'count_gap', 'weighing_gap', 'exit_unknown_bag', 'exit_no_bag', 'exit_no_photo']);
     expect(feedControl(d, 'F', '2026-11-19').map((x) => x.code)).toEqual(['bag_missing', 'count_gap', 'weighing_gap', 'exit_unknown_bag']);
+  });
+  it('the week’s feed against the ration: batches one by one, animals per species', () => {
+    const species = [{ id: 'sp', name: 'Poulet de chair' }, { id: 'goat', name: 'Chèvre' }];
+    const rations = [
+      { id: 'r', species_id: 'sp', stage: 'Démarrage', day_from: 0, day_to: 30, grams_per_day: 100, feed_id: 'f1' },
+      { id: 'rg', species_id: 'goat', stage: 'Adulte', day_from: 0, day_to: 3000, grams_per_day: 500, feed_id: 'f1' },
+    ];
+    const batches = [
+      { id: 'b1', farm_id: 'F', code: 'PC-1', species_id: 'sp', arrival_date: '2026-11-15', age_at_arrival_days: 1, initial_headcount: 50, status: 'active' },
+      { id: 'b2', farm_id: 'F', code: 'PC-2', species_id: 'sp', arrival_date: '2026-11-15', age_at_arrival_days: 1, initial_headcount: 5, status: 'active' },
+      { id: 'b3', farm_id: 'F', code: 'PC-3', species_id: 'sp', arrival_date: '2026-11-21', age_at_arrival_days: 1, initial_headcount: 2, status: 'active' },
+    ];
+    const goat = (id) => ({ id, farm_id: 'F', tag: id, species_id: 'goat', sex: 'female', birth_date: '2026-01-01', origin: 'born_here', status: 'present' });
+    const d = farmData({
+      items: [starter],
+      species, rations, batches,
+      animals: [goat('C26-01'), goat('C26-02')],
+      // 10 chicks die on the 18th: 3 days × 50 + 4 days × 40 heads × 100 g = 31 kg planned.
+      livestock_events: [{ id: 'death', farm_id: 'F', batch_id: 'b1', type: 'death', count: 10, date: '2026-11-18' }],
+      stock_movements: [
+        mv('exit', 10, { batch_id: 'b1', date: '2026-11-16' }),
+        mv('exit', 10, { batch_id: 'b1', date: '2026-11-20' }),
+        mv('exit', 10, { batch_id: 'b1', date: '2026-11-22' }), // after the week
+        mv('exit', 10, { batch_id: 'b2', date: '2026-11-17' }), // 3,5 kg planned
+        mv('exit', 7, { animal_id: 'C26-01', date: '2026-11-19' }), // both goats fed at once
+      ],
+    });
+    const week = rationWeek(d, 'F', '2026-11-21');
+    expect(week.map((w) => [w.target, w.row.id, w.planned, w.given, w.pct])).toEqual([
+      ['batches', 'b1', 31, 20, -35],
+      ['batches', 'b2', 3.5, 10, 186],
+      ['batches', 'b3', 0.2, 0, -100],
+      ['species', 'goat', 7, 7, 0],
+    ]);
+    expect(week[3].count).toBe(2);
+    // Too little for PC-1, too much for PC-2; PC-3 is too small to say anything.
+    expect(rationGaps(d, 'F', '2026-11-21').map((g) => [g.code, g.row.id, g.from])).toEqual([
+      ['ration_low', 'b1', '2026-11-15'],
+      ['ration_high', 'b2', '2026-11-15'],
+    ]);
+    // The owner's control looks at the 7 days before today (today is not over).
+    expect(feedControl(d, 'F', '0000-00-00', '2026-11-22').filter((a) => a.code.startsWith('ration')).map((a) => a.row.id)).toEqual(['b1', 'b2']);
+    expect(feedControl(d, 'F').some((a) => a.code.startsWith('ration'))).toBe(false);
+    // A batch recorded in the app on the 20th: only the 20th and the 21st are planned (2 days × 5 heads × 100 g).
+    d.rows.batches[1].created_at = Date.parse('2026-11-20T08:00:00Z');
+    expect(rationWeek(d, 'F', '2026-11-21').find((w) => w.row.id === 'b2').planned).toBe(1);
   });
 });

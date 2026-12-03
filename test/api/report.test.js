@@ -126,6 +126,28 @@ describe('margins and the Sunday report', () => {
     expect(readyToSell(d, 'batches', b, '2026-12-01', 90)).toMatchObject({ reason: 'cost', gainValue: 75, feedCost: 90 });
   });
 
+  it('growth, feed against the ration and cares in the alerts and the report', () => {
+    const rations = [{ id: 'r', farm_id: F, species_id: 'broiler', stage: 'Croissance', day_from: 1, day_to: 60, grams_per_day: 100, feed_id: 'feed', weight_start_kg: 0.04, weight_end_kg: 2.4 }];
+    const plan = [{ id: 'gumboro', farm_id: F, species_id: 'broiler', intervention: 'Gumboro', age_days: 14 }];
+    const d = farmData({
+      ...base(),
+      rations,
+      health_plan: plan,
+      // Gumboro due on 14/11 and done on 24/11, without a photo of the vial.
+      livestock_events: [{ id: 'v', farm_id: F, batch_id: 'b', type: 'vaccine', health_plan_id: 'gumboro', date: '2026-11-24' }],
+    });
+    const alerts = alertsOf(d, farm, '2026-11-29', t).map((a) => a.text);
+    expect(alerts).toContain('À peser, rien depuis 14 jours (1) : PC-1');
+    expect(alerts).toContain('1 vaccin(s) ou déparasitage(s) sans photo du produit');
+    const r = weeklyReport(d, farm, '2026-11-29', t);
+    expect(r.text).toContain('PC-1 : Gumboro fait avec 10 jours de retard (le 24/11/2026)');
+    // 23/11 to 28/11 (7 days before Sunday): ~92 heads × 100 g a day, nothing given that week.
+    expect(r.text).toMatch(/PC-1 : 0 kg donnés pour [\d,]+ kg prévus en 7 jours \(100 % de moins\)/);
+    // A weighing far under the expected weight.
+    d.rows.livestock_events.push({ id: 'w', farm_id: F, batch_id: 'b', type: 'weighing', average_weight_kg: 0.8, date: '2026-11-28' });
+    expect(alertsOf(d, farm, '2026-11-29', t).map((a) => a.text)).toContain('PC-1 : poids 0,8 kg au lieu de 1,12 kg (-29 %), vérifier la ration');
+  });
+
   it('a feed mill debt on the first day is typed as the amount owed', () => {
     const d = farmData({ ...base(), money_accounts: [...base().money_accounts, { id: 'mill', farm_id: F, name: 'Dette provenderie', kind: 'supplier_debt', opening_balance: 40000 }] });
     expect(supplierDebt(d, F, '2026-11-29')).toBe(40000);

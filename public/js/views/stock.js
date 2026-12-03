@@ -59,7 +59,7 @@ export function stockView(d, content, rerender) {
 
   // The owner's Saturday control, with what needs his eye.
   const control = controlFarms(d).filter((f) => farmIds.has(f.id));
-  const alerts = control.reduce((n, f) => n + feedControl(d, f.id, addDays(today(), -28)).length, 0);
+  const alerts = control.reduce((n, f) => n + feedControl(d, f.id, addDays(today(), -28), today()).length, 0);
   const controlCard = control.length
     ? `<a class="card row" href="#/control" style="margin-bottom:12px">${icon('check')}<span class="label"><b style="font-weight:650">${esc(t('control.screen'))}</b><small>${esc(t('control.screenHint'))}</small></span>${alerts ? `<span class="status refused">${esc(t('control.alerts', { n: alerts }))}</span>` : ''}${icon('chev')}</a>`
     : '';
