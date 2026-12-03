@@ -56,6 +56,36 @@ describe('livestock records', () => {
     expect(codes(r2)).toEqual(['two_fathers']);
   });
 
+  it('a bought animal: purchase date, price and the account that paid; the owner adds them later', async () => {
+    const a = await admin();
+    const { farm_id, owner, manager } = await farmTeam(a);
+    const other = await farmTeam(a);
+    const goat = await speciesId(farm_id, 'Porc');
+    const cash = await catalogId('money_accounts', farm_id, 'Caisse espèces');
+    const otherCash = await catalogId('money_accounts', other.farm_id, 'Caisse espèces');
+    const id = uuid();
+    const r = await push(manager, [
+      mut('animals', id, animal(farm_id, goat, { birth_date: '2026-03-01', purchase_date: '2026-11-30', purchase_cost: 25000, account_id: cash })),
+      mut('animals', uuid(), animal(farm_id, goat, { origin: 'born_here', purchase_cost: 25000, purchase_date: '2026-11-30' })),
+      mut('animals', uuid(), animal(farm_id, goat, { purchase_cost: 25000 })),
+      mut('animals', uuid(), animal(farm_id, goat, { birth_date: '2026-11-01', purchase_date: '2026-10-01' })),
+      mut('animals', uuid(), animal(farm_id, goat, { purchase_date: addDays(new Date().toISOString().slice(0, 10), 5) })),
+      mut('animals', uuid(), animal(farm_id, goat, { purchase_date: '2026-11-30', purchase_cost: 25000.5 })),
+      mut('animals', uuid(), animal(farm_id, goat, { purchase_date: '2026-11-30', purchase_cost: 25000, account_id: otherCash })),
+    ]);
+    expect(codes(r)).toEqual(['not_bought', 'purchase_date_required', 'bought_before_birth', 'future_date', 'invalid', 'no_ref']);
+    // The manager gets it back with the purchase.
+    const seen = ofTable((await pullAll(manager)).rows, 'animals').find((x) => x.id === id);
+    expect(seen).toMatchObject({ purchase_date: '2026-11-30', purchase_cost: 25000, account_id: cash });
+    // An animal recorded before: the manager can't add the price, the owner can (with history).
+    const old = uuid();
+    await push(manager, [mut('animals', old, animal(farm_id, goat))]);
+    expect(codes(await push(manager, [mut('animals', old, { purchase_date: '2026-11-20', purchase_cost: 30000 })]))).toEqual(['forbidden']);
+    expect((await push(owner, [mut('animals', old, { purchase_date: '2026-11-20', purchase_cost: 30000, account_id: cash })])).body.rejected).toEqual([]);
+    // A batch says which account paid it.
+    expect((await push(manager, [mut('batches', uuid(), batch(farm_id, await speciesId(farm_id), { purchase_cost: 50000, account_id: cash }))])).body.rejected).toEqual([]);
+  });
+
   it('events: one batch or one animal; heads for births and deaths; a weight for weighings', async () => {
     const a = await admin();
     const { farm_id, manager } = await farmTeam(a);

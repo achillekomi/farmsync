@@ -152,7 +152,11 @@ test('phones offline and online: nothing is lost, errors get reported and correc
     await s.locator('input[name=arrival_date]').fill(arrived);
     await s.locator('input[name=age_at_arrival_days]').fill('1');
     await s.locator('input[name=initial_headcount]').fill(String(heads));
-    if (cost) await s.locator('input[name=purchase_cost]').fill(cost);
+    if (cost) {
+      await s.locator('input[name=purchase_cost]').fill(cost);
+      await expect(s.locator('select[name=account_id]')).toHaveValue(/.+/); // the cash is proposed
+      await s.locator('select[name=account_id]').selectOption({ label: 'Payé par le propriétaire' });
+    }
     await s.getByRole('button', { name: 'Enregistrer' }).click();
     await expect(a.locator('#title')).toHaveText(`Lot ${code}`);
   };
@@ -367,7 +371,24 @@ test('phones offline and online: nothing is lost, errors get reported and correc
     await expect(c.locator('#title')).toHaveText(`Animal ${tag}`);
   };
   await newAnimal('P24-01', 'female');
-  await newAnimal('P24-02', 'male', (s) => s.locator('select[name=line_colour_id]').selectOption({ label: 'Rouge' }));
+  await newAnimal('P24-02', 'male', async (s) => {
+    await s.locator('select[name=line_colour_id]').selectOption({ label: 'Rouge' });
+    // Bought: when, how much, who paid. The fields go away for an animal born here.
+    await s.locator('select[name=origin]').selectOption('born_here');
+    await expect(s.locator('input[name=purchase_cost]')).toBeHidden();
+    await s.locator('select[name=origin]').selectOption('bought');
+    await expect(s.locator('input[name=purchase_date]')).toHaveValue(todayIso);
+    await s.locator('input[name=purchase_cost]').fill('85000');
+    await s.locator('select[name=account_id]').selectOption({ label: 'Payé par le propriétaire' });
+    await s.locator('input[name=purchase_cost]').scrollIntoViewIfNeeded();
+    await shot(c, '12a-owner-buy-form');
+  });
+  await expect(c.locator('.content')).toContainText('Prix d’achat');
+  await expect(c.locator('.content')).toContainText('85 000 F');
+  await expect(c.locator('.content')).toContainText('Payé par le propriétaire');
+  await synced(c); // the page re-renders when the animal is sent
+  await c.evaluate(() => document.querySelector('[data-edit=purchase_cost]')?.scrollIntoView({ block: 'center' }));
+  await shot(c, '12b-owner-bought');
   await tab(c, 'Animaux');
   await c.getByRole('link', { name: /^Reproduction/ }).click();
   await c.getByRole('button', { name: 'Vérifier un couple' }).click();
@@ -667,6 +688,8 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await sheet(c).locator('input[name=amount]').fill('600000');
   await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
   await expect(c.locator('[data-rec^="investments:"]', { hasText: 'Pompe solaire' })).toContainText('10 000 F par mois sur 5 ans, reste 590 000 F');
+  // The boar bought by the owner is in the money, not in the manager's cash.
+  await expect(c.locator('.content')).toContainText('Achat d’animal · P24-02');
   await synced(c);
   await shot(c, '25-owner-money');
 
@@ -776,6 +799,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await c.getByRole('link', { name: /^Personnel/ }).click();
   await expect(c.locator('.item', { hasText: 'Yao' })).toContainText('reste 2 000 F');
   await c.locator('.item', { hasText: 'Yao' }).click();
+  await expect(c.locator('[data-left]')).toBeVisible(); // on Yao's page, not the list (both have "Pay")
   await c.getByRole('button', { name: 'Payer un employé' }).click();
   await expect(sheet(c).locator('input[name=amount]')).toHaveValue('2 000');
   await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();

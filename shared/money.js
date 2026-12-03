@@ -41,11 +41,22 @@ export function receivables(d, farmId, day) {
 }
 export const customerCredit = (d, farmId, customerId, day) => receivables(d, farmId, day).find((r) => r.customer.id === customerId)?.credit ?? 0;
 
+// ---------- animals bought ----------
+
+// Batches and animals bought, as money rows { table, row, date, amount, account_id,
+// species_id }: the price leaves the account that paid and counts in the species' margin.
+export function animalPurchases(d, farmId) {
+  const out = [];
+  for (const b of rowsOf(d, 'batches', farmId)) if (b.purchase_cost) out.push({ table: 'batches', row: b, date: b.arrival_date, amount: b.purchase_cost, account_id: b.account_id || null, species_id: b.species_id });
+  for (const a of rowsOf(d, 'animals', farmId)) if (a.purchase_cost && a.origin === 'bought') out.push({ table: 'animals', row: a, date: a.purchase_date, amount: a.purchase_cost, account_id: a.account_id || null, species_id: a.species_id });
+  return out;
+}
+
 // ---------- accounts ----------
 
 // Every account's balance on `day` (or today): opening + money in − money out. Sales
-// paid now and repayments come in; cash entries go in or out; an investment, fuel bought
-// and wages paid from an account go out.
+// paid now and repayments come in; cash entries go in or out; an investment, fuel bought,
+// wages and animals bought from an account go out.
 export function balances(d, farmId, day = null) {
   const upTo = (r) => !day || r.date <= day;
   // A debt account's opening balance is the amount owed on the first day (typed as a
@@ -58,6 +69,7 @@ export function balances(d, farmId, day = null) {
   for (const i of rowsOf(d, 'investments', farmId)) if (upTo(i)) add(i.account_id, -i.amount);
   for (const f of rowsOf(d, 'fuel_log', farmId)) if (upTo(f) && f.operation === 'fuel_purchase') add(f.account_id, -(f.purchase_cost || 0));
   for (const p of rowsOf(d, 'payments', farmId)) if (upTo(p)) add(p.account_id, -p.amount);
+  for (const p of animalPurchases(d, farmId)) if (upTo(p)) add(p.account_id, -p.amount);
   return rowsOf(d, 'money_accounts', farmId).map((account) => ({ account, balance: bal.get(account.id) }));
 }
 

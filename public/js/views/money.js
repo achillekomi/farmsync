@@ -10,9 +10,9 @@ import { today, formatNumber, formatDate, formatMoney, parseMoney, relTime } fro
 import { userName } from '../data.js';
 import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
-import { can, TABLES, CORRECTABLE, ENUMS, USEFUL_LIFE } from '../../shared/tables.js';
+import { can, TABLES, CORRECTABLE, ENUMS, USEFUL_LIFE, OWNER_ACCOUNT_KINDS } from '../../shared/tables.js';
 import { headcount, withdrawalUntil } from '../../shared/livestock.js';
-import { saleAmount, saleCredit, ownersSale, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH } from '../../shared/money.js';
+import { saleAmount, animalPurchases, saleCredit, ownersSale, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH } from '../../shared/money.js';
 import { newRecord, editRecord, detailRows } from '../ui/record.js';
 import { rowName } from '../ui/fields.js';
 import { photosHtml, wirePhotos, addPhotos } from '../ui/photos.js';
@@ -28,6 +28,8 @@ const bad = (code, vars = {}) => Object.assign(new Error(code), { code, ...vars 
 // Where money really goes in and out: not "paid by owner" (his own expenses have their form).
 const realAccount = (a) => a.kind !== 'owner_paid';
 const cashAccount = (a) => !OUTSIDE_CASH.includes(a.kind);
+// The manager's own money: not the owner's, not a debt, not the bank or the tontine.
+const managerAccount = (a) => !!a && cashAccount(a) && !OWNER_ACCOUNT_KINDS.includes(a.kind);
 const cashFirst = (d, farmId) => d.rows.money_accounts.filter((a) => a.farm_id === farmId && a.kind === 'cash')[0]?.id || null;
 
 // Tiles of the "Record" block, by who may record what.
@@ -104,6 +106,8 @@ function farmMoney(d, farm, day, many) {
   const recent = [
     ...['sales', 'repayments', 'cash_entries', 'owner_expenses', 'payments'].flatMap((table) => d.rows[table].filter((r) => r.farm_id === farm.id).map((r) => [table, r])),
     ...d.rows.fuel_log.filter((r) => r.farm_id === farm.id && r.operation === 'fuel_purchase').map((r) => ['fuel_log', r]),
+    // The manager sees what left his cash (never the owner's bank or tontine); the owner sees every purchase.
+    ...animalPurchases(d, farm.id).filter((p) => p.date && (owner || managerAccount(d.byId.money_accounts.get(p.account_id)))).map((p) => ['purchase', { ...p, created_at: p.row.created_at }]),
   ]
     .sort((a, b) => b[1].date.localeCompare(a[1].date) || b[1].created_at - a[1].created_at)
     .slice(0, 15);
@@ -138,6 +142,14 @@ function investmentRow(d, i, day) {
 // One line of the recent entries: what, how much, where.
 function recentRow(d, table, r) {
   const name = (tb, id) => (id ? rowName(d, tb, d.byId[tb].get(id)) : '');
+  // An animal or a batch bought: opens its page.
+  if (table === 'purchase') {
+    const animal = r.table === 'animals';
+    const label = `${t(animal ? 'money.animalBought' : 'money.batchBought')} · ${animal ? r.row.tag : r.row.code}`;
+    const paid = r.account_id ? ` · ${name('money_accounts', r.account_id)}` : '';
+    return `<a class="row" href="#/${animal ? 'animal' : 'batch'}/${esc(r.row.id)}"><span class="label">${esc(label)}<small>${esc(formatDate(r.date))}${esc(paid)}</small></span>
+    <span class="value">− ${esc(formatMoney(r.amount))}</span>${d.pending.has(r.row.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}</a>`;
+  }
   let what;
   let amount;
   let sign;

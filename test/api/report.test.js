@@ -72,6 +72,26 @@ describe('margins and the Sunday report', () => {
     expect(m.general).toMatchObject({ fixed: 30000, spent: 3000 });
   });
 
+  it('an animal bought: its price in the species margin, out of the account that paid, in the week spent', () => {
+    const rows = base();
+    rows.species.push({ id: 'goat', farm_id: F, name: 'Chèvre', group_name: 'small_ruminants', water_l_per_head: 0 });
+    rows.money_accounts.push({ id: 'owner', farm_id: F, name: 'Payé par le propriétaire', kind: 'owner_paid', opening_balance: 0 });
+    rows.animals = [
+      { id: 'g1', farm_id: F, tag: 'C26-01', species_id: 'goat', sex: 'female', origin: 'bought', status: 'present', purchase_date: '2026-11-24', purchase_cost: 25000, account_id: 'cash' },
+      { id: 'g2', farm_id: F, tag: 'C26-02', species_id: 'goat', sex: 'male', origin: 'bought', status: 'present', purchase_date: '2026-11-02', purchase_cost: 40000, account_id: 'owner' },
+      { id: 'g3', farm_id: F, tag: 'C26-03', species_id: 'goat', sex: 'female', origin: 'bought', status: 'present', purchase_date: '2026-12-02', purchase_cost: 30000, account_id: 'cash' }, // after the day
+    ];
+    const d = farmData(rows);
+    const m = Object.fromEntries(margins(d, farm, '2026-11-29').map((a) => [a.key, a]));
+    expect(m['species:goat']).toMatchObject({ purchase: 65000, costs: 65000 });
+    expect(m['species:broiler'].purchase).toBe(50000); // a batch without an account still counts in the margin
+    expect(managerCash(d, F, '2026-11-29')).toBe(60000 - 25000); // the owner's goat leaves the manager's cash alone
+    const r = weeklyReport(d, farm, '2026-11-29', t);
+    expect(r.text).toContain('Caisse espèces : 35 000 F');
+    // This week: 25 000 F for the goat (the owner's goat was bought earlier), no cash entry.
+    expect(r.text).toContain(t('report.spentWeek', { n: fmtMoney(25000) }));
+  });
+
   it('alerts and the report text', () => {
     const d = farmData(base());
     const r = weeklyReport(d, farm, '2026-11-29', t);

@@ -144,6 +144,14 @@ const notFuture = (date) => {
   const limit = new Date(Date.now() + 36 * 3600 * 1000).toISOString().slice(0, 10);
   return date > limit ? { code: 'future_date', message: 'This date is in the future' } : null;
 };
+// A bought animal's price goes with its date; only a bought animal has them.
+const purchaseProblem = (r) => {
+  const any = r.purchase_cost || r.purchase_date || r.account_id;
+  if (any && r.origin !== 'bought') return { code: 'not_bought', message: 'Only a bought animal has a purchase date, price and account' };
+  if (r.purchase_cost && !r.purchase_date) return { code: 'purchase_date_required', message: 'Give the day it was bought' };
+  if (r.purchase_date && r.birth_date && r.purchase_date < r.birth_date) return { code: 'bought_before_birth', message: 'It was bought before it was born' };
+  return null;
+};
 // A money row belongs to one activity: a species, a crop, or neither (General).
 const oneActivity = (r) => (r.species_id && r.crop_id ? { code: 'one_activity', message: 'Choose a species or a crop, not both' } : null);
 const unique = (col, code) => ({
@@ -335,6 +343,8 @@ export const TABLES = {
       age_at_arrival_days: R.int(0, 10000),
       initial_headcount: R.int(1, 1000000),
       purchase_cost: R.money(),
+      // Who paid: the money leaves this account (the owner's, a debt, or the cash).
+      account_id: ref('money_accounts'),
       status: R.enum(ENUMS.batch_status),
       note: R.text(500),
     },
@@ -362,6 +372,11 @@ export const TABLES = {
       // borrowed male): his name. Young with the same outside father are half-siblings.
       outside_father: R.text(60),
       origin: R.enum(ENUMS.origin),
+      // A bought animal: when, how much, and the account that paid. The price counts in
+      // the species' margin on that day and leaves that account (shared/money.js).
+      purchase_date: R.date(),
+      purchase_cost: R.money(),
+      account_id: ref('money_accounts'),
       line_colour_id: ref('collar_colours'),
       pen: R.text(40),
       status: R.enum(ENUMS.animal_status),
@@ -370,13 +385,14 @@ export const TABLES = {
     {
       required: ['tag', 'species_id', 'sex', 'origin', 'status'],
       defaults: { status: 'present', origin: 'born_here' },
+      money: ['purchase_cost'],
       indexes: ['farm_id', 'mother_id'],
       check: (r) =>
         (r.mother_id && r.mother_id === r.id) || (r.father_id && r.father_id === r.id) || (r.mother_id && r.mother_id === r.father_id)
           ? { code: 'own_parent', message: 'An animal can’t be its own parent' }
           : r.father_id && r.outside_father?.trim()
             ? { code: 'two_fathers', message: 'Choose a father on the farm or a father outside the farm, not both' }
-            : notFuture(r.birth_date),
+            : purchaseProblem(r) || notFuture(r.birth_date) || notFuture(r.purchase_date),
       siblings: unique('tag', 'tag_taken'),
     }
   ),

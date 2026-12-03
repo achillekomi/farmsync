@@ -7,7 +7,7 @@
 
 import { addDays, daysBetween, headcount, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf } from './livestock.js';
 import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit } from './stock.js';
-import { saleAmount, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold } from './money.js';
+import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold } from './money.js';
 import { cycleState, rainBetween, fuelStock, pumpings, labourByActivity } from './fieldwork.js';
 
 const rowsOf = (d, table, farmId) => (d.rows[table] || []).filter((r) => r.farm_id === farmId);
@@ -74,7 +74,7 @@ export function margins(d, farm, day) {
     if (NOT_A_COST.test(cat) || FEED_CATEGORY.test(cat)) continue;
     get(activityKey(c)).spent += c.amount;
   }
-  for (const b of rowsOf(d, 'batches', farm.id)) if (b.purchase_cost && (!b.arrival_date || b.arrival_date <= day)) get(`species:${b.species_id}`).purchase += b.purchase_cost;
+  for (const p of animalPurchases(d, farm.id)) if (!p.date || p.date <= day) get(`species:${p.species_id}`).purchase += p.amount;
   const costs = new Map();
   for (const m of rowsOf(d, 'stock_movements', farm.id).filter(upTo)) {
     if (m.type !== 'exit' || !(m.batch_id || m.animal_id)) continue;
@@ -229,7 +229,12 @@ export function weeklyReport(d, farm, day, t) {
   for (const b of balances(d, farm.id, day)) if (b.account.kind !== 'owner_paid' && (b.balance || b.account.kind === 'cash')) money.push(`${b.account.name} : ${fmtMoney(b.balance)}`);
   money.push(t('report.cash', { n: fmtMoney(managerCash(d, farm.id, day)) }));
   const salesWeek = rowsOf(d, 'sales', farm.id).filter(inWeek);
-  const spentWeek = [...rowsOf(d, 'cash_entries', farm.id).filter((c) => inWeek(c) && c.direction === 'out' && !OUTSIDE_CASH.includes(d.byId.money_accounts?.get(c.account_id)?.kind)), ...rowsOf(d, 'owner_expenses', farm.id).filter(inWeek)];
+  const spentWeek = [
+    ...rowsOf(d, 'cash_entries', farm.id).filter((c) => inWeek(c) && c.direction === 'out' && !OUTSIDE_CASH.includes(d.byId.money_accounts?.get(c.account_id)?.kind)),
+    ...rowsOf(d, 'owner_expenses', farm.id).filter(inWeek),
+    // Animals bought this week, paid by the manager or the owner (not on credit).
+    ...animalPurchases(d, farm.id).filter((p) => p.account_id && inWeek(p) && d.byId.money_accounts?.get(p.account_id)?.kind !== 'supplier_debt'),
+  ];
   money.push(t('report.salesWeek', { n: fmtMoney(salesWeek.reduce((n, s) => n + saleAmount(s), 0)), count: salesWeek.length }));
   money.push(t('report.spentWeek', { n: fmtMoney(spentWeek.reduce((n, c) => n + c.amount, 0)) }));
   const credits = receivables(d, farm.id, day).filter((r) => r.credit > 0);
