@@ -186,11 +186,12 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(b.locator('html')).toHaveAttribute('lang', 'fr');
   await shot(b, '03-manager-animals');
 
-  // ---------- Ewe: missing texts fall back to French, never to key names ----------
+  // ---------- Ewe: the screens switch to Ewe; a text not written yet shows French, never a key name ----------
   await tab(b, 'Compte');
   await b.getByRole('button', { name: 'Eʋegbe' }).click();
   await expect(b.locator('html')).toHaveAttribute('lang', 'ee');
-  await expect(b.locator('#tabbar')).toContainText('Animaux');
+  await expect(b.locator('#tabbar')).toContainText('Lãwo');
+  await expect(b.locator('#tabbar')).not.toContainText('Animaux');
   await expect(b.locator('#app')).not.toContainText(/\b(nav|sync|account|herd|enum)\.[a-z]/);
   await shot(b, '04-manager-ewe');
   await b.getByRole('button', { name: 'Français' }).click();
