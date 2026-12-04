@@ -112,6 +112,20 @@ npm run deploy
 
 Then open the Worker's URL and create the first admin.
 
+**Automatic deploys from GitHub.** The Worker `farmsync` is connected to this repository
+with Cloudflare Workers Builds (Worker → Settings → Builds): every merge into `main` runs
+`npx wrangler deploy` on Cloudflare, with no computer needed. The build shows as a check
+on the commit in GitHub. Builds for other branches stay off (Settings → Builds → Branch
+control): a Worker preview would reach the real database, like `preview_urls`. Migrations are never applied by it: `npm run db:remote` stays a
+manual step, with the owner's go-ahead.
+
+The Worker's name in the dashboard must stay `farmsync`, the `name` in `wrangler.toml`,
+or the build fails.
+
+**A new farm address** (e.g. `pama.efermes.com`): add it to `routes` and `APP_NAMES` in
+`wrangler.toml`; the deploy creates the custom domain (the zone `efermes.com` is on the
+same Cloudflare account).
+
 **Sign-in rate limit.** The Worker already locks an account for 15 minutes after 5 wrong
 attempts (doubling after each new lock) and an IP after 30. If the app is served from your
 own domain on Cloudflare, also add a rate limiting rule (Security → WAF → Rate limiting
