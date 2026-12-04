@@ -9,6 +9,7 @@ import { addDays, daysBetween, headcount, isActiveBatch, isPresent, careDue, bir
 import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit, eggItem } from './stock.js';
 import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold } from './money.js';
 import { cycleState, rainBetween, fuelStock, pumpings, labourByActivity } from './fieldwork.js';
+import { weatherAlerts, weatherText } from './weather.js';
 
 const rowsOf = (d, table, farmId) => (d.rows[table] || []).filter((r) => r.farm_id === farmId);
 const round = (n, p = 100) => Math.round(n * p) / p;
@@ -190,6 +191,8 @@ export function herdSummary(d, farmId, from, to) {
 export function alertsOf(d, farm, day, t) {
   const out = [];
   const add = (text, href = null, level = 'bad') => out.push({ level, text, href });
+  // Heavy rain, strong wind or heat forecast for today or tomorrow at the farm.
+  for (const w of weatherAlerts(d, farm, day)) add(weatherText(w, t, fmtNumber, fmtDate), null, 'warn');
   const cash = managerCash(d, farm.id, day);
   if (farm.cash_alert_threshold != null && cash < farm.cash_alert_threshold) add(t('report.a.cash', { n: fmtMoney(cash), min: fmtMoney(farm.cash_alert_threshold) }), '#/money');
   for (const r of receivables(d, farm.id, day).filter((x) => x.alert)) add(t('report.a.credit', { name: r.customer.name, n: fmtMoney(r.credit) }), `#/customer/${r.customer.id}`, 'warn');

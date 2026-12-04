@@ -173,6 +173,9 @@ export const TABLES = {
     cols: {
       name: R.text(120, { min: 1 }),
       location: R.text(120), // the locality, e.g. "Badja"
+      // The farm's position (decimal degrees) for the weather forecast (shared/weather.js).
+      latitude: R.num(-90, 90, { decimals: 5 }),
+      longitude: R.num(-180, 180, { decimals: 5 }),
       default_language: R.enum(LANGS),
       timezone: R.enum(['Africa/Lome']),
       area_ha: R.num(0, 100000),
@@ -827,6 +830,27 @@ export const TABLES = {
     permissions: { admin: 'r', owner: 'r' },
     visibleTo: ['admin', 'owner'],
     indexes: ['farm_id', 'row_id'],
+  },
+
+  // The weather forecast of each day at the farm's position (Open-Meteo), written by
+  // the server every evening (src/weather.js); read by everyone on the farm, for the
+  // weather alerts (shared/weather.js). id = <farm id>-<YYYY-MM-DD>.
+  weather_forecasts: {
+    scope: 'farm_id',
+    serverManaged: true,
+    cols: {
+      farm_id: R.id(),
+      date: R.date(),
+      rain_mm: R.num(0, 10000),
+      rain_chance: R.num(0, 1, { percent: true }),
+      wind_kmh: R.num(0, 1000),
+      gust_kmh: R.num(0, 1000),
+      temp_max_c: R.num(-100, 100),
+      temp_min_c: R.num(-100, 100),
+      weather_code: R.int(0, 1000),
+    },
+    permissions: { admin: 'r', owner: 'r', manager: 'r', viewer: 'r' },
+    indexes: ['farm_id'],
   },
 
   // Photo and file metadata. The bytes live in R2 under att/<id>; `uploaded` is set

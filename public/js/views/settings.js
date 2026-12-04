@@ -15,6 +15,7 @@ import { formatNumber } from '../format.js';
 // Farm settings, in the order and groups the owner thinks of them.
 const SECTIONS = [
   ['general', ['name', 'location', 'area_ha', 'owner_name', 'manager_name', 'default_language']],
+  ['weather', ['latitude', 'longitude']],
   ['water', ['water_source', 'pump_type', 'tank_count', 'tank_capacity_l', 'livestock_water_share']],
   ['alerts', ['cash_alert_threshold', 'fuel_alert_threshold_l', 'usage_alert_ratio', 'laying_alert_threshold', 'egg_weight_kg']],
   ['report', ['report_recipients', 'report_from']],
@@ -90,17 +91,38 @@ export function settingsView(d, farmId, table, content) {
       (b.onclick = () => {
         // Only what this role may change (the report's sender address is the admin's).
         const cols = SECTIONS.find(([k]) => k === b.dataset.section)[1].filter((c) => !hidden.includes(c) && canWriteCol('farms', role, c));
-        formSheet(
+        const weather = b.dataset.section === 'weather';
+        const sh = formSheet(
           t(`settings.section.${b.dataset.section}`),
-          cols.map((c) => fieldHtml(d, 'farms', c, farm[c], farmId)).join(''),
+          cols.map((c) => fieldHtml(d, 'farms', c, farm[c], farmId)).join('') +
+            (weather ? `<button class="btn quiet block" type="button" style="margin:0 0 10px" data-here>${icon('pin')}${esc(t('weather.here'))}</button><p class="hint" style="margin:0 4px 14px">${esc(t('weather.hint'))}</p>` : ''),
           t('common.save'),
           async (f) => {
             const fields = readFields('farms', cols, f, farm);
             if (Object.keys(fields).length) await mutate('farms', farmId, fields);
             closeSheet();
-            toast(t('settings.saved'));
+            toast(t(weather && fields.latitude != null ? 'weather.saved' : 'settings.saved'));
           }
         );
+        // "Use my position": the phone's GPS, standing on the farm.
+        const here = $('[data-here]', sh);
+        if (here)
+          here.onclick = () => {
+            if (!navigator.geolocation) return toast(t('weather.noGps'));
+            here.disabled = true;
+            navigator.geolocation.getCurrentPosition(
+              (p) => {
+                here.disabled = false;
+                $('[name=latitude]', sh).value = p.coords.latitude.toFixed(5);
+                $('[name=longitude]', sh).value = p.coords.longitude.toFixed(5);
+              },
+              () => {
+                here.disabled = false;
+                toast(t('weather.noGps'));
+              },
+              { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 }
+            );
+          };
       })
   );
 }
