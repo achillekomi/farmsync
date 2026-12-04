@@ -85,7 +85,7 @@ export const ENUMS = {
   animal_status: ['present', 'sold', 'dead', 'culled', 'consumed_or_given'],
   // Sales lower the headcount from the sales table (money), so they are not events here;
   // the owner's control weighings have their own table.
-  event_type: ['birth', 'death', 'illness', 'vaccine', 'deworming', 'care', 'weighing', 'purchase', 'culling', 'consumed_or_given'],
+  event_type: ['birth', 'death', 'illness', 'vaccine', 'deworming', 'care', 'weighing', 'purchase', 'culling', 'consumed_or_given', 'headcount'],
   check_result: ['ok', 'refused'],
   // Stock ledger: levels are always computed from these rows (shared/stock.js).
   stock_type: ['entry', 'exit', 'opening_inventory', 'loss', 'count', 'consumed_or_given'],
@@ -106,7 +106,7 @@ export const ENUMS = {
 export const USEFUL_LIFE = { building: 10, tools: 5, water_energy: 5, breeding_animals: 4, plantation: 10, vehicle: 5, other: 3 };
 
 // Events that need a number of heads, and those that must say which animal or batch.
-export const COUNT_EVENTS = ['birth', 'death', 'purchase', 'culling', 'consumed_or_given'];
+export const COUNT_EVENTS = ['birth', 'death', 'purchase', 'culling', 'consumed_or_given', 'headcount'];
 
 // Formula percentage columns, in the order of the ingredient list.
 export const FORMULA_COLS = ENUMS.ingredient.map((i) => `pct_${i}`);
@@ -132,7 +132,7 @@ export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings',
 export const SCALE_READ_COLS = ['read_kg', 'read_status', 'read_at', 'read_tries'];
 
 // Records photos can be added to (a receipt, a bag on the scale…).
-export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'correction_requests', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'owner_expenses', 'investments', 'harvests', 'fuel_log', 'payments'];
+export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'egg_collections', 'correction_requests', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'owner_expenses', 'investments', 'harvests', 'fuel_log', 'payments'];
 
 // Business records: the manager adds them and never changes them afterwards (he
 // reports an error instead); the owner and the admin correct and delete, with history.

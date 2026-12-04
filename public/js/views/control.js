@@ -14,7 +14,7 @@ import { ENUMS } from '../../shared/tables.js';
 import { addDays, isActiveBatch, isPresent } from '../../shared/livestock.js';
 import { feedControl, bagsOf, bagState, handoverPlan, nextBagNumber, BAG_KG } from '../../shared/stock.js';
 import { controlFarms, movementSheet, movementDetail, qtyText } from './stock.js';
-import { controlSheet, eventDetail } from './herd.js';
+import { controlSheet, eventDetail, eggDetail } from './herd.js';
 import { ui } from './animals.js';
 
 // Four weeks back: last Saturday's control and anything left from the ones before.
@@ -80,6 +80,20 @@ function alertText(d, a) {
         planned: formatNumber(a.planned),
         gap: a.pct,
       });
+    case 'side_exit': {
+      const what = [t(a.noPhoto ? 'fc.noPhoto' : 'fc.withPhoto'), a.noNote ? t('fc.noNote') : a.movement.note].join(' · ');
+      return t('fc.side_exit', { type: t(`stock.type.${a.movement.type}`), qty: qtyText(d, a.movement), item: item(a.movement.item_id), what });
+    }
+    case 'broken_no_photo':
+      return t('fc.broken_no_photo', { n: formatNumber(a.collection.eggs_broken), name: a.row?.code || '?' });
+    case 'headcount_gap':
+      return t('fc.headcount_gap', { name: a.row.code, n: formatNumber(a.counted), expected: formatNumber(a.expected), gap: a.gap > 0 ? `+${a.gap}` : a.gap });
+    case 'late_entry':
+      return t('fc.late_entry', { what: lateWhat(d, a), date: formatDate(a.row.date), n: a.late });
+    case 'count_due':
+      return t(a.last ? 'fc.count_due' : 'fc.count_never', { item: a.item.name, date: formatDate(a.last) });
+    case 'headcount_due':
+      return t(a.last ? 'fc.headcount_due' : 'fc.headcount_never', { name: a.row.code, date: formatDate(a.last) });
     case 'weighing_gap':
       return t('fc.weighing_gap', { name: a.target === 'batches' ? a.row.code : a.row.tag, gap: a.gap > 0 ? `+${a.gap}` : a.gap });
     case 'scale_gap':
@@ -95,12 +109,27 @@ function alertText(d, a) {
       return t(`fc.${a.code}`, { n: a.bag, left: formatNumber(Math.abs(a.left)), taken: formatNumber(a.taken) });
   }
 }
+// What an entry recorded late was: "Mort (B-01)", "Perte : 2 sacs d'aliment"…
+function lateWhat(d, a) {
+  const r = a.row;
+  if (a.table === 'livestock_events') return `${t(`enum.${r.type}`)} (${(r.batch_id ? d.byId.batches.get(r.batch_id)?.code : d.byId.animals.get(r.animal_id)?.tag) || '?'})`;
+  if (a.table === 'stock_movements') return `${t(`stock.type.${r.type}`)} : ${qtyText(d, r)} ${d.byId.items.get(r.item_id)?.name || ''}`;
+  return t('fc.lateEggs', { name: d.byId.batches.get(r.batch_id)?.code || '?' });
+}
 const alertRow = (d, a, key) =>
   `<button class="row" data-alert="${esc(key)}"><span class="label">${esc(alertText(d, a))}<small>${esc(formatDate(a.date))}</small></span>${icon('alert')}${icon('chev')}</button>`;
 
 function openAlert(d, a) {
   if (!a) return;
   if (a.movement) return movementDetail(d, a.movement);
+  if (a.collection) return eggDetail(d, a.collection);
+  if (a.code === 'late_entry') {
+    if (a.table === 'stock_movements') return movementDetail(d, a.row);
+    if (a.table === 'livestock_events') return eventDetail(d, a.row);
+    return eggDetail(d, a.row);
+  }
+  if (a.code === 'count_due') return (location.hash = `#/item/${a.item.id}`);
+  if (a.code === 'headcount_due') return (location.hash = `#/batch/${a.row.id}`);
   if (a.event) return eventDetail(d, a.event);
   if (a.code === 'count_gap') return (location.hash = `#/item/${a.item.id}`);
   if (a.target === 'batches' && (a.code === 'ration_low' || a.code === 'ration_high')) return (location.hash = `#/batch/${a.row.id}`);

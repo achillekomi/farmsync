@@ -12,11 +12,11 @@ import { mutate, uuid } from '../sync.js';
 import { can, ENUMS, COUNT_EVENTS } from '../../shared/tables.js';
 import {
   headcount, animalStatus, stageAt, rationToday, careDue, growthCheck, CARE_PHOTO_TYPES, scaleCheck, withdrawalUntil, lastWeighing, compareControl, birthsToRegister, eventsOf, nextTag,
-  likelyFather, lineColour, eggStats, matingState, outsideFathers, broodsOf, plotOf,
+  likelyFather, lineColour, eggStats, matingState, outsideFathers, broodsOf, plotOf, brokenNeedsPhoto, headcountGap, BROKEN_PHOTO_FROM,
 } from '../../shared/livestock.js';
 import { newRecord, editRecord, detailRows } from '../ui/record.js';
 import { displayValue, rowName } from '../ui/fields.js';
-import { photosHtml, wirePhotos, addPhotos } from '../ui/photos.js';
+import { photosHtml, wirePhotos, addPhotos, proofHtml, wireProof } from '../ui/photos.js';
 import { deleteSheet, historyHtml } from './history.js';
 import { reportsBlockHtml, wireReports } from './reports.js';
 import { matingSheet } from './breeding.js';
@@ -151,6 +151,7 @@ export function herdView(d, target, id, content) {
   if (weigh) weigh.onclick = () => eventSheet(d, target, row, 'weighing');
   $$('[data-care]', content).forEach((b) => (b.onclick = () => careSheet(d, target, row, b.dataset.care)));
   $$('[data-event-id]', content).forEach((b) => (b.onclick = () => eventDetail(d, d.byId.livestock_events.get(b.dataset.eventId))));
+  $$('[data-egg-id]', content).forEach((b) => (b.onclick = () => eggDetail(d, d.byId.egg_collections.get(b.dataset.eggId))));
   on('[data-delete]', () =>
     deleteSheet(target, id, isBatch ? row.code : row.tag, () => {
       toast(t('herd.deleted'));
@@ -181,7 +182,11 @@ const editOptions = (target, col) =>
 // One line of the event list: date, what, how many, details.
 function eventRow(d, e) {
   const bits = [];
-  if (e.count) bits.push(t('herd.nHeads', { n: formatNumber(e.count) }));
+  const b = e.type === 'headcount' && e.batch_id ? d.byId.batches.get(e.batch_id) : null;
+  if (b) {
+    const g = headcountGap(d, b, e);
+    bits.push(t('herd.headcountLine', { n: formatNumber(g.counted), expected: formatNumber(g.expected), gap: g.gap > 0 ? `+${g.gap}` : g.gap }));
+  } else if (e.count) bits.push(t('herd.nHeads', { n: formatNumber(e.count) }));
   if (e.average_weight_kg) bits.push(t('herd.kgEach', { n: formatNumber(e.average_weight_kg) }));
   if (e.health_plan_id) bits.push(d.byId.health_plan.get(e.health_plan_id)?.intervention || '');
   if (e.disease_id) bits.push(rowName(d, 'diseases', d.byId.diseases.get(e.disease_id)));
@@ -205,8 +210,26 @@ function controlRow(d, target, row, c) {
 
 function eggRow(d, batch, heads, e) {
   const s = eggStats(d, batch, heads, e);
-  return `<div class="row"><span class="label">${esc(formatDate(e.date))}<small>${esc(t('eggs.line', { good: s.good, broken: e.eggs_broken || 0, trays: s.trays }))}</small></span>
-    <span class="value">${s.rate !== null ? esc(t('eggs.rate', { pct: Math.round(s.rate * 100) })) : ''}</span></div>`;
+  const photo = d.attachments.some((a) => a.parent_table === 'egg_collections' && a.parent_id === e.id);
+  return `<button class="row" data-egg-id="${esc(e.id)}"><span class="label">${esc(formatDate(e.date))}${photo ? ` ${icon('camera')}` : ''}<small>${esc(t('eggs.line', { good: s.good, broken: e.eggs_broken || 0, trays: s.trays }))}</small></span>
+    <span class="value">${s.rate !== null ? esc(t('eggs.rate', { pct: Math.round(s.rate * 100) })) : ''}</span>${icon('chev')}</button>`;
+}
+
+// A collection: its numbers, the photo of the broken eggs, reports and history.
+export function eggDetail(d, e) {
+  if (!e) return;
+  const cols = ['date', 'eggs_collected', 'eggs_broken', 'note'].filter((c) => e[c] !== null && e[c] !== undefined && e[c] !== '');
+  const sh = openSheet(
+    `<h3>${esc(t('eggs.title'))}, ${esc(formatDate(e.date))}</h3>
+     <div class="card rows">${detailRows(d, 'egg_collections', e, cols)}</div>
+     <p class="hint" style="margin:10px 4px 0">${esc(t('herd.createdBy', { who: userName(d, e.created_by), when: relTime(e.created_at) }))}</p>
+     ${photosHtml(d, 'egg_collections', e.id, e.farm_id)}
+     ${reportsBlockHtml(d, 'egg_collections', e.id, e.farm_id)}
+     ${historyHtml(d, 'egg_collections', e.id)}`
+  );
+  $$('[data-edit]', sh).forEach((b) => (b.onclick = () => editRecord(d, 'egg_collections', e, [[b.dataset.edit]])));
+  wirePhotos(d, sh, 'egg_collections', e);
+  wireReports(d, sh, 'egg_collections', e);
 }
 
 function familyHtml(d, row, young, matings) {
@@ -260,6 +283,8 @@ function eventFields(d, target, row, type) {
       return [date, ['average_weight_kg', { required: true }], ...(heads ? [['count', { label: t('event.weighedCount') }]] : []), ['note']];
     case 'purchase':
       return [date, count(t('event.boughtCount')), ['cost'], ['note']];
+    case 'headcount':
+      return [date, ['count', { required: true, label: t('event.countedHeads'), hint: t('event.countedHint') }], ['note']];
     default: // culling, consumed or given
       return [date, ...(heads ? [count()] : []), ['note']];
   }
@@ -267,7 +292,7 @@ function eventFields(d, target, row, type) {
 
 // Which kinds of event make sense here: births only on a female.
 function eventTypes(target, row) {
-  return ENUMS.event_type.filter((ty) => (ty === 'birth' ? target === 'animals' && row.sex === 'female' : ty === 'purchase' ? target === 'batches' : true));
+  return ENUMS.event_type.filter((ty) => (ty === 'birth' ? target === 'animals' && row.sex === 'female' : ty === 'purchase' || ty === 'headcount' ? target === 'batches' : true));
 }
 
 function eventChooser(d, target, row) {
@@ -454,13 +479,27 @@ export function controlSheet(d, target, row) {
   });
 }
 
+// A collection. More than BROKEN_PHOTO_FROM broken eggs: the manager photographs them
+// (a broken egg leaves the stock with no other trace); the owner may.
 function eggSheet(d, batch) {
+  const mustProve = !can('egg_collections', roleOn(batch.farm_id), 'update');
+  const held = { file: null };
+  const label = t('eggs.brokenPhoto');
   newRecord(d, {
     table: 'egg_collections',
     farmId: batch.farm_id,
     title: t('eggs.titleFor', { code: batch.code }),
     fields: [['date', { value: today() }], ['eggs_collected'], ['eggs_broken'], ['note']],
     fixed: { batch_id: batch.id },
+    extra: proofHtml(label, t(mustProve ? 'eggs.brokenHint' : 'eggs.brokenOptional', { n: BROKEN_PHOTO_FROM })),
+    mount: (sh) => wireProof(sh, held, label),
+    prepare: (f, row) => {
+      if (mustProve && brokenNeedsPhoto(row) && !held.file) throw Object.assign(new Error('photo'), { code: 'broken_photo_required', n: BROKEN_PHOTO_FROM });
+      return held.file && row.eggs_broken > 0 ? [held.file] : [];
+    },
+    after: async (id, row, files) => {
+      if (files?.length) await addPhotos('egg_collections', { id, farm_id: batch.farm_id }, files, null);
+    },
     saved: t('eggs.saved'),
   });
 }

@@ -5,8 +5,8 @@
 //
 // `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
 
-import { addDays, daysBetween, headcount, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto, layingCheck, broodState, mortalityCheck, deathsWithoutPhoto } from './livestock.js';
-import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit, eggItem } from './stock.js';
+import { addDays, daysBetween, headcount, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto, layingCheck, broodState, mortalityCheck, deathsWithoutPhoto, brokenCheck } from './livestock.js';
+import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit, eggItem, LATE_ENTRY_DAYS } from './stock.js';
 import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold } from './money.js';
 import { cycleState, rainBetween, fuelStock, pumpings, fuelControl, labourByActivity } from './fieldwork.js';
 import { weatherAlerts, weatherText } from './weather.js';
@@ -214,7 +214,10 @@ export function alertsOf(d, farm, day, t) {
     else if (deaths && target === 'batches') add(t('report.a.deaths', { name, n: deaths }), href, 'warn');
     const lay = target === 'batches' ? layingCheck(d, farm, row, day) : null;
     if (lay?.drop) add(t('report.a.layingDrop', { name, pct: lay.pct, before: lay.before }), href, 'warn');
+    else if (lay?.slide) add(t('report.a.layingSlide', { name, pct: lay.pct, best: lay.best }), href, 'warn');
     else if (lay?.low) add(t('report.a.layingLow', { name, pct: lay.pct, min: Math.round(farm.laying_alert_threshold * 100) }), href, 'warn');
+    const broken = target === 'batches' ? brokenCheck(d, row, day) : null;
+    if (broken?.alert) add(t('report.a.eggsBroken', { name, n: fmtNumber(broken.broken), pct: fmtNumber(broken.pct), collected: fmtNumber(broken.collected) }), href, 'warn');
     if (target === 'animals') {
       const b = birthsToRegister(d, row, day);
       if (b?.late) add(t('report.a.births', { name, n: b.missing }), href, 'warn');
@@ -262,9 +265,30 @@ export function alertsOf(d, farm, day, t) {
     add(t('report.a.countGap', { date: fmtDate(p.to.date), used: fmtNumber(p.used), expected: fmtNumber(p.expected), pct: p.gapPct }), '#/water', 'warn');
   for (const c of rowsOf(d, 'crop_cycles', farm.id).filter((x) => x.status === 'in_progress'))
     if (cycleState(d, c, day).late) add(t('report.a.harvest', { name: c.code }), `#/cycle/${c.id}`, 'warn');
+  // Animals and products sold well under their reference price this week (the eggs
+  // have their own follow-up of sales and prices).
+  for (const x of lowPriceSales(d, farm.id, addDays(day, -6), day))
+    add(t('report.a.priceLow', { item: x.item.name, price: fmtMoney(x.sale.unit_price), ref: fmtMoney(x.item.reference_price), pct: x.pct, date: fmtDate(x.sale.date) }), null, 'warn');
   const reports = rowsOf(d, 'correction_requests', farm.id).filter((r) => r.status === 'open').length;
   if (reports) add(t('report.a.reports', { n: reports }), '#/reports', 'warn');
   return out;
+}
+
+// A sale this far under the item's reference price (same unit) is an alert (20 %).
+export const PRICE_GAP = 20;
+// Sales between `from` and `to` under the reference price of their item: the eggs are
+// left out. [{ sale, item, pct (negative) }]
+export function lowPriceSales(d, farmId, from, to) {
+  const eggs = eggItem(d, farmId)?.id;
+  const out = [];
+  for (const s of rowsOf(d, 'sales', farmId)) {
+    if (s.date < from || s.date > to || s.item_id === eggs || s.unit_price == null) continue;
+    const item = d.byId.items.get(s.item_id);
+    if (!item?.reference_price || (s.unit_id || null) !== (item.usual_unit_id || null)) continue;
+    const pct = Math.round(((s.unit_price - item.reference_price) / item.reference_price) * 100);
+    if (pct < -PRICE_GAP) out.push({ sale: s, item, pct });
+  }
+  return out.sort((a, b) => b.sale.date.localeCompare(a.sale.date));
 }
 
 // ---------- the Sunday report ----------
@@ -330,6 +354,11 @@ export function weeklyReport(d, farm, day, t) {
     fcCount(['weighing_no_photo', 'scale_unreadable']) && t('report.scaleNoProof', { n: fcCount(['weighing_no_photo', 'scale_unreadable']) }),
     fcCount(['count_gap']) && t('report.countGaps', { n: fcCount(['count_gap']) }),
     fcCount(['bag_over', 'bag_empty_unexplained', 'bag_full_used', 'bag_other_feed']) && t('report.bagProblems', { n: fcCount(['bag_over', 'bag_empty_unexplained', 'bag_full_used', 'bag_other_feed']) }),
+    fcCount(['side_exit']) && t('report.sideExits', { n: fcCount(['side_exit']) }),
+    fcCount(['broken_no_photo']) && t('report.brokenNoPhoto', { n: fcCount(['broken_no_photo']) }),
+    ...fc.filter((a) => a.code === 'headcount_gap').map((a) => t('report.headcountGap', { name: a.row.code, n: fmtNumber(a.counted), expected: fmtNumber(a.expected), gap: a.gap > 0 ? `+${a.gap}` : a.gap })),
+    fcCount(['late_entry']) && t('report.lateEntries', { n: fcCount(['late_entry']), days: LATE_ENTRY_DAYS }),
+    fcCount(['count_due', 'headcount_due']) && t('report.countsDue', { n: fcCount(['count_due', 'headcount_due']) }),
   ].filter(Boolean);
   const given = rowsOf(d, 'stock_movements', farm.id).filter((m) => inWeek(m) && m.type === 'exit' && isFeed(d.byId.items?.get(m.item_id))).reduce((n, m) => n + (toKg(d, m.unit_id, m.quantity) || 0), 0);
   S(t('report.s.feed'), [t('report.feedGiven', { n: fmtNumber(round(given, 10)) }), ...(feedLines.length ? feedLines : [t('report.feedOk')])]);

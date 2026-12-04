@@ -173,6 +173,13 @@ export const fr = {
   'eggs.line': '{good} bons, {broken} cassés ou sales, {trays} plateau(x)',
   'eggs.rate': '{pct} % des poules',
   'eggs.saved': 'Ramassage enregistré',
+  'eggs.brokenPhoto': 'Photo des œufs cassés',
+  'eggs.brokenHint': 'Plus de {n} œufs cassés : photographiez-les. Le propriétaire la verra.',
+  'eggs.brokenOptional': 'Photo des œufs cassés (facultative pour vous).',
+  'err.broken_photo_required': 'Plus de {n} œufs cassés : prenez-les en photo',
+  'event.countedHeads': 'Têtes comptées',
+  'event.countedHint': 'Comptez les animaux un par un. L’appli compare avec le nombre calculé.',
+  'herd.headcountLine': '{n} comptées, {expected} calculées ({gap})',
 
   'breeding.title': 'Reproduction',
   'breeding.hint': 'Vérifier un couple, accouplements, naissances attendues, mâles',
@@ -295,6 +302,7 @@ export const fr = {
   'enum.weighing': 'Pesée',
   'enum.purchase': 'Achat d’animaux',
   'enum.culling': 'Réforme',
+  'enum.headcount': 'Comptage des têtes',
   'enum.ok': 'Autorisé',
   // Broods (eggs set to hatch)
   'brood.title': 'Couvées',
@@ -546,6 +554,13 @@ export const en = {
   'eggs.line': '{good} good, {broken} broken or dirty, {trays} tray(s)',
   'eggs.rate': '{pct} % of hens',
   'eggs.saved': 'Collection saved',
+  'eggs.brokenPhoto': 'Photo of the broken eggs',
+  'eggs.brokenHint': 'More than {n} broken eggs: take a photo of them. The owner will see it.',
+  'eggs.brokenOptional': 'Photo of the broken eggs (optional for you).',
+  'err.broken_photo_required': 'More than {n} broken eggs: take a photo of them',
+  'event.countedHeads': 'Heads counted',
+  'event.countedHint': 'Count the animals one by one. The app compares with the computed number.',
+  'herd.headcountLine': '{n} counted, {expected} computed ({gap})',
 
   'breeding.title': 'Breeding',
   'breeding.hint': 'Check a couple, matings, expected births, males',
@@ -668,6 +683,7 @@ export const en = {
   'enum.weighing': 'Weighing',
   'enum.purchase': 'Animals bought',
   'enum.culling': 'Culling',
+  'enum.headcount': 'Head count',
   'enum.ok': 'Allowed',
   // Broods (eggs set to hatch)
   'brood.title': 'Broods',
