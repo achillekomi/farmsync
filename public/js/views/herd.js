@@ -278,11 +278,13 @@ export function eventSheet(d, target, row, type, values = {}) {
   // A vaccine or a deworming: a photo of the product (vial, box) as proof. A weighing:
   // a photo of each animal on the scale (the server reads the weight for the owner).
   // The manager must take them; the owner may.
+  // A death: a photo of the dead animals, so the owner sees them from afar.
   const weighing = type === 'weighing';
-  const proof = weighing || CARE_PHOTO_TYPES.includes(type);
+  const death = type === 'death';
+  const proof = weighing || death || CARE_PHOTO_TYPES.includes(type);
   const mustProve = proof && !can('livestock_events', roleOn(row.farm_id), 'update');
   const held = { files: [] };
-  const slotText = () => (weighing ? (held.files.length ? t('event.scalePhotos', { n: held.files.length }) : t('event.scalePhoto')) : t('event.photo'));
+  const slotText = () => (weighing ? (held.files.length ? t('event.scalePhotos', { n: held.files.length }) : t('event.scalePhoto')) : death ? t('event.deathPhoto') : t('event.photo'));
   const showHeld = (sh) => {
     const slot = $('[data-kind=proof]', sh);
     if (!slot) return;
@@ -297,7 +299,7 @@ export function eventSheet(d, target, row, type, values = {}) {
       slot.prepend(img);
     }
   };
-  const hint = weighing ? (mustProve ? 'event.scaleHint' : 'event.scaleOptional') : mustProve ? 'event.photoHint' : 'event.photoOptional';
+  const hint = weighing ? (mustProve ? 'event.scaleHint' : 'event.scaleOptional') : death ? (mustProve ? 'event.deathPhotoHint' : 'event.deathPhotoOptional') : mustProve ? 'event.photoHint' : 'event.photoOptional';
   newRecord(d, {
     table: 'livestock_events',
     farmId: row.farm_id,
@@ -322,7 +324,7 @@ export function eventSheet(d, target, row, type, values = {}) {
       showHeld(sh);
     },
     prepare: () => {
-      if (mustProve && !held.files.length) throw Object.assign(new Error('photo'), { code: weighing ? 'scale_photo_required' : 'care_photo_required' });
+      if (mustProve && !held.files.length) throw Object.assign(new Error('photo'), { code: weighing ? 'scale_photo_required' : death ? 'death_photo_required' : 'care_photo_required' });
       return held.files;
     },
     saved: t('event.saved'),

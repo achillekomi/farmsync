@@ -214,6 +214,11 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await addEvent(b, 'Mort', async (s) => {
     await s.locator('input[name=count]').fill('3');
     await s.locator('select[name=disease_id]').selectOption({ label: 'Coup de chaleur' });
+    // The owner sees the dead animals: the manager must photograph them.
+    await s.getByRole('button', { name: 'Continuer' }).click();
+    await expect(s.locator('.form-error')).toHaveText('Prenez la photo des animaux morts');
+    await s.locator('input[data-proof]').setInputFiles(bigImage());
+    await expect(s.locator('.photo-slot.done')).toHaveCount(1);
   });
   await expect(b.locator('[data-heads]')).toHaveText('197');
   // A weighing needs a photo of the animal on the scale (the server reads the weight).
@@ -229,7 +234,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(b.locator('.tile[data-att] .badge')).toHaveText('Pas envoyé');
   await expect(badge(b)).toHaveText(/Hors ligne, [1-9]\d* en attente/);
   const waiting = Number(await badge(b).getAttribute('data-waiting'));
-  expect(waiting).toBe(6); // death, weighing, 2 × (photo details, photo bytes)
+  expect(waiting).toBe(8); // death, weighing, 3 × (photo details, photo bytes)
   // The manager can't change the batch: no editable rows, no delete, and no result (the owner's).
   await expect(b.locator('[data-edit]')).toHaveCount(0);
   await expect(b.locator('[data-money]')).toHaveCount(0);
@@ -254,7 +259,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(b.locator('#title')).toHaveText('Lot PC-2026-01');
   await expect(b.locator('[data-heads]')).toHaveText('197');
   await expect(b.locator('[data-event-id]', { hasText: 'Mort' })).toContainText('Coup de chaleur');
-  await expect(badge(b)).toHaveText(/Hors ligne, 6 en attente/);
+  await expect(badge(b)).toHaveText(/Hors ligne, 8 en attente/);
 
   // Signing out is refused while work is unsent.
   await tab(b, 'Compte');

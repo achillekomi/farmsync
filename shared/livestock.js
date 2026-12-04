@@ -258,6 +258,13 @@ export function caresDoneLate(d, farmId, from, to) {
 // Vaccines and deworming done without a photo of the product (the manager takes one;
 // the server keeps a care without it and the owner sees it).
 export const CARE_PHOTO_TYPES = ['vaccine', 'deworming'];
+// Deaths declared without a photo of the dead animals (the manager must take one).
+export function deathsWithoutPhoto(d, farmId, from, to) {
+  const withPhoto = new Set((d.rows.attachments || []).filter((a) => a.parent_table === 'livestock_events').map((a) => a.parent_id));
+  return d.rows.livestock_events
+    .filter((e) => e.farm_id === farmId && e.type === 'death' && e.date >= from && e.date <= to && !withPhoto.has(e.id))
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
 export function caresWithoutPhoto(d, farmId, from, to) {
   const withPhoto = new Set((d.rows.attachments || []).filter((a) => a.parent_table === 'livestock_events').map((a) => a.parent_id));
   return d.rows.livestock_events
@@ -327,6 +334,31 @@ export function scaleChecks(d, farmId, from, to) {
 export function withdrawalUntil(d, target, row, day) {
   const dates = eventsOf(d, target, row.id).map((e) => e.withdrawal_until).filter((x) => x && x >= day);
   return dates.sort().pop() || null;
+}
+
+// Abnormal mortality in a batch: one day with at least DEATH_SPIKE of its heads dead
+// (counted at the start of that day), or DEATH_WEEK over the last 7 days; never below
+// DEATH_MIN dead, so a few chicks don't raise an alarm. Returns the worst day too.
+export const DEATH_SPIKE = 0.01;
+export const DEATH_WEEK = 0.03;
+export const DEATH_MIN = 3;
+export function mortalityCheck(d, batch, day) {
+  const from = addDays(day, -7);
+  const byDay = new Map();
+  for (const e of eventsOf(d, 'batches', batch.id)) if (e.type === 'death' && e.date > from && e.date <= day) byDay.set(e.date, (byDay.get(e.date) || 0) + (e.count || 0));
+  if (!byDay.size) return null;
+  let spike = null;
+  for (const [date, n] of [...byDay].sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))) {
+    const before = headcountOn(d, batch, addDays(date, -1));
+    if (n >= DEATH_MIN && before > 0 && n / before >= DEATH_SPIKE) {
+      spike = { date, n, pct: Math.round((n / before) * 1000) / 10 };
+      break;
+    }
+  }
+  const week = [...byDay.values()].reduce((a, b) => a + b, 0);
+  const start = headcountOn(d, batch, from);
+  const weekHigh = week >= DEATH_MIN && start > 0 && week / start >= DEATH_WEEK;
+  return { week, weekPct: start > 0 ? Math.round((week / start) * 1000) / 10 : null, spike, abnormal: !!spike || weekHigh };
 }
 
 export function deathsSince(d, target, row, day, days = 7) {
