@@ -127,7 +127,7 @@ const name = (max = 80) => R.text(max, { min: 1 });
 const ref = (table) => R.id({ ref: table });
 
 // Records the manager's report of a mistake can point to. Grows with each business table.
-export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'broods', 'batch_moves', 'stock_movements', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'crop_cycles', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments'];
+export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'broods', 'batch_moves', 'stock_movements', 'town_trips', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'crop_cycles', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments'];
 // What the server reads on a photo of the scale (src/scale.js): owner's control only.
 export const SCALE_READ_COLS = ['read_kg', 'read_status', 'read_at', 'read_tries'];
 
@@ -642,6 +642,35 @@ export const TABLES = {
   // they are computed from these rows (shared/money.js). The activity of a row is a
   // species or a crop; neither means "General" (shared between activities).
 
+  // Products taken out of the stock to be sold in town by the owner (eggs, mostly): the
+  // quantity leaves the stock on `date`; on `back_date` the unsold part (`returned`)
+  // comes back and `broken` is what was lost on the way. The sales made in town point
+  // here (sales.trip_id) and don't leave the stock a second time. What is neither sold,
+  // broken nor returned is missing: an alert for the owner (shared/stock.js tripBalance).
+  // Its transport (fuel, taxi-moto…) is cash entries and owner expenses that point here.
+  town_trips: record(
+    {
+      date: R.date(),
+      item_id: ref('items'),
+      quantity: R.num(0.01, 10000000),
+      unit_id: ref('units'),
+      back_date: R.date(),
+      returned: R.num(0, 10000000),
+      broken: R.num(0, 10000000),
+      note: R.text(500),
+    },
+    {
+      required: ['date', 'item_id', 'quantity'],
+      indexes: ['farm_id', 'item_id'],
+      check: (r) => {
+        if ((r.returned || 0) + (r.broken || 0) > r.quantity) return { code: 'trip_more_back', message: 'More came back or broke than left' };
+        if ((r.returned || r.broken) && !r.back_date) return { code: 'trip_back_date', message: 'Give the day it came back' };
+        if (r.back_date && r.back_date < r.date) return { code: 'trip_back_before', message: 'It came back before it left' };
+        return notFuture(r.date) || notFuture(r.back_date);
+      },
+    }
+  ),
+
   // A sale. Paid now defaults to the amount; the rest is the customer's credit. Heads sold
   // from a batch lower its headcount, and a sold animal leaves the herd: no second entry.
   // The phone refuses a sale above the headcount or during a medicine's withdrawal
@@ -660,17 +689,19 @@ export const TABLES = {
       batch_id: ref('batches'),
       animal_id: ref('animals'),
       quantity_heads: R.int(1, 1000000),
+      trip_id: ref('town_trips'),
       note: R.text(500),
     },
     {
       required: ['date', 'item_id', 'quantity', 'unit_price', 'paid_now'],
       money: ['unit_price', 'paid_now'],
-      indexes: ['farm_id', 'customer_id', 'batch_id', 'animal_id'],
+      indexes: ['farm_id', 'customer_id', 'batch_id', 'animal_id', 'trip_id'],
       // A sale paid into the bank still takes the heads out of the herd on the
       // manager's phone, without its amount.
       onOwnerAccount: { col: 'account_id', mask: ['unit_price', 'paid_now', 'account_id', 'sms_reference'] },
       check: (r) => {
         if (r.batch_id && r.animal_id) return { code: 'one_target', message: 'Choose either a batch or an animal' };
+        if (r.trip_id && (r.batch_id || r.animal_id)) return { code: 'trip_product', message: 'A sale in town is of products taken from the stock' };
         if (r.batch_id && !r.quantity_heads) return { code: 'count_required', message: 'Say how many animals' };
         if (r.animal_id && r.quantity_heads > 1) return { code: 'one_animal', message: 'An animal is one head' };
         const amount = Math.round((r.quantity || 0) * (r.unit_price || 0));
@@ -701,14 +732,15 @@ export const TABLES = {
       crop_id: ref('crops'),
       reference: R.text(60),
       fixed_charge_id: ref('fixed_charges'),
+      trip_id: ref('town_trips'),
       note: R.text(500),
     },
     {
       required: ['date', 'account_id', 'direction', 'category_id', 'amount'],
       money: ['amount'],
-      indexes: ['farm_id', 'account_id', 'fixed_charge_id'],
+      indexes: ['farm_id', 'account_id', 'fixed_charge_id', 'trip_id'],
       onOwnerAccount: { col: 'account_id' },
-      check: (r) => oneActivity(r) || notFuture(r.date),
+      check: (r) => (r.trip_id && r.direction !== 'out' ? { code: 'trip_cost_out', message: 'The transport of a trip is money out' } : oneActivity(r) || notFuture(r.date)),
     }
   ),
 
@@ -722,10 +754,11 @@ export const TABLES = {
       species_id: ref('species'),
       crop_id: ref('crops'),
       fixed_charge_id: ref('fixed_charges'),
+      trip_id: ref('town_trips'),
       reference: R.text(60),
       note: R.text(500),
     },
-    { ...OWNER_ONLY, required: ['date', 'category_id', 'amount'], money: ['amount'], indexes: ['farm_id', 'fixed_charge_id'], check: (r) => oneActivity(r) || notFuture(r.date) }
+    { ...OWNER_ONLY, required: ['date', 'category_id', 'amount'], money: ['amount'], indexes: ['farm_id', 'fixed_charge_id', 'trip_id'], check: (r) => oneActivity(r) || notFuture(r.date) }
   ),
 
   // Monthly charges (salaries, guard, the owner's Saturday travel, phone credit). Paid by

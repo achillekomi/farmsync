@@ -6,7 +6,7 @@
 // `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
 
 import { addDays, daysBetween, headcount, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto, layingCheck, broodState, mortalityCheck, deathsWithoutPhoto, brokenCheck } from './livestock.js';
-import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit, eggItem, LATE_ENTRY_DAYS } from './stock.js';
+import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit, eggItem, tripAlerts, LATE_ENTRY_DAYS } from './stock.js';
 import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold } from './money.js';
 import { cycleState, rainBetween, fuelStock, pumpings, fuelControl, labourByActivity } from './fieldwork.js';
 import { weatherAlerts, weatherText } from './weather.js';
@@ -250,6 +250,13 @@ export function alertsOf(d, farm, day, t) {
   const low = rowsOf(d, 'items', farm.id).filter((item) => moved.has(item.id) && stockLevel(d, item, day).low).sort((a, b) => a.name.localeCompare(b.name));
   if (low.length === 1) add(t('report.a.stock', { name: low[0].name }), `#/item/${low[0].id}`, 'warn');
   else if (low.length) add(t('report.a.stockMany', { n: low.length, names: low.map((i) => i.name).join(', ') }), '#/stock', 'warn');
+  // Products sold in town: something missing once back, or a trip still open.
+  for (const a of tripAlerts(d, farm.id, day)) {
+    const name = d.byId.items.get(a.trip.item_id)?.name || '?';
+    const unit = a.trip.unit_id ? d.byId.units.get(a.trip.unit_id)?.name || '' : 'kg';
+    if (a.kind === 'missing') add(t('report.a.tripMissing', { n: fmtNumber(a.balance.missing), unit, name, date: fmtDate(a.trip.date) }), `#/trip/${a.trip.id}`);
+    else add(t('report.a.tripOpen', { n: fmtNumber(a.trip.quantity), unit, name, date: fmtDate(a.trip.date) }), `#/trip/${a.trip.id}`, 'warn');
+  }
   const fuel = fuelStock(d, farm);
   if (fuel.low) add(t('report.a.fuel', { n: fmtNumber(fuel.left) }), '#/water', 'warn');
   for (const p of pumpings(d, farm).filter((x) => x.row.date > addDays(day, -7) && (x.fuelAlert || x.gapAlert)))

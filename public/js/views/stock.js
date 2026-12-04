@@ -21,6 +21,7 @@ import { photosHtml, wirePhotos, addPhotos, proofHtml, wireProof } from '../ui/p
 import { deleteSheet, historyHtml } from './history.js';
 import { reportsBlockHtml, wireReports } from './reports.js';
 import { ui } from './animals.js';
+import { tripItem, tripSheet, tripsHtml } from './trips.js';
 
 export const stockUi = { all: false };
 // Movement types in the order people think of them.
@@ -244,6 +245,8 @@ export function itemView(d, id, content) {
     ${moves.length && lv.low ? `<div class="callout bad"><b>${esc(t('stock.lowText'))}</b></div>` : ''}
     ${lv.skipped ? `<p class="hint">${esc(t('stock.skipped', { n: lv.skipped }))}</p>` : ''}
     ${can('stock_movements', role, 'create') ? `<button class="btn primary block big" style="margin-top:16px" data-add>${icon('plus')}${esc(t('stock.add'))}</button>` : ''}
+    ${tripItem(item) && can('town_trips', role, 'create') ? `<button class="btn block" style="margin-top:10px" data-trip>${icon('share')}${esc(t('trip.newButton'))}</button>` : ''}
+    ${tripsHtml(d, item)}
     ${owner && lv.counts.length ? `<div class="group-title">${esc(t('stock.counts'))}</div><div class="card rows">${lv.counts
       .slice()
       .reverse()
@@ -254,6 +257,8 @@ export function itemView(d, id, content) {
   content.onclick = null;
   const add = $('[data-add]', content);
   if (add) add.onclick = () => addChooser(d, id, item.farm_id);
+  const trip = $('[data-trip]', content);
+  if (trip) trip.onclick = () => tripSheet(d, item);
   $$('[data-move]', content).forEach((b) => (b.onclick = () => openMovement(d, b.dataset.src, b.dataset.move)));
 }
 
@@ -263,6 +268,7 @@ function openMovement(d, source = 'stock_movements', id) {
   if (source === 'egg_collections') return void (location.hash = `#/batch/${d.byId.egg_collections.get(id)?.batch_id}`);
   if (source === 'broods') return void (location.hash = `#/brood/${id}`);
   if (source === 'harvests') return harvestDetail(d, d.byId.harvests.get(id));
+  if (source === 'town_trips') return void (location.hash = `#/trip/${id}`);
   if (source === 'sales') return moneyDetail(d, 'sales', d.byId.sales.get(id));
   movementDetail(d, d.byId.stock_movements.get(id));
 }
