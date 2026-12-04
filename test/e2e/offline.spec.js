@@ -616,6 +616,38 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(b.locator('#toast')).toContainText('Événement enregistré');
   await synced(b);
 
+  // ---------- broods: offline, the manager sets turkey eggs in the incubator, then records the hatch ----------
+  const setOn = addDays(todayIso, -29); // a turkey hatches after 28 days: due yesterday
+  await B.setOffline(true);
+  await tab(b, 'Animaux');
+  await b.getByRole('link', { name: /^Couvées/ }).click();
+  await expect(b.locator('#title')).toHaveText('Couvées');
+  await b.getByRole('button', { name: 'Mettre des œufs à couver' }).click();
+  await sheet(b).locator('select[name=species_id]').selectOption({ label: 'Dinde' });
+  await sheet(b).locator('select[name=method]').selectOption('incubator');
+  await sheet(b).locator('input[name=set_date]').fill(setOn);
+  await sheet(b).locator('input[name=eggs_set]').fill('15');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b)).toContainText('Vérifiez avant d’enregistrer');
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('#toast')).toContainText('Couvée enregistrée');
+  await expect(b.locator('#title')).toHaveText('Couvée');
+  await expect(b.locator('.content')).toContainText(dmy(setOn));
+  await expect(b.locator('.callout')).toContainText(`Éclosion attendue le ${dmy(addDays(setOn, 28))}`);
+  await b.locator('[data-hatch]').click();
+  await sheet(b).locator('input[name=chicks_hatched]').fill('11');
+  await shot(b, '36-manager-hatch');
+  await sheet(b).getByRole('button', { name: 'Enregistrer l’éclosion' }).click();
+  await expect(b.locator('#toast')).toContainText('11 poussins enregistrés dans un nouveau lot');
+  await expect(b.locator('.stat')).toContainText('73 %');
+  await expect(b.locator('[data-hatch]')).toHaveCount(0);
+  await expect(b.locator('[data-edit]')).toHaveCount(0); // only the owner corrects it
+  await shot(b, '37-manager-brood');
+  await b.getByRole('link', { name: /Lot des poussins/ }).click();
+  await expect(b.locator('[data-heads]')).toHaveText('11');
+  await B.setOffline(false);
+  await synced(b);
+
   // ---------- Saturday: the owner counts, checks the bags and sees what does not add up ----------
   await syncNow(c);
   await expect(bagRow(1)).toContainText('10,5 kg sortis, reste 39,5 kg');

@@ -21,6 +21,7 @@ const RECORD_HREF = {
   livestock_events: (r) => (r.batch_id ? `#/batch/${r.batch_id}` : `#/animal/${r.animal_id}`),
   matings: (r) => `#/animal/${r.female_id}`,
   egg_collections: (r) => `#/batch/${r.batch_id}`,
+  broods: (r) => `#/brood/${r.id}`,
   stock_movements: (r) => `#/item/${r.item_id}`,
   feed_batches_made: (r) => `#/item/${r.feed_id}`,
 };
@@ -34,6 +35,7 @@ const recordName = (d, table, id) => {
   if (table === 'livestock_events') return `${t(`enum.${r.type}`)}, ${formatDate(r.date)}, ${of(r)}`;
   if (table === 'matings') return `${t('breeding.mating')} ${tag(r.female_id)} × ${tag(r.male_id)}, ${formatDate(r.date)}`;
   if (table === 'egg_collections') return `${t('eggs.title')}, ${formatDate(r.date)}, ${of(r)}`;
+  if (table === 'broods') return t('brood.titleOn', { date: formatDate(r.set_date) });
   const item = (id) => d.byId.items.get(id)?.name || '?';
   if (table === 'stock_movements') return `${t(`enum.${r.type}`)}, ${formatDate(r.date)}, ${item(r.item_id)}`;
   if (table === 'feed_batches_made') return `${t('made.title')}, ${formatDate(r.date)}, ${item(r.feed_id)}`;

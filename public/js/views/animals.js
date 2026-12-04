@@ -14,6 +14,7 @@ import { newRecord } from '../ui/record.js';
 import { rowName } from '../ui/fields.js';
 import { hasOpenReport } from './reports.js';
 import { matingSheet } from './breeding.js';
+import { broodFarms } from './broods.js';
 import { canScan, scanSheet } from './labels.js';
 
 export const ui = { all: false, farm: null, fromList: false };
@@ -74,6 +75,11 @@ export function animalsView(d, content, rerender) {
     ? `<a class="card row" href="#/breeding" style="margin-bottom:12px">${icon('heart')}<span class="label"><b style="font-weight:650">${esc(t('breeding.title'))}</b><small>${esc(t('breeding.hint'))}</small></span>${icon('chev')}</a>`
     : '';
 
+  // Broods (eggs set to hatch), for farms with poultry.
+  const broods = broodFarms(d).some((f) => farmIds.has(f.id))
+    ? `<a class="card row" href="#/broods" style="margin-bottom:12px">${icon('basket')}<span class="label"><b style="font-weight:650">${esc(t('brood.title'))}</b><small>${esc(t('brood.hint'))}</small></span>${icon('chev')}</a>`
+    : '';
+
   const item = (target, row) => {
     const sp = d.byId.species.get(row.species_id);
     const many = d.farms.length > 1 && !ui.farm;
@@ -129,7 +135,7 @@ export function animalsView(d, content, rerender) {
   const labels = animals.length || batches.length
     ? `<a class="card row" href="#/labels" data-labels style="margin-bottom:12px">${icon('tag')}<span class="label"><b style="font-weight:650">${esc(t('qr.labels'))}</b><small>${esc(t('qr.labelsShort'))}</small></span>${icon('chev')}</a>`
     : '';
-  content.innerHTML = chips + breeding + labels + body;
+  content.innerHTML = chips + breeding + broods + labels + body;
   content.onclick = (e) => {
     if (e.target.closest('[data-find]')) return findSheet(d);
     if (e.target.closest('[data-scan]')) return scanSheet();

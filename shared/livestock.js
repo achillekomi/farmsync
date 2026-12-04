@@ -387,6 +387,21 @@ export function matingState(d, mating) {
   return { expected, born };
 }
 
+// A brood (eggs set to hatch): its expected hatch (set date + the species' incubation),
+// the hatch rate once hatched, and whether the hatch is late (BROOD_LATE days past the
+// expected day with nothing recorded).
+export const BROOD_LATE = 3;
+export function broodState(d, brood, day) {
+  const species = d.byId.species.get(brood.species_id);
+  const expected = species?.gestation_days ? addDays(brood.set_date, species.gestation_days) : null;
+  const hatched = brood.hatch_date != null && brood.chicks_hatched != null;
+  const rate = hatched && brood.eggs_set ? Math.round((brood.chicks_hatched / brood.eggs_set) * 100) : null;
+  const daysLeft = expected && !hatched ? daysBetween(day, expected) : null;
+  return { expected, hatched, rate, daysLeft, late: daysLeft !== null && daysLeft < -BROOD_LATE };
+}
+// The broods of a batch (eggs from it), newest first.
+export const broodsOf = (d, batchId) => (d.rows.broods || []).filter((b) => b.batch_id === batchId).sort((a, b) => b.set_date.localeCompare(a.set_date) || (b.created_at || 0) - (a.created_at || 0));
+
 // The father of a mother's young: the male of her latest mating before the birth.
 export function likelyFather(d, motherId, birthDate) {
   const m = d.rows.matings

@@ -12,7 +12,7 @@ import { mutate, uuid } from '../sync.js';
 import { can, ENUMS, COUNT_EVENTS } from '../../shared/tables.js';
 import {
   headcount, animalStatus, stageAt, rationToday, careDue, growthCheck, CARE_PHOTO_TYPES, scaleCheck, withdrawalUntil, lastWeighing, compareControl, birthsToRegister, eventsOf, nextTag,
-  likelyFather, lineColour, eggStats, matingState, outsideFathers,
+  likelyFather, lineColour, eggStats, matingState, outsideFathers, broodsOf,
 } from '../../shared/livestock.js';
 import { newRecord, editRecord, detailRows } from '../ui/record.js';
 import { displayValue, rowName } from '../ui/fields.js';
@@ -20,6 +20,7 @@ import { photosHtml, wirePhotos, addPhotos } from '../ui/photos.js';
 import { deleteSheet, historyHtml } from './history.js';
 import { reportsBlockHtml, wireReports } from './reports.js';
 import { matingSheet } from './breeding.js';
+import { broodSheet, broodRow } from './broods.js';
 import { feedSheet } from './today.js';
 import { saleSheet, moneyDetail } from './money.js';
 import { saleAmount, ownersSale } from '../../shared/money.js';
@@ -89,6 +90,8 @@ export function herdView(d, target, id, content) {
   const controls = owner ? d.rows.control_weighings.filter((c) => c[KEY[target]] === id).sort((a, b) => b.date.localeCompare(a.date)) : [];
   const sales = d.rows.sales.filter((x) => x[KEY[target]] === id).sort((a, b) => b.date.localeCompare(a.date));
   const canSell = can('sales', role, 'create') && (status === 'active' || status === 'present') && (!isBatch || heads > 0);
+  const broods = isBatch && sp?.group_name === 'poultry' ? broodsOf(d, id) : null;
+  const hatchedFrom = isBatch ? d.rows.broods.find((b) => b.chicks_batch_id === id) : null;
   const eggs = isBatch && farm?.module_layers ? d.rows.egg_collections.filter((e) => e.batch_id === id).sort((a, b) => b.date.localeCompare(a.date)) : null;
 
   content.innerHTML = `
@@ -102,6 +105,7 @@ export function herdView(d, target, id, content) {
     ${canEvent ? `<button class="btn primary block big" style="margin-top:16px" data-event>${icon('plus')}${esc(t('herd.addEvent'))}</button>` : ''}
     ${canSell ? `<button class="btn quiet block" style="margin-top:8px" data-sell>${icon('tag')}${esc(t('money.sell'))}</button>` : ''}
     ${eggs ? `<button class="btn quiet block" style="margin-top:8px" data-eggs>${esc(t('eggs.add'))}</button>` : ''}
+    ${broods && can('broods', role, 'create') && status === 'active' ? `<button class="btn quiet block" style="margin-top:8px" data-brood>${esc(t('brood.setEggs'))}</button>` : ''}
     ${owner ? `<button class="btn quiet block" style="margin-top:8px" data-control>${icon('scale')}${esc(t('control.add'))}</button>` : ''}
     ${!isBatch && row.sex === 'female' && can('matings', role, 'create') ? `<button class="btn quiet block" style="margin-top:8px" data-mating>${icon('heart')}${esc(t('breeding.new'))}</button>` : ''}
 
@@ -113,6 +117,8 @@ export function herdView(d, target, id, content) {
     ${can('owner_expenses', role, 'read') ? moneyHtml(d, target, row) : ''}
     ${controls.length ? `<div class="group-title">${esc(t('control.title'))}</div><div class="card rows">${controls.map((c) => controlRow(d, target, row, c)).join('')}</div>` : ''}
     ${eggs && eggs.length ? `<div class="group-title">${esc(t('eggs.title'))}</div><div class="card rows">${eggs.slice(0, 14).map((e) => eggRow(d, row, heads, e)).join('')}</div>` : ''}
+    ${broods && broods.length ? `<div class="group-title">${esc(t('brood.title'))}</div><div class="card rows">${broods.slice(0, 10).map((b) => broodRow(d, b, day)).join('')}</div>` : ''}
+    ${hatchedFrom ? `<div class="card rows" style="margin-top:12px"><a class="row" href="#/brood/${esc(hatchedFrom.id)}"><span class="label">${esc(t('brood.bornFrom'))}<small>${esc(t('brood.titleOn', { date: formatDate(hatchedFrom.set_date) }))}</small></span>${icon('chev')}</a></div>` : ''}
     ${!isBatch && (young.length || matings.length) ? familyHtml(d, row, young, matings) : ''}
 
     <div class="group-title">${esc(t('herd.details'))}</div>
@@ -132,6 +138,7 @@ export function herdView(d, target, id, content) {
   on('[data-give]', () => feedSheet(d, target, row));
   on('[data-control]', () => controlSheet(d, target, row));
   on('[data-eggs]', () => eggSheet(d, row));
+  on('[data-brood]', () => broodSheet(d, row.farm_id, row));
   on('[data-sell]', () => saleSheet(d, row.farm_id, { [KEY[target]]: id }));
   $$('[data-sale]', content).forEach((b) => (b.onclick = () => moneyDetail(d, 'sales', d.byId.sales.get(b.dataset.sale))));
   on('[data-register]', () => registerYoung(d, row));

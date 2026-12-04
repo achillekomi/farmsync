@@ -11,6 +11,7 @@ import { showAuth, openReauth } from './views/auth.js';
 import { animalsView, ui } from './views/animals.js';
 import { herdView } from './views/herd.js';
 import { breedingView } from './views/breeding.js';
+import { broodsView, broodView } from './views/broods.js';
 import { todayView } from './views/today.js';
 import { stockView, itemView } from './views/stock.js';
 import { controlView } from './views/control.js';
@@ -38,9 +39,10 @@ function goBack() {
   else if (hash.startsWith('#/customer/')) location.hash = '#/money';
   else if (hash.startsWith('#/cycle/')) location.hash = '#/crops';
   else if (hash.startsWith('#/worker/')) location.hash = '#/staff';
+  else if (hash.startsWith('#/brood/')) location.hash = '#/broods';
   else if (/^#\/(batch|animal)\//.test(hash) && ui.fromList) history.back();
   else if (hash.startsWith('#/item/')) location.hash = lastTab === '#/today' ? '#/stock' : lastTab;
-  else location.hash = (/^#\/(batch|animal)\//.test(hash) && lastTab !== '#/today') || hash === '#/breeding' ? '#/animals' : lastTab;
+  else location.hash = (/^#\/(batch|animal)\//.test(hash) && lastTab !== '#/today') || hash === '#/breeding' || hash === '#/broods' ? '#/animals' : lastTab;
 }
 const signedOut = () => showAuth(startApp);
 
@@ -76,10 +78,13 @@ async function render(navigated) {
   const cycle = hash.match(/^#\/cycle\/(.+)$/);
   const worker = hash.match(/^#\/worker\/(.+)$/);
   const scanned = hash.match(/^#\/q\/(.+)$/);
+  const brood = hash.match(/^#\/brood\/(.+)$/);
   const sub = ['#/crops', '#/water', '#/staff', '#/board', '#/labels'].includes(hash);
   if (['#/today', '#/animals', '#/stock', '#/money', '#/me'].includes(hash)) lastTab = hash;
   if (m) herdView(d, m[1] === 'batch' ? 'batches' : 'animals', m[2], content);
   else if (hash === '#/breeding') breedingView(d, content);
+  else if (hash === '#/broods') broodsView(d, content);
+  else if (brood) broodView(d, brood[1], content);
   else if (item) itemView(d, item[1], content);
   else if (hash === '#/control') controlView(d, content);
   else if (cust) customerView(d, cust[1], content);
@@ -103,7 +108,7 @@ async function render(navigated) {
   if (navigated) {
     content.scrollTop = 0;
     content.classList.remove('slide-in');
-    if (m || st || item || cust || cycle || worker || sub || hash === '#/farms' || hash === '#/reports' || hash === '#/breeding' || hash === '#/control') void content.offsetWidth, content.classList.add('slide-in');
+    if (m || st || item || cust || cycle || worker || sub || hash === '#/farms' || hash === '#/reports' || brood || hash === '#/broods' || hash === '#/breeding' || hash === '#/control') void content.offsetWidth, content.classList.add('slide-in');
   } else content.scrollTop = scroll;
 }
 

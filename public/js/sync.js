@@ -12,7 +12,7 @@
 
 import { tx, req, getAll, get, put, count, getMeta, setMeta, resetData, DATA_STORES } from './db.js';
 import { apiGet, apiPost, apiPatch, request, isOnline, isSimulatedOffline, OfflineError, ApiError, setSimulateOffline, getClockSkew, setClockSkew } from './api.js';
-import { TABLES, childrenOf } from '../shared/tables.js';
+import { TABLES, childrenOf, refCols } from '../shared/tables.js';
 import { currentUser, updateSession } from './auth.js';
 import { unpinBlob, unsentFileIds, revokeUrl, FILE_TABLE } from './files.js';
 
@@ -83,7 +83,14 @@ export async function mutate(table, rowId, fields, opts = {}) {
     const entries = await req(outbox.index('row').getAll([table, rowId]));
     // Only merge into a patch that has never been sent: a sent one may
     // already be applied on the server and would be skipped as a duplicate.
-    const open = entries.find((e) => !e.attempted && !inflight.has(e.n));
+    let open = entries.find((e) => !e.attempted && !inflight.has(e.n));
+    // Nor when the patch points to a row written after it (a brood's hatch and the
+    // chicks' batch): merged, it would reach the server before that row exists.
+    for (const [c, ref] of refCols(table)) {
+      if (!open || !fields[c]) continue;
+      const after = await req(outbox.index('row').getAll([ref, fields[c]]));
+      if (after.some((e) => e.n > open.n)) open = null;
+    }
     const reason = opts.reason ? { reason: opts.reason } : {};
     if (open) outbox.put({ ...open, ...reason, fields: { ...open.fields, ...fields } });
     else outbox.add({ id: uuid(), table, row_id: rowId, fields, ts: now, ...reason });
