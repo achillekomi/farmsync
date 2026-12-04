@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { env, admin, person, mut, uuid, farmTeam } from './helpers.js';
 import { farmOfHost, makeCtx, loadMemberships, authenticate } from '../../src/auth.js';
 import { handlePull, handlePush } from '../../src/sync.js';
+import { adminRoutes } from '../../src/admin.js';
 
 const ctxOn = async (who, onlyFarm) => {
   const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(who.user.id).first();
@@ -73,5 +74,26 @@ describe('one farm per address', () => {
     const req = (host) => new Request(`https://${host}/api/sync/pull`, { headers: { authorization: `Bearer ${a.token}` } });
     expect((await authenticate(req('one.farm.test'), e)).ctx.onlyFarm).toBe(one.farm_id);
     expect((await authenticate(req('farm.test'), e)).ctx.onlyFarm).toBe(null);
+  });
+
+  it('on a farm’s address, an admin lists and manages only that farm’s people', async () => {
+    const a = await admin();
+    const one = await farmTeam(a);
+    const two = await farmTeam(a);
+    const ctx = await ctxOn(a, one.farm_id);
+    const people = async (c) => (await (await adminRoutes(new Request('https://x.test/api/people'), env, c, '/api/people', 'GET')).json()).people;
+    const here = await people(ctx);
+    const ids = new Set(here.map((p) => p.id));
+    expect(ids.has(one.owner.id) && ids.has(one.manager.id) && ids.has(a.user.id)).toBe(true);
+    expect(ids.has(two.owner.id) || ids.has(two.manager.id)).toBe(false);
+    expect(here.flatMap((p) => p.farms).every((m) => m.farm_id === one.farm_id)).toBe(true);
+    const all = new Set((await people(await ctxOn(a, null))).map((p) => p.id));
+    expect(all.has(two.manager.id)).toBe(true);
+    const rename = (c, who) =>
+      adminRoutes(new Request('https://x.test', { method: 'PATCH', body: JSON.stringify({ name: 'Nouveau nom' }) }), env, c, `/api/people/${who.id}`, 'PATCH');
+    expect((await rename(ctx, two.manager)).status).toBe(403);
+    expect((await rename(ctx, one.manager)).status).toBe(200);
+    const give = await adminRoutes(new Request('https://x.test', { method: 'PUT', body: JSON.stringify({ role: 'viewer' }) }), env, ctx, `/api/people/${one.manager.id}/farms/${two.farm_id}`, 'PUT');
+    expect(give.status).toBe(403);
   });
 });
