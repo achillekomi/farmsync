@@ -251,7 +251,7 @@ export function alertsOf(d, farm, day, t) {
 
 // ---------- the Sunday report ----------
 
-const TABLES_ENTERED = ['batches', 'animals', 'livestock_events', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments', 'egg_collections', 'broods'];
+const TABLES_ENTERED = ['batches', 'animals', 'livestock_events', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments', 'egg_collections', 'broods', 'batch_moves'];
 
 // The week's report for a farm: { farm, from, to, alerts, sections: [{ title, lines }],
 // entries, text }. The week is the 7 days ending on `day` (the Sunday).
