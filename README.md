@@ -115,7 +115,8 @@ Then open the Worker's URL and create the first admin.
 **Automatic deploys from GitHub.** The Worker `farmsync` is connected to this repository
 with Cloudflare Workers Builds (Worker → Settings → Builds): every merge into `main` runs
 `npx wrangler deploy` on Cloudflare, with no computer needed. The build shows as a check
-on the commit in GitHub. Migrations are never applied by it: `npm run db:remote` stays a
+on the commit in GitHub; a pull request's branch gets a preview build only, which never
+reaches the live app. Migrations are never applied by it: `npm run db:remote` stays a
 manual step, with the owner's go-ahead.
 
 **A new farm address** (e.g. `pama.efermes.com`): add it to `routes` and `APP_NAMES` in
