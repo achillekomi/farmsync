@@ -17,6 +17,10 @@ routes = [
 # The app's displayed name on each farm address (icon, tab); others show "FarmSync".
 [vars]
 APP_NAMES = { "sepopo.efermes.com" = "SEPOPO Farm", "pama.efermes.com" = "Ferme PAMÂ" }
+# The farm each farm address is limited to (its id in D1, table farms): there, everyone,
+# admins included, sees and changes only that farm (src/auth.js farmOfHost). The
+# workers.dev address keeps every farm of the person, e.g. to create a new farm.
+FARM_HOSTS = { "sepopo.efermes.com" = "29231104-73a1-48c5-b220-ea4d22097099", "pama.efermes.com" = "8c287dc1-72b2-4808-b63f-9b4456004a83" }
 
 # Copies shared/ (the table registry and field rules) into public/shared/ so the
 # phone loads the very same files as the Worker. Runs before `wrangler dev` and `wrangler deploy`.

@@ -11,7 +11,7 @@ import { normalizeEmail, normalizePhone, secretError, secretCode, isId } from '.
 import { FARM_ROLES } from '../shared/tables.js';
 
 const ownedFarms = (ctx) => [...ctx.roles].filter(([, r]) => r === 'owner').map(([f]) => f);
-const canManageFarm = (ctx, farmId) => ctx.isAdmin || ctx.roles.get(farmId) === 'owner';
+const canManageFarm = (ctx, farmId) => ['admin', 'owner'].includes(ctx.roleOn(farmId));
 
 function person(u, memberships) {
   return {

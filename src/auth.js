@@ -86,21 +86,44 @@ export async function loadMemberships(db, userId) {
 // r2: the bank and the tontine are the owner's (shared/tables.js OWNER_ACCOUNT_KINDS).
 export const SCOPE_RULES = 'r2';
 
-// The request context every authenticated route receives.
-export function makeCtx(user, memberships, payload = null) {
-  const roles = new Map(memberships.map((m) => [m.farm_id, m.role]));
+// The farm a farm's own address is limited to (sepopo.efermes.com → SEPOPO's id), from
+// the Worker variable FARM_HOSTS (wrangler.toml). Any other address (workers.dev) shows
+// every farm of the person, as before. Even an admin sees and changes only that farm there,
+// so nothing typed on one farm's address can land in another farm.
+export function farmOfHost(env, host) {
+  let map = env.FARM_HOSTS || {};
+  if (typeof map === 'string') {
+    try {
+      map = JSON.parse(map);
+    } catch {
+      map = {};
+    }
+  }
+  const id = map[String(host || '').toLowerCase()];
+  return typeof id === 'string' && id.trim() ? id.trim() : null;
+}
+
+// The request context every authenticated route receives. `onlyFarm`: the farm of the
+// address the request came to (farmOfHost), or null for every farm.
+export function makeCtx(user, memberships, payload = null, onlyFarm = null) {
+  const mine = onlyFarm ? memberships.filter((m) => m.farm_id === onlyFarm) : memberships;
+  const roles = new Map(mine.map((m) => [m.farm_id, m.role]));
   const isAdmin = user.is_admin === 1;
   return {
     user,
     payload,
     isAdmin,
+    onlyFarm,
     roles,
-    // The role this person has on a farm ('admin' everywhere for platform admins).
-    roleOn: (farmId) => (isAdmin ? 'admin' : roles.get(farmId) || null),
+    // The role this person has on a farm ('admin' everywhere for platform admins, but
+    // nothing outside the farm of the address).
+    roleOn: (farmId) => (onlyFarm && farmId !== onlyFarm ? null : isAdmin ? 'admin' : roles.get(farmId) || null),
     // A stable description of what this phone may hold. When it changes, the phone
     // wipes its synced copy and downloads again (roles change hidden columns too).
     // SCOPE_RULES changes when what a role may hold changes (e.g. the owner's accounts).
-    scopeKey: isAdmin ? 'admin' : `${[...roles].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, r]) => `${f}:${r}`).join(',') || 'none'};${SCOPE_RULES}`,
+    scopeKey: isAdmin
+      ? `admin${onlyFarm ? `@${onlyFarm}` : ''}`
+      : `${[...roles].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, r]) => `${f}:${r}`).join(',') || 'none'};${SCOPE_RULES}`,
   };
 }
 
@@ -112,7 +135,7 @@ export async function authenticate(req, env) {
   const user = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(payload.sub).first();
   // Disabling a user, or changing their secret, bumps token_version and revokes every token they hold.
   if (!user || !user.active || user.token_version !== payload.tv) return { error: expired };
-  return { ctx: makeCtx(user, await loadMemberships(env.DB, user.id), payload) };
+  return { ctx: makeCtx(user, await loadMemberships(env.DB, user.id), payload, farmOfHost(env, new URL(req.url).hostname)) };
 }
 
 // What the phone may know about the signed-in person. Never the hash or salt.

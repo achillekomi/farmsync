@@ -457,10 +457,9 @@ export async function handlePush(body, env, ctx) {
 }
 
 // Farms this person receives `table` for: those where their role may read it.
-// null = every farm (platform admin). The pull query is built so a date or farm filter
-// for admins can be added here later without changing the protocol.
+// null = every farm (platform admin). On a farm's own address, only that farm.
 function readableFarms(ctx, table) {
-  if (ctx.isAdmin) return can(table, 'admin', 'read') ? null : [];
+  if (ctx.isAdmin) return can(table, 'admin', 'read') ? (ctx.onlyFarm ? [ctx.onlyFarm] : null) : [];
   return [...ctx.roles].filter(([, role]) => visibleTo(table).includes(role) && can(table, role, 'read')).map(([f]) => f);
 }
 
