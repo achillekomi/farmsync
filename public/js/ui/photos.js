@@ -107,3 +107,32 @@ async function openAttachment(att) {
     a.click();
   }
 }
+
+// One proof photo taken in a form before the record exists (a loss, broken eggs): the
+// slot's html, and its wiring, which keeps the last photo in `held.file`. `label` and
+// `hint` are texts. The photo is added with addPhotos once the record is saved.
+export function proofHtml(label, hint, hidden = false) {
+  return `<div data-proofbox${hidden ? ' class="hidden"' : ''}><div class="files photo-pair"><label class="tile add photo-slot" data-kind="proof">${icon('camera')}<span>${esc(label)}</span><input type="file" accept="image/*" capture="environment" class="hidden" data-proof></label></div><p class="hint" style="margin:6px 4px 14px">${esc(hint)}</p></div>`;
+}
+export function wireProof(sh, held, label) {
+  const slot = sh.querySelector('[data-kind=proof]');
+  const inp = sh.querySelector('[data-proof]');
+  if (!slot || !inp) return;
+  const show = () => {
+    slot.classList.toggle('done', !!held.file);
+    slot.querySelector('img')?.remove();
+    if (held.file) {
+      const img = new Image();
+      img.alt = label;
+      img.src = URL.createObjectURL(held.file);
+      slot.prepend(img);
+    }
+  };
+  inp.onchange = () => {
+    if (inp.files[0]) held.file = inp.files[0];
+    inp.value = '';
+    sh.querySelector('.form-error')?.classList.add('hidden');
+    show();
+  };
+  show();
+}

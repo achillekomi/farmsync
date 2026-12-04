@@ -116,7 +116,10 @@ describe('margins and the Sunday report', () => {
   });
 
   it('alerts and the report text', () => {
-    const d = farmData(base());
+    const rows = base();
+    // The feed was counted this week (150 kg left): no count is overdue.
+    rows.stock_movements.push({ id: 'cnt', farm_id: F, date: '2026-11-28', type: 'count', item_id: 'feed', quantity: 150, unit_id: null });
+    const d = farmData(rows);
     const r = weeklyReport(d, farm, '2026-11-29', t);
     expect(r.from).toBe('2026-11-23');
     expect(r.text.split('\n')[0]).toBe('SEPOPO Farm — semaine du 23/11/2026 au 29/11/2026');
@@ -239,7 +242,7 @@ describe('eggs: stock and laying', () => {
 
   it('laying under the farm’s threshold, or dropping against the week before, is an alert', () => {
     const steady = layers([...days(16, 7, 80), ...days(23, 7, 78)]);
-    expect(layingCheck(steady, { ...farm, laying_alert_threshold: 0.6 }, steady.byId.batches.get('L'), '2026-11-29')).toEqual({ pct: 78, before: 80, low: false, drop: false });
+    expect(layingCheck(steady, { ...farm, laying_alert_threshold: 0.6 }, steady.byId.batches.get('L'), '2026-11-29')).toMatchObject({ pct: 78, before: 80, low: false, drop: false, slide: false });
     expect(alertsOf(steady, { ...farm, laying_alert_threshold: 0.6 }, '2026-11-29', t).some((a) => a.text.includes('ponte'))).toBe(false);
 
     const low = alertsOf(steady, { ...farm, laying_alert_threshold: 0.8 }, '2026-11-29', t).map((a) => a.text);

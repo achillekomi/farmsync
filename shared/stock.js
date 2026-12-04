@@ -4,7 +4,7 @@
 //
 // `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
 
-import { rationToday, headcount, headcountOn, isActiveBatch, isPresent, compareControl, addDays, scaleChecks, EGGS_PER_TRAY } from './livestock.js';
+import { rationToday, headcount, headcountOn, isActiveBatch, isPresent, compareControl, addDays, daysBetween, scaleChecks, byManager, brokenNeedsPhoto, headcountGap, lastHeadcount, HEADCOUNT_EVERY_DAYS, EGGS_PER_TRAY } from './livestock.js';
 
 export const BAG_KG = 50;
 // A count further than this from the computed level is an alert (5 %).
@@ -335,6 +335,63 @@ export function handoverPlan(d, farmId, day, days = 7) {
   return [...per].map(([feedId, kg]) => ({ feedId, kg: round(kg, 10), bags: Math.ceil(kg / BAG_KG - 1e-9) }));
 }
 
+// ---------- losses, late entries and counts ----------
+
+// The products watched closely: feed and the farm's eggs.
+export const isWatched = (d, item) => !!item && (isFeed(item) || eggItem(d, item.farm_id)?.id === item.id);
+// A way out of the stock that goes through no numbered bag and no batch: a loss,
+// something consumed or given, or feed or eggs going out with no batch or animal. The
+// phone asks the manager for a photo and a reason; the owner sees every one.
+export const SIDE_TYPES = ['loss', 'consumed_or_given'];
+export function isSideExit(d, m) {
+  const item = d.byId.items.get(m.item_id);
+  if (!isWatched(d, item)) return false;
+  if (SIDE_TYPES.includes(m.type)) return true;
+  return m.type === 'exit' && !m.batch_id && !m.animal_id && !m.feed_batch_id;
+}
+
+// An entry recorded more than this many days after its date is shown to the owner
+// (a death or a loss written a week later). A phone left without network for days
+// also sends its entries late: the owner then sees why.
+export const LATE_ENTRY_DAYS = 3;
+const createdDay = (r) => (r.created_at ? new Date(r.created_at).toISOString().slice(0, 10) : null); // Lomé is UTC
+const LATE_EVENTS = ['death', 'culling', 'consumed_or_given', 'headcount'];
+export function lateEntries(d, farmId, since) {
+  const out = [];
+  const check = (table, r) => {
+    if (r.farm_id !== farmId || r.date < since || !byManager(d, r)) return;
+    const made = createdDay(r);
+    const late = made ? daysBetween(r.date, made) : 0;
+    if (late > LATE_ENTRY_DAYS) out.push({ code: 'late_entry', date: made, table, row: r, late });
+  };
+  for (const e of d.rows.livestock_events) if (LATE_EVENTS.includes(e.type)) check('livestock_events', e);
+  for (const m of d.rows.stock_movements) if (m.type !== 'opening_inventory' && isWatched(d, d.byId.items.get(m.item_id))) check('stock_movements', m);
+  for (const c of d.rows.egg_collections || []) check('egg_collections', c);
+  return out;
+}
+
+// Feed and eggs should be counted at least this often (days).
+export const COUNT_EVERY_DAYS = 7;
+// Counts that are due on `day`: feed and eggs in stock not counted for a week, batches
+// whose heads were not counted for a month.
+export function countsDue(d, farmId, day) {
+  const out = [];
+  for (const item of d.rows.items.filter((i) => i.farm_id === farmId && isWatched(d, i))) {
+    const moves = movementsOf(d, item.id).filter((m) => m.date <= day);
+    if (!moves.length || stockLevel(d, item, day).level <= 0) continue;
+    const counts = moves.filter((m) => m.type === 'count');
+    const from = counts.length ? counts[counts.length - 1].date : moves[0].date;
+    if (daysBetween(from, day) > COUNT_EVERY_DAYS) out.push({ code: 'count_due', date: day, item, last: counts.length ? from : null });
+  }
+  for (const b of d.rows.batches.filter((x) => x.farm_id === farmId && isActiveBatch(x))) {
+    if (headcount(d, b) <= 0) continue;
+    const last = lastHeadcount(d, b);
+    const from = last ? last.date : b.arrival_date;
+    if (from && daysBetween(from, day) > HEADCOUNT_EVERY_DAYS) out.push({ code: 'headcount_due', date: day, row: b, target: 'batches', last: last?.date || null });
+  }
+  return out;
+}
+
 // ---------- the owner's feed control ----------
 
 // Everything that needs the owner's eye on a farm, newest first: missing or
@@ -371,5 +428,25 @@ export function feedControl(d, farmId, since = '0000-00-00', day = null) {
   }
   // The manager's weighings against the weight read on the photos of the scale.
   out.push(...scaleChecks(d, farmId, since, day || '9999-12-31'));
+  // Losses and other ways out of the feed and eggs, with what is missing (photo, reason).
+  for (const m of d.rows.stock_movements) {
+    if (m.farm_id !== farmId || m.date < since || !isSideExit(d, m)) continue;
+    out.push({ code: 'side_exit', date: m.date, movement: m, noPhoto: !photosOf(d, m.id).length, noNote: !String(m.note || '').trim() });
+  }
+  // Many broken eggs in a collection without the photo of them.
+  for (const c of d.rows.egg_collections || []) {
+    if (c.farm_id !== farmId || c.date < since || !brokenNeedsPhoto(c) || !byManager(d, c)) continue;
+    if (!d.rows.attachments.some((a) => a.parent_table === 'egg_collections' && a.parent_id === c.id)) out.push({ code: 'broken_no_photo', date: c.date, collection: c, row: d.byId.batches.get(c.batch_id), target: 'batches' });
+  }
+  // Head counts of batches far from the heads computed.
+  for (const e of d.rows.livestock_events) {
+    if (e.farm_id !== farmId || e.type !== 'headcount' || !e.batch_id || e.date < since) continue;
+    const b = d.byId.batches.get(e.batch_id);
+    if (!b) continue;
+    const g = headcountGap(d, b, e);
+    if (g.alert) out.push({ code: 'headcount_gap', date: e.date, event: e, row: b, target: 'batches', ...g });
+  }
+  out.push(...lateEntries(d, farmId, since));
+  if (day) out.push(...countsDue(d, farmId, day));
   return out.sort((a, b) => b.date.localeCompare(a.date));
 }

@@ -286,9 +286,9 @@ export const SCALE_MAX_TRIES = 3;
 export const scalePhotosOf = (d, eventId) =>
   (d.rows.attachments || []).filter((a) => a.parent_table === 'livestock_events' && a.parent_id === eventId && a.kind === 'scale');
 
-// Was this event recorded by the farm's manager (who must prove a weighing)? Without
+// Was this row recorded by the farm's manager (who must prove what he records)? Without
 // the members list, assume so.
-function byManager(d, e) {
+export function byManager(d, e) {
   const members = d.rows.farm_members;
   if (!members?.length) return true;
   return members.some((m) => m.farm_id === e.farm_id && m.user_id === e.created_by && m.role === 'manager');
@@ -524,5 +524,55 @@ export function layingCheck(d, farm, batch, day) {
   const before = prev ? Math.round(prev.rate * 100) : null;
   const low = farm.laying_alert_threshold != null && now.rate < farm.laying_alert_threshold;
   const drop = before !== null && before - pct >= LAYING_DROP;
-  return { pct, before, low, drop };
+  // A slow slide (a few eggs set aside every week) never drops 10 points in one week:
+  // the best of the 4 weeks before is compared too.
+  let best = null;
+  for (let w = 1; w <= 4; w++) {
+    const r = layingRate(d, batch, addDays(day, -6 - 7 * w), addDays(day, -7 * w));
+    if (r && (best === null || r.rate > best)) best = r.rate;
+  }
+  best = best === null ? null : Math.round(best * 100);
+  const slide = !drop && best !== null && best - pct >= LAYING_DROP;
+  return { pct, before, low, drop, best, slide };
 }
+
+// Broken eggs over the 7 days ending on `day`: above BROKEN_RATE of the eggs collected
+// (and at least BROKEN_MIN_EGGS collected, so a few eggs say nothing) is an alert, since
+// an egg declared broken leaves the stock with no other trace.
+export const BROKEN_RATE = 0.03;
+const BROKEN_MIN_EGGS = 100;
+export function brokenCheck(d, batch, day) {
+  const from = addDays(day, -6);
+  let collected = 0;
+  let broken = 0;
+  for (const c of d.rows.egg_collections || []) {
+    if (c.batch_id !== batch.id || c.date < from || c.date > day) continue;
+    collected += c.eggs_collected || 0;
+    broken += c.eggs_broken || 0;
+  }
+  if (collected < BROKEN_MIN_EGGS) return null;
+  const rate = broken / collected;
+  return { collected, broken, pct: Math.round(rate * 1000) / 10, alert: rate > BROKEN_RATE };
+}
+// More broken eggs than this in one collection: the manager photographs them.
+export const BROKEN_PHOTO_FROM = 10;
+export const brokenNeedsPhoto = (c) => (c.eggs_broken || 0) > BROKEN_PHOTO_FROM;
+
+// ---------- head counts ----------
+
+// A head count of a batch (an event "headcount", by the owner or the manager) against
+// the heads computed for that day. A gap of more than HEAD_GAP of the heads (at least
+// one head) is an alert: animals gone with no death, sale or move recorded.
+export const HEAD_GAP = 0.01;
+// A batch should be counted at least this often (days).
+export const HEADCOUNT_EVERY_DAYS = 30;
+export function headcountGap(d, batch, e) {
+  const expected = headcountOn(d, batch, e.date);
+  const gap = (e.count || 0) - expected;
+  return { expected, counted: e.count || 0, gap, alert: Math.abs(gap) >= Math.max(1, Math.round(expected * HEAD_GAP)) };
+}
+// The last head count of a batch, or null.
+export const lastHeadcount = (d, batch) =>
+  eventsOf(d, 'batches', batch.id)
+    .filter((e) => e.type === 'headcount')
+    .sort((a, b) => b.date.localeCompare(a.date))[0] || null;

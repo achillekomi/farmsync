@@ -11,13 +11,13 @@ import { userName } from '../data.js';
 import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
 import { can, ENUMS } from '../../shared/tables.js';
-import { stockLevel, stockUnit, formulaNeeds, photosOf, feedControl, movementsOf, eggItem } from '../../shared/stock.js';
+import { stockLevel, stockUnit, formulaNeeds, photosOf, feedControl, movementsOf, eggItem, isSideExit, isWatched } from '../../shared/stock.js';
 import { moneyDetail } from './money.js';
 import { harvestDetail } from './crops.js';
 import { addDays, EGGS_PER_TRAY } from '../../shared/livestock.js';
 import { newRecord, editRecord, detailRows } from '../ui/record.js';
 import { rowName } from '../ui/fields.js';
-import { photosHtml, wirePhotos } from '../ui/photos.js';
+import { photosHtml, wirePhotos, addPhotos, proofHtml, wireProof } from '../ui/photos.js';
 import { deleteSheet, historyHtml } from './history.js';
 import { reportsBlockHtml, wireReports } from './reports.js';
 import { ui } from './animals.js';
@@ -125,6 +125,13 @@ export function movementSheet(d, farmId, type, itemId = null) {
   if (type === 'entry' || type === 'opening_inventory') fields.push(['total_cost', { hint: t('stock.costHint') }]);
   if (type === 'entry') fields.push(['supplier_id']);
   fields.push(['note']);
+  // A loss, something consumed or given, or feed or eggs taken out with no batch: no bag
+  // and no batch prove it, so the manager photographs it and says why (the owner sees
+  // every one in his control; he may skip the photo).
+  const side = ['exit', 'loss', 'consumed_or_given'].includes(type);
+  const mustProve = side && !can('stock_movements', roleOn(farmId), 'update');
+  const held = { file: null };
+  const proofLabel = t('stock.proofPhoto');
   newRecord(d, {
     table: 'stock_movements',
     farmId,
@@ -132,15 +139,33 @@ export function movementSheet(d, farmId, type, itemId = null) {
     intro: `<p class="hint" style="margin-top:-8px">${esc(t(`stock.explain.${type}`))}</p>`,
     fields,
     fixed: { type },
-    extra: type === 'count' ? '<p class="hint" data-level style="margin:-6px 4px 12px"></p>' : '',
+    extra:
+      type === 'count'
+        ? '<p class="hint" data-level style="margin:-6px 4px 12px"></p>'
+        : side
+          ? proofHtml(proofLabel, t(mustProve ? 'stock.proofHint' : 'stock.proofOptional'), !isWatched(d, item0))
+          : '',
     saved: t('stock.saved'),
+    prepare: (f, row) => {
+      if (mustProve && isSideExit(d, row)) {
+        if (!String(row.note || '').trim()) throw Object.assign(new Error('note'), { code: 'side_note_required' });
+        if (!held.file) throw Object.assign(new Error('photo'), { code: 'side_photo_required' });
+      }
+      return held.file && isWatched(d, d.byId.items.get(row.item_id)) ? [held.file] : [];
+    },
+    after: async (id, row, files) => {
+      if (files?.length) await addPhotos('stock_movements', { id, farm_id: farmId }, files, null);
+    },
     mount: (sh) => {
       const sel = $('[name=item_id]', sh);
       const unit = $('[name=unit_id]', sh);
       const level = $('[data-level]', sh);
+      const box = $('[data-proofbox]', sh);
+      wireProof(sh, held, proofLabel);
       const show = () => {
         const item = d.byId.items.get(sel.value);
         if (level) level.textContent = item ? t('stock.expected', { level: levelText(d, item, stockLevel(d, item)) }) : '';
+        box?.classList.toggle('hidden', !isWatched(d, item));
       };
       sel.addEventListener('change', () => {
         const item = d.byId.items.get(sel.value);
