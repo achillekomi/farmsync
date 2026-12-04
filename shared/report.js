@@ -8,7 +8,7 @@
 import { addDays, daysBetween, headcount, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto, layingCheck, broodState, mortalityCheck, deathsWithoutPhoto } from './livestock.js';
 import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit, eggItem } from './stock.js';
 import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold } from './money.js';
-import { cycleState, rainBetween, fuelStock, pumpings, labourByActivity } from './fieldwork.js';
+import { cycleState, rainBetween, fuelStock, pumpings, fuelControl, labourByActivity } from './fieldwork.js';
 import { weatherAlerts, weatherText } from './weather.js';
 
 const rowsOf = (d, table, farmId) => (d.rows[table] || []).filter((r) => r.farm_id === farmId);
@@ -251,6 +251,15 @@ export function alertsOf(d, farm, day, t) {
   if (fuel.low) add(t('report.a.fuel', { n: fmtNumber(fuel.left) }), '#/water', 'warn');
   for (const p of pumpings(d, farm).filter((x) => x.row.date > addDays(day, -7) && (x.fuelAlert || x.gapAlert)))
     add(t(p.fuelAlert ? 'report.a.pumpFuel' : 'report.a.pumpGap', { date: fmtDate(p.row.date), n: fmtNumber(p.perTank), usual: fmtNumber(p.usualPerTank), gap: p.gap }), '#/water', 'warn');
+  // Fuel control (the owner's: the litres per hour never reach the manager's phone).
+  const fuelCtl = fuel.usesFuel ? fuelControl(d, farm, day) : null;
+  const recent = (r) => r.date > addDays(day, -7);
+  for (const r of fuelCtl?.over.filter((x) => recent(x.row)) || [])
+    add(t('report.a.runFuel', { date: fmtDate(r.row.date), n: fmtNumber(r.declared), expected: fmtNumber(r.expected), pct: r.gapPct }), '#/water', 'warn');
+  for (const g of fuelCtl?.meterGaps.filter((x) => recent(x.row)) || [])
+    add(t(g.kind === 'back' ? 'report.a.meterBack' : 'report.a.meterGap', { date: fmtDate(g.row.date), n: fmtNumber(g.hours) }), '#/water', 'warn');
+  for (const p of fuelCtl?.periods.filter((x) => x.alert && recent(x.to)) || [])
+    add(t('report.a.countGap', { date: fmtDate(p.to.date), used: fmtNumber(p.used), expected: fmtNumber(p.expected), pct: p.gapPct }), '#/water', 'warn');
   for (const c of rowsOf(d, 'crop_cycles', farm.id).filter((x) => x.status === 'in_progress'))
     if (cycleState(d, c, day).late) add(t('report.a.harvest', { name: c.code }), `#/cycle/${c.id}`, 'warn');
   const reports = rowsOf(d, 'correction_requests', farm.id).filter((r) => r.status === 'open').length;
@@ -342,6 +351,14 @@ export function weeklyReport(d, farm, day, t) {
   const fuel = fuelStock(d, farm);
   const water = [t('report.pumpings', { n: pumped.length, tanks: pumped.reduce((n, p) => n + (p.row.tanks_filled || 0), 0) })];
   if (fuel.usesFuel) water.push(t('report.fuel', { used: fmtNumber(round(pumped.reduce((n, p) => n + (p.row.litres || 0), 0), 10)), left: fmtNumber(fuel.left) }));
+  if (fuel.usesFuel && farm.generator_l_per_hour > 0) {
+    const fc = fuelControl(d, farm, day);
+    const runs = fc.runs.filter((r) => inWeek(r.row));
+    const hours = round(runs.reduce((n, r) => n + (r.hours || 0), 0), 10);
+    if (runs.length) water.push(t('report.fuelExpected', { hours: fmtNumber(hours), expected: fmtNumber(round(runs.reduce((n, r) => n + (r.expected || 0), 0), 10)), declared: fmtNumber(round(runs.reduce((n, r) => n + (r.declared || 0), 0), 10)) }));
+    if (fc.current.shouldRemain !== null) water.push(t('report.shouldRemain', { n: fmtNumber(Math.max(0, fc.current.shouldRemain)) }));
+    if (fc.month.costPerM3 !== null) water.push(t('report.costPerM3', { n: fmtMoney(fc.month.costPerM3) }));
+  }
   S(t('report.s.water'), water);
 
   // Margins since the start
