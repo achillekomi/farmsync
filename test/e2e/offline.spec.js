@@ -328,6 +328,29 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(c.locator('[data-section=water]')).toContainText('Nombre de polytanks3');
   await shot(c, '09-owner-settings');
 
+  // ---------- weather alerts: the owner sets the farm's position with the phone's GPS ----------
+  await C.grantPermissions(['geolocation']);
+  await C.setGeolocation({ latitude: 6.537114, longitude: 1.213449 });
+  await c.locator('[data-section=weather]').click();
+  await sheet(c).getByRole('button', { name: 'Utiliser ma position' }).click();
+  await expect(sheet(c).locator('input[name=latitude]')).toHaveValue('6.53711');
+  await expect(sheet(c).locator('input[name=longitude]')).toHaveValue('1.21345');
+  await shot(c, '09b-owner-weather-position');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('#toast')).toContainText('Position enregistrée');
+  await expect(c.locator('[data-section=weather]')).toContainText('Latitude6,53711');
+  await synced(c);
+  // The evening job (18:00) reads the forecast at that position.
+  const cron = await c.request.get(`/cdn-cgi/handler/scheduled?cron=${encodeURIComponent('0 18 * * *')}`);
+  expect(cron.ok()).toBe(true);
+  // The manager's Today screen warns of tomorrow's weather at the farm.
+  await syncNow(b);
+  const weather = b.locator('[data-weather]');
+  await expect(weather).toContainText(/Forte pluie prévue demain \(\d\d\/\d\d\) : 43 mm/);
+  await expect(weather).toContainText('Vent fort prévu demain');
+  await expect(weather).toContainText('Forte chaleur prévue demain');
+  await shot(b, '09c-manager-weather');
+
   await c.getByRole('link', { name: /^Rations/ }).click();
   await expect(c.locator('.content')).toContainText('Porc');
   await expect(c.locator('.content')).toContainText('Finition');

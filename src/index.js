@@ -10,6 +10,7 @@ import { fileRoutes } from './files.js';
 import { json, readJson } from './http.js';
 import { brandedAsset } from './brand.js';
 import { readPendingScalePhotos, SCALE_CRON } from './scale.js';
+import { updateForecasts, WEATHER_CRON } from './weather.js';
 
 async function api(req, env, url, exec) {
   const path = url.pathname;
@@ -63,7 +64,11 @@ export default {
 
   async scheduled(controller, env, ctx) {
     // Every few hours: photos of the scale whose reading failed or never ran.
-    if (controller.cron === SCALE_CRON) return ctx.waitUntil(readPendingScalePhotos(env, controller.scheduledTime));
+    // and the weather of farms whose position was set since the evening.
+    if (controller.cron === SCALE_CRON)
+      return ctx.waitUntil(Promise.all([readPendingScalePhotos(env, controller.scheduledTime), updateForecasts(env, controller.scheduledTime, { onlyMissing: true })]));
+    // Every evening: tomorrow's weather at each farm (heavy rain, strong wind, heat).
+    if (controller.cron === WEATHER_CRON) return ctx.waitUntil(updateForecasts(env, controller.scheduledTime));
     ctx.waitUntil(sundayJobs(env, controller.scheduledTime));
   },
 };
