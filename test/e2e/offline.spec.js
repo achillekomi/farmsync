@@ -707,6 +707,23 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await sheet(b).getByRole('button', { name: 'Continuer' }).click();
   await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
   await expect(b.locator('[data-credit]')).toHaveText('2 000 F');
+  // The sale's receipt: amounts, what is left, and the WhatsApp text (offline too).
+  await b.locator('[data-rec^="sales:"]').click();
+  await sheet(b).getByRole('button', { name: 'Reçu' }).click();
+  await expect(b.locator('.sheet.open')).toHaveCount(0);
+  await expect(b.locator('.receipt')).toContainText('Ama Restaurant');
+  await expect(b.locator('.receipt')).toContainText('Poulet de chair');
+  await expect(b.locator('.receipt-line.strong').first()).toContainText('25 000 F');
+  await expect(b.locator('.receipt-line', { hasText: 'Payé' }).first()).toContainText('20 000 F');
+  await expect(b.locator('.receipt-line', { hasText: 'Reste dû' })).toContainText('5 000 F');
+  await expect(b.locator('.receipt-line', { hasText: 'Crédit total' })).toContainText('2 000 F');
+  const wa = decodeURIComponent(await b.getByRole('link', { name: 'Envoyer sur WhatsApp' }).getAttribute('href'));
+  expect(wa).toMatch(/^https:\/\/wa\.me\/\?text=/);
+  expect(wa).toContain('Poulet de chair : 10 tête × 2 500 F = 25 000 F');
+  expect(wa).toContain('*Reste dû sur cette vente : 5 000 F*');
+  await shot(b, '23b-manager-receipt');
+  await b.locator('#back').click();
+  await expect(b.locator('[data-credit]')).toHaveText('2 000 F');
   await tab(b, 'Argent');
   await b.getByRole('button', { name: 'Dépense' }).click();
   await sheet(b).locator('select[name=category_id]').selectOption({ label: 'Carburant' });

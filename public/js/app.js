@@ -19,6 +19,7 @@ import { cropsView, cycleView } from './views/crops.js';
 import { waterView } from './views/water.js';
 import { boardView } from './views/board.js';
 import { labelsView, openCode } from './views/labels.js';
+import { receiptView } from './views/receipt.js';
 import { staffView, workerView } from './views/staff.js';
 import { farmsView } from './views/farms.js';
 import { accountView, signOutFlow } from './views/account.js';
@@ -36,6 +37,7 @@ function goBack() {
   else if (hash.startsWith('#/settings/')) location.hash = '#/farms';
   else if (hash === '#/farms') location.hash = '#/me';
   else if (hash.startsWith('#/customer/')) location.hash = '#/money';
+  else if (hash.startsWith('#/receipt/')) history.back();
   else if (hash.startsWith('#/cycle/')) location.hash = '#/crops';
   else if (hash.startsWith('#/worker/')) location.hash = '#/staff';
   else if (/^#\/(batch|animal)\//.test(hash) && ui.fromList) history.back();
@@ -76,6 +78,7 @@ async function render(navigated) {
   const cycle = hash.match(/^#\/cycle\/(.+)$/);
   const worker = hash.match(/^#\/worker\/(.+)$/);
   const scanned = hash.match(/^#\/q\/(.+)$/);
+  const receipt = hash.match(/^#\/receipt\/(.+)$/);
   const sub = ['#/crops', '#/water', '#/staff', '#/board', '#/labels'].includes(hash);
   if (['#/today', '#/animals', '#/stock', '#/money', '#/me'].includes(hash)) lastTab = hash;
   if (m) herdView(d, m[1] === 'batch' ? 'batches' : 'animals', m[2], content);
@@ -90,6 +93,7 @@ async function render(navigated) {
   else if (hash === '#/board') boardView(d, content);
   else if (hash === '#/labels') labelsView(d, content, () => render(false));
   else if (scanned) return openCode(d, scanned[1], content);
+  else if (receipt) receiptView(d, receipt[1], content);
   else if (hash === '#/staff') staffView(d, content);
   else if (hash === '#/money') moneyView(d, content);
   else if (hash === '#/stock') stockView(d, content, () => render(false));
@@ -103,7 +107,7 @@ async function render(navigated) {
   if (navigated) {
     content.scrollTop = 0;
     content.classList.remove('slide-in');
-    if (m || st || item || cust || cycle || worker || sub || hash === '#/farms' || hash === '#/reports' || hash === '#/breeding' || hash === '#/control') void content.offsetWidth, content.classList.add('slide-in');
+    if (m || st || item || cust || cycle || worker || receipt || sub || hash === '#/farms' || hash === '#/reports' || hash === '#/breeding' || hash === '#/control') void content.offsetWidth, content.classList.add('slide-in');
   } else content.scrollTop = scroll;
 }
 
