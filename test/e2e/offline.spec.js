@@ -907,7 +907,8 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await b.locator('[data-work^="pump:"]').click();
   await expect(sheet(b)).toContainText('La ferme en a 3');
   await sheet(b).locator('input[name=tanks_filled]').fill('3');
-  await sheet(b).locator('input[name=pumping_hours]').fill('2');
+  await sheet(b).locator('input[name=start_time]').fill('07:00');
+  await sheet(b).locator('input[name=end_time]').fill('09:00');
   await sheet(b).locator('input[name=litres]').fill('3');
   await confirm();
   await expect(b.locator('.content')).toContainText('Pompé aujourd’hui · 17 L de carburant');
@@ -953,7 +954,27 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(sheet(c)).toContainText('Carburant par polytank1 L');
   await expect(sheet(c)).toContainText('Coût du carburant2 100 F');
   await c.keyboard.press('Escape');
+  // Fuel control: without the generator's litres per hour, the owner is sent to the settings.
+  await expect(c.locator('.content')).toContainText('indiquez la consommation du générateur');
+  await c.getByRole('link', { name: /indiquez la consommation du générateur/ }).click();
+  await c.locator('[data-section=generator]').click();
+  await sheet(c).locator('input[name=generator_model]').fill('Honda GX160');
+  await sheet(c).locator('input[name=generator_l_per_hour]').fill('1,2');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('[data-section=generator]')).toContainText('1,2');
+  await synced(c);
+  await c.goBack();
+  // 2 h × 1.2 L = 2.4 L expected; 3 L declared is 25 % above. 20 L bought − 2.4 L = 17.6 L.
+  await expect(c.locator('[data-should]')).toHaveText('17,6 L');
+  await expect(c.locator('[data-checks]')).toContainText('3 L déclarés pour 2,4 L attendus (+25 %)');
   await shot(c, '30-owner-water');
+  // The manager doesn't receive the litres per hour: no control on his phone.
+  await syncNow(b);
+  await tab(b, 'Aujourd’hui');
+  await b.getByRole('link', { name: /^Eau et carburant/ }).click();
+  await expect(b.locator('.content')).not.toContainText('Contrôle du carburant');
+  await expect(b.locator('.content')).not.toContainText('2,4 L');
+  await b.goBack();
 
   // ---------- the owner's dashboard and the weekly report (the manager has none) ----------
   await tab(b, 'Aujourd’hui');

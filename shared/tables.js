@@ -58,6 +58,9 @@ export const OPS = ['read', 'create', 'update', 'delete'];
 // The "Modèle" farm holds the default catalogs. Only admins see it; creating a farm
 // copies its catalogs and settings. Nobody can be given access to it.
 // The farm columns of "what the app brings" (shared/roi.js).
+// The generator's fuel per hour and the alert ratio: the owner's control, never sent to
+// the manager (who would otherwise declare exactly what is expected).
+export const FUEL_CONTROL_COLS = ['generator_l_per_hour', 'fuel_gap_alert_ratio'];
 export const ROI_COLS = ['roi_start_date', 'roi_tool_cost_year', 'roi_base_egg_loss_trays', 'roi_base_feed_loss_bags', 'roi_base_mortality', 'roi_base_laying', 'roi_hen_value'];
 export const TEMPLATE_FARM_ID = 'farm-template';
 
@@ -94,7 +97,8 @@ export const ENUMS = {
   investment_type: ['building', 'tools', 'water_energy', 'breeding_animals', 'plantation', 'vehicle', 'other'],
   crop_status: ['in_progress', 'harvested', 'abandoned'],
   rain_strength: ['strong', 'medium', 'light'],
-  fuel_operation: ['fuel_purchase', 'pumping'],
+  fuel_operation: ['fuel_purchase', 'pumping', 'other_use', 'fuel_count'],
+  generator_fuel: ['petrol', 'diesel'],
   brood_method: ['hen', 'incubator'],
 };
 
@@ -132,6 +136,8 @@ export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'correctio
 
 // Business records: the manager adds them and never changes them afterwards (he
 // reports an error instead); the owner and the admin correct and delete, with history.
+// A time of day, HH:MM (24 h).
+const TIME_PATTERN = '^([01]\\d|2[0-3]):[0-5]\\d$';
 const RECORD_PERMISSIONS = { admin: 'crud', owner: 'crud', manager: 'cr', viewer: 'r' };
 // The owner's control data: never sent to managers or viewers.
 const OWNER_ONLY = { permissions: { admin: 'crud', owner: 'crud' }, visibleTo: ['admin', 'owner'] };
@@ -193,6 +199,15 @@ export const TABLES = {
       livestock_water_share: R.num(0, 1, { percent: true }),
       cash_alert_threshold: R.money(),
       fuel_alert_threshold_l: R.num(0, 100000),
+      // The generator and the pump, for the fuel control (shared/fieldwork.js fuelControl).
+      generator_model: R.text(80),
+      generator_fuel: R.enum(ENUMS.generator_fuel),
+      generator_kva: R.num(0, 1000),
+      pump_power_kw: R.num(0, 1000),
+      generator_l_per_hour: R.num(0, 100),
+      pump_flow_m3_per_hour: R.num(0, 1000),
+      hour_meter: R.bool(),
+      fuel_gap_alert_ratio: R.num(0, 10, { percent: true }),
       usage_alert_ratio: R.num(0, 10, { percent: true }),
       laying_alert_threshold: R.num(0, 1, { percent: true }),
       egg_weight_kg: R.num(0, 1),
@@ -217,7 +232,7 @@ export const TABLES = {
     serverCols: ['is_template'],
     permissions: { admin: 'crud', owner: 'ru', manager: 'r', viewer: 'r' },
     // What the app brings is the owner's alone (his choice, 04/12/2026).
-    hiddenColumns: { manager: ['report_recipients', 'report_from', 'accountant_emails', ...ROI_COLS], viewer: ['report_recipients', 'report_from', 'accountant_emails', ...ROI_COLS] },
+    hiddenColumns: { manager: ['report_recipients', 'report_from', 'accountant_emails', ...ROI_COLS, ...FUEL_CONTROL_COLS], viewer: ['report_recipients', 'report_from', 'accountant_emails', ...ROI_COLS, ...FUEL_CONTROL_COLS] },
     // The sender address is set by the admin only: an owner could otherwise send as
     // any address of an onboarded domain (another farm's included). Owners see it.
     writableBy: { report_from: ['admin'] },
@@ -800,6 +815,8 @@ export const TABLES = {
 
   // Fuel bought (litres, cost, account) and pumping (hours, tanks filled, litres used).
   // With a solar pump or the mains there is no fuel: only the pumping is written.
+  // A run of the generator (pumping, or another use) gives its hours from the start and
+  // end times or from the hour meter; a count is the litres measured in the can.
   fuel_log: record(
     {
       date: R.date(),
@@ -809,19 +826,34 @@ export const TABLES = {
       account_id: ref('money_accounts'),
       pumping_hours: R.num(0, 24),
       tanks_filled: R.int(0, 1000),
+      start_time: R.text(5, { pattern: TIME_PATTERN }),
+      end_time: R.text(5, { pattern: TIME_PATTERN }),
+      meter_start: R.num(0, 1000000),
+      meter_end: R.num(0, 1000000),
+      plot_id: ref('plots'),
       note: R.text(500),
     },
     {
       required: ['date', 'operation'],
       money: ['purchase_cost'],
-      indexes: ['farm_id', 'account_id'],
+      indexes: ['farm_id', 'account_id', 'plot_id'],
       check: (r) => {
+        const run = r.operation === 'pumping' || r.operation === 'other_use';
         if (r.operation === 'fuel_purchase') {
           if (!(r.litres > 0)) return { code: 'litres_required', message: 'Give the litres bought' };
           if (!r.purchase_cost) return { code: 'cost_required', message: 'Give the price paid' };
           if (!r.account_id) return { code: 'account_required', message: 'Say where the money went' };
         }
-        if (r.operation === 'pumping' && !(r.tanks_filled > 0)) return { code: 'tanks_required', message: 'Give the number of tanks filled' };
+        if (r.operation === 'pumping' && !(r.tanks_filled > 0) && !r.plot_id) return { code: 'tanks_required', message: 'Give the number of tanks filled or the plot watered' };
+        if (r.operation === 'fuel_count' && r.litres == null) return { code: 'litres_required', message: 'Give the litres in the can' };
+        if (!run && (r.start_time || r.end_time || r.meter_start != null || r.meter_end != null || r.pumping_hours != null))
+          return { code: 'not_a_run', message: 'Only a run of the generator has hours' };
+        if (r.operation !== 'pumping' && (r.tanks_filled || r.plot_id)) return { code: 'not_a_pumping', message: 'Only a pumping fills tanks or waters a plot' };
+        if (!r.start_time !== !r.end_time) return { code: 'both_times', message: 'Give both the start and the end time' };
+        if ((r.meter_start == null) !== (r.meter_end == null)) return { code: 'both_meters', message: 'Give the hour meter before and after' };
+        if (r.meter_start != null && (r.meter_end < r.meter_start || r.meter_end - r.meter_start > 24))
+          return { code: 'meter_order', message: 'The hour meter after must be at most 24 hours above the one before' };
+        if (r.operation === 'other_use' && !(r.pumping_hours > 0)) return { code: 'hours_required', message: 'Give how long the generator ran' };
         return notFuture(r.date);
       },
     }
