@@ -148,7 +148,7 @@ const mailTestSent = (env, farmId, now) =>
 export async function reportRoutes(req, env, ctx, path, method) {
   if (path !== '/api/report/test' || method !== 'POST') return null;
   const { farm_id } = await readJson(req);
-  if (!isId(farm_id) || !(ctx.isAdmin || ctx.roles.get(farm_id) === 'owner')) return fail(403, 'forbidden', 'Only the farm’s owner or an admin can send the report');
+  if (!isId(farm_id) || !['admin', 'owner'].includes(ctx.roleOn(farm_id))) return fail(403, 'forbidden', 'Only the farm’s owner or an admin can send the report');
   const farm = await env.DB.prepare('SELECT * FROM farms WHERE id = ? AND deleted = 0 AND is_template = 0').bind(farm_id).first();
   if (!farm) return fail(404, 'not_found', 'Farm not found');
   const now = Date.now();
