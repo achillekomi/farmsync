@@ -11,11 +11,12 @@ workers_dev = true
 preview_urls = false
 routes = [
   { pattern = "sepopo.efermes.com", custom_domain = true },
+  { pattern = "pama.efermes.com", custom_domain = true },
 ]
 
 # The app's displayed name on each farm address (icon, tab); others show "FarmSync".
 [vars]
-APP_NAMES = { "sepopo.efermes.com" = "SEPOPO Farm" }
+APP_NAMES = { "sepopo.efermes.com" = "SEPOPO Farm", "pama.efermes.com" = "Ferme PAMÂ" }
 
 # Copies shared/ (the table registry and field rules) into public/shared/ so the
 # phone loads the very same files as the Worker. Runs before `wrangler dev` and `wrangler deploy`.
