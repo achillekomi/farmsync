@@ -189,6 +189,7 @@ textarea.input { height: auto; min-height: 96px; padding: 12px 14px; resize: ver
 .btn.quiet { background: var(--surface-2); border: 1px solid var(--line); }
 .btn.danger { color: var(--danger); background: var(--danger-soft); }
 .btn.block { width: 100%; }
+a.btn { color: inherit; text-decoration: none; }
 .btn:disabled { opacity: 0.5; }
 .form-error { color: var(--danger); font-size: 14px; margin: -4px 0 12px; }
 .hint { font-size: 13px; color: var(--ink-2); }

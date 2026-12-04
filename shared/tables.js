@@ -55,6 +55,8 @@ export const OPS = ['read', 'create', 'update', 'delete'];
 
 // The "Modèle" farm holds the default catalogs. Only admins see it; creating a farm
 // copies its catalogs and settings. Nobody can be given access to it.
+// The farm columns of "what the app brings" (shared/roi.js).
+export const ROI_COLS = ['roi_start_date', 'roi_tool_cost_year', 'roi_base_egg_loss_trays', 'roi_base_feed_loss_bags', 'roi_base_mortality', 'roi_base_laying', 'roi_hen_value'];
 export const TEMPLATE_FARM_ID = 'farm-template';
 
 // Enumerations shared by the server, the forms and the translations (enum.<name>.<value>).
@@ -192,13 +194,22 @@ export const TABLES = {
       report_from: R.emails(1),
       module_layers: R.bool(),
       module_crops: R.bool(),
+      // What the app brings (shared/roi.js): the "before" figures the owner declares.
+      roi_start_date: R.date(),
+      roi_tool_cost_year: R.money(),
+      roi_base_egg_loss_trays: R.num(0, 100000),
+      roi_base_feed_loss_bags: R.num(0, 10000),
+      roi_base_mortality: R.num(0, 1, { percent: true }),
+      roi_base_laying: R.num(0, 1, { percent: true }),
+      roi_hen_value: R.money(),
     },
     required: ['name'],
     defaults: { default_language: 'fr', timezone: 'Africa/Lome', module_layers: 0, module_crops: 1 },
-    money: ['cash_alert_threshold'],
+    money: ['cash_alert_threshold', 'roi_tool_cost_year', 'roi_hen_value'],
     serverCols: ['is_template'],
     permissions: { admin: 'crud', owner: 'ru', manager: 'r', viewer: 'r' },
-    hiddenColumns: { manager: ['report_recipients', 'report_from'], viewer: ['report_recipients', 'report_from'] },
+    // What the app brings is the owner's alone (his choice, 04/12/2026).
+    hiddenColumns: { manager: ['report_recipients', 'report_from', ...ROI_COLS], viewer: ['report_recipients', 'report_from', ...ROI_COLS] },
     // The sender address is set by the admin only: an owner could otherwise send as
     // any address of an onboarded domain (another farm's included). Owners see it.
     writableBy: { report_from: ['admin'] },
