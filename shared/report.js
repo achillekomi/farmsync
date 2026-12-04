@@ -5,7 +5,7 @@
 //
 // `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
 
-import { addDays, daysBetween, headcount, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto, layingCheck, broodState } from './livestock.js';
+import { addDays, daysBetween, headcount, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto, layingCheck, broodState, mortalityCheck, deathsWithoutPhoto } from './livestock.js';
 import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit, eggItem } from './stock.js';
 import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold } from './money.js';
 import { cycleState, rainBetween, fuelStock, pumpings, labourByActivity } from './fieldwork.js';
@@ -208,7 +208,10 @@ export function alertsOf(d, farm, day, t) {
     if (growth?.kind === 'growth_low') add(t('report.a.growthLow', { name, gap: growth.gap, kg: fmtNumber(growth.weight), expected: fmtNumber(growth.expected) }), href);
     if (growth?.kind === 'weighing_due') toWeigh.push(name);
     const deaths = deathsSince(d, target, row, day, 7);
-    if (deaths && target === 'batches') add(t('report.a.deaths', { name, n: deaths }), href, 'warn');
+    const mort = deaths && target === 'batches' ? mortalityCheck(d, row, day) : null;
+    if (mort?.spike) add(t('report.a.deathSpike', { name, n: mort.spike.n, pct: fmtNumber(mort.spike.pct), date: fmtDate(mort.spike.date) }), href);
+    else if (mort?.abnormal) add(t('report.a.deathsHigh', { name, n: mort.week, pct: fmtNumber(mort.weekPct) }), href);
+    else if (deaths && target === 'batches') add(t('report.a.deaths', { name, n: deaths }), href, 'warn');
     const lay = target === 'batches' ? layingCheck(d, farm, row, day) : null;
     if (lay?.drop) add(t('report.a.layingDrop', { name, pct: lay.pct, before: lay.before }), href, 'warn');
     else if (lay?.low) add(t('report.a.layingLow', { name, pct: lay.pct, min: Math.round(farm.laying_alert_threshold * 100) }), href, 'warn');
@@ -232,6 +235,12 @@ export function alertsOf(d, farm, day, t) {
   if (fc.length) add(t('report.a.feed', { n: fc.length }), '#/control');
   const noPhoto = caresWithoutPhoto(d, farm.id, addDays(day, -6), day);
   if (noPhoto.length) add(t('report.a.careNoPhoto', { n: noPhoto.length }), null, 'warn');
+  const deadNoPhoto = deathsWithoutPhoto(d, farm.id, addDays(day, -6), day);
+  if (deadNoPhoto.length) {
+    const e = deadNoPhoto[0];
+    const one = deadNoPhoto.length === 1 ? (e.batch_id ? `#/batch/${e.batch_id}` : `#/animal/${e.animal_id}`) : null;
+    add(t('report.a.deathNoPhoto', { n: deadNoPhoto.length }), one, 'warn');
+  }
   // Low stock: one line, however many items (a long list would hide the rest).
   const moved = new Set(rowsOf(d, 'stock_movements', farm.id).map((m) => m.item_id));
   if (rowsOf(d, 'egg_collections', farm.id).length) moved.add(eggItem(d, farm.id)?.id);
