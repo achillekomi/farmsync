@@ -1,6 +1,7 @@
 // People management. Online only, because secrets are hashed on the server.
 //
-// Admins manage everyone on every farm. Owners manage the people of the farms they
+// Admins manage everyone on every farm (on a farm's own address, only that farm's
+// people). Owners manage the people of the farms they
 // own: they can't create admins, can't give access to a farm they don't own, and
 // can only change someone whose every farm is one of theirs (so an owner never
 // resets the PIN of a person who also works for another owner).
@@ -32,8 +33,10 @@ async function liveFarm(env, id) {
 }
 
 // May this person change the target's account (name, secret, access on/off)?
+// On a farm's own address (ctx.onlyFarm), an admin only manages the people of that farm.
 async function manageable(env, ctx, target) {
-  if (ctx.isAdmin) return true;
+  if (ctx.isAdmin && (!ctx.onlyFarm || target.is_admin)) return true;
+  if (ctx.isAdmin) return !!(await env.DB.prepare('SELECT 1 FROM farm_members WHERE user_id = ? AND farm_id = ? AND deleted = 0').bind(target.id, ctx.onlyFarm).first());
   if (target.is_admin) return false;
   const { results } = await env.DB.prepare('SELECT farm_id FROM farm_members WHERE user_id = ? AND deleted = 0').bind(target.id).all();
   return results.length > 0 && results.every((m) => ctx.roles.get(m.farm_id) === 'owner');
@@ -78,9 +81,14 @@ export async function adminRoutes(req, env, ctx, path, method) {
   if (path === '/api/people' && method === 'GET') {
     let users;
     let memberships;
-    if (ctx.isAdmin) {
+    if (ctx.isAdmin && !ctx.onlyFarm) {
       users = (await env.DB.prepare('SELECT * FROM users ORDER BY name').all()).results;
       memberships = (await env.DB.prepare('SELECT user_id, farm_id, role FROM farm_members WHERE deleted = 0').all()).results;
+    } else if (ctx.isAdmin) {
+      // A farm's own address: the people of that farm, and the admins.
+      memberships = (await env.DB.prepare('SELECT user_id, farm_id, role FROM farm_members WHERE deleted = 0 AND farm_id = ?').bind(ctx.onlyFarm).all()).results;
+      const ids = new Set(memberships.map((m) => m.user_id));
+      users = (await env.DB.prepare('SELECT * FROM users ORDER BY name').all()).results.filter((u) => u.is_admin || ids.has(u.id));
     } else {
       const farms = ownedFarms(ctx);
       memberships = await selectIn(env.DB, 'SELECT user_id, farm_id, role FROM farm_members WHERE deleted = 0 AND farm_id IN (?)', farms);
