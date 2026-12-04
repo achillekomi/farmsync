@@ -180,6 +180,8 @@ describe('sessions', () => {
     const m = await person(a, { farm_id: await farm() });
     const r = await call('PATCH', '/api/auth/me', { token: m.token, body: { lang: 'ee' } });
     expect(r.body.user.lang).toBe('ee');
+    const k = await call('PATCH', '/api/auth/me', { token: m.token, body: { lang: 'kbp' } });
+    expect(k.body.user.lang).toBe('kbp');
     expect((await call('PATCH', '/api/auth/me', { token: m.token, body: { lang: 'xx' } })).status).toBe(400);
   });
 });

@@ -9,7 +9,8 @@
     "dev": "wrangler dev --var FARM_HOSTS:{}",
     "deploy": "wrangler deploy",
     "test": "vitest run",
-    "i18n:ee": "node scripts/import-ee.mjs",
+    "i18n:ee": "node scripts/import-lang.mjs ee",
+    "i18n:kbp": "node scripts/import-lang.mjs kbp",
     "check": "node scripts/check-syntax.mjs && node scripts/check-i18n.mjs",
     "e2e": "playwright test --trace off"
   },

@@ -1,7 +1,8 @@
 // Every user-facing text goes through t('key'). French is the default and the
-// fallback: a key missing or empty in Ewe or English shows the French text, never the
-// key name. Ewe texts live in i18n-ee.js, generated from the review sheet by
-// scripts/import-ee.mjs (drafts checked and corrected by Ewe speakers of the farm).
+// fallback: a key missing or empty in Ewe, Kabiyè or English shows the French text, never
+// the key name. Ewe and Kabiyè texts live in i18n-ee.js and i18n-kbp.js, generated from
+// the review sheets by scripts/import-lang.mjs (drafts checked and corrected by speakers
+// of the farm).
 
 import { fr as farmFr, en as farmEn } from './i18n-farm.js';
 import { fr as herdFr, en as herdEn } from './i18n-livestock.js';
@@ -10,9 +11,10 @@ import { fr as moneyFr, en as moneyEn } from './i18n-money.js';
 import { fr as fieldFr, en as fieldEn } from './i18n-field.js';
 import { fr as reportFr, en as reportEn } from './i18n-report.js';
 import { ee as eeTexts } from './i18n-ee.js';
+import { kbp as kbpTexts } from './i18n-kbp.js';
 
-export const LANGS = ['fr', 'ee', 'en'];
-export const LANG_NAMES = { fr: 'Français', ee: 'Eʋegbe', en: 'English' };
+export const LANGS = ['fr', 'ee', 'kbp', 'en'];
+export const LANG_NAMES = { fr: 'Français', ee: 'Eʋegbe', kbp: 'Kabɩyɛ', en: 'English' };
 
 const fr = {
   'nav.farms': 'Fermes',
@@ -467,14 +469,15 @@ const en = {
 Object.assign(fr, farmFr, herdFr, stockFr, moneyFr, fieldFr, reportFr);
 Object.assign(en, farmEn, herdEn, stockEn, moneyEn, fieldEn, reportEn);
 
-// Ewe: same keys; a text not written yet is empty and shows the French one.
+// Ewe and Kabiyè: same keys; a text not written yet is empty and shows the French one.
 const ee = Object.fromEntries(Object.keys(fr).map((k) => [k, eeTexts[k] || '']));
+const kbp = Object.fromEntries(Object.keys(fr).map((k) => [k, kbpTexts[k] || '']));
 
-export const DICTS = { fr, ee, en };
+export const DICTS = { fr, ee, kbp, en };
 
 let lang = 'fr';
 export const getLang = () => lang;
-// Browsers don't know Ewe: format numbers and dates in French then.
+// Browsers don't know Ewe or Kabiyè: format numbers and dates in French then.
 export const intlLocale = () => (lang === 'en' ? 'en-GB' : 'fr-FR');
 
 // Sets the language; returns true when it changed (the caller re-renders the chrome).
