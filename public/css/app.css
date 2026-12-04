@@ -371,3 +371,42 @@ small.warn { color: var(--sun-ink); font-weight: 600; }
   .qr-label svg.qr { width: 24mm; height: 24mm; }
   .receipt { box-shadow: none; max-width: 120mm; }
 }
+
+/* The owner's accounting report (views/accounts.js): theme colours on screen, white
+   paper when printed. Chart colours checked for colour-blind readers (light and dark). */
+:root { --chart-in: #1a7f5f; --chart-out: #c47d00; }
+@media (prefers-color-scheme: dark) { :root { --chart-in: #3fae86; --chart-out: #c98e22; } }
+.acc-paper { background: var(--surface); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); }
+.acc-paper .receipt-head { border-color: var(--ink); }
+.acc-paper .receipt-head small, .acc-paper .receipt-items th { color: var(--ink-2); }
+.acc-paper h4 { margin: 18px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-2); }
+.acc-line { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.acc-line span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.acc-line small { display: block; font-size: 12px; color: var(--ink-2); }
+.acc-line.strong { font-weight: 700; }
+.acc-line.sub { font-size: 14px; color: var(--ink-2); padding-left: 12px; }
+.acc-ops td small { display: block; font-size: 11px; color: var(--ink-2); }
+.acc-ops td { vertical-align: top; font-variant-numeric: tabular-nums; }
+.acc-ops td:nth-child(2), .acc-ops th:nth-child(2) { text-align: left; }
+.chart { width: 100%; height: auto; display: block; overflow: visible; }
+.chart .c-in, .c-legend .c-in, .c-hbar.c-in { fill: var(--chart-in); background: var(--chart-in); }
+.chart .c-out, .c-legend .c-out, .c-hbar.c-out { fill: var(--chart-out); background: var(--chart-out); }
+.chart .c-base { stroke: var(--line); stroke-width: 1; }
+.chart .c-axis { fill: var(--ink-2); font-size: 11px; }
+.chart .c-val { fill: var(--ink); font-size: 12px; font-weight: 600; }
+.chart .c-line { fill: none; stroke: var(--chart-in); stroke-width: 2; stroke-linejoin: round; }
+.chart .c-dot { fill: var(--chart-in); stroke: var(--surface); stroke-width: 2; }
+.c-legend { display: flex; gap: 16px; font-size: 13px; color: var(--ink-2); margin: 4px 0 2px; }
+.c-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.c-hbars { display: grid; gap: 6px; }
+.c-hrow { display: grid; grid-template-columns: minmax(70px, 34%) 1fr auto; align-items: center; gap: 8px; font-size: 13px; }
+.c-hlabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-htrack { height: 12px; }
+.c-hbar { display: block; height: 12px; border-radius: 0 4px 4px 0; }
+.c-hval { font-variant-numeric: tabular-nums; }
+@media print {
+  :root { --chart-in: #1a7f5f; --chart-out: #c47d00; --surface: #fff; --ink: #111; --ink-2: #555; --line: #bbb; }
+  .acc-paper { box-shadow: none; padding: 0; color: #111; }
+  .acc-paper h4, .chart, .c-hbars, .acc-line { break-inside: avoid; }
+  .chart, .c-legend i, .c-hbar { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

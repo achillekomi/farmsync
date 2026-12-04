@@ -127,20 +127,20 @@ export async function sundayJobs(env, now = Date.now()) {
 const MAIL_TEST_GAP_MS = 60 * 1000;
 const MAIL_TEST_PER_DAY = 10;
 
-async function mailTestWait(env, farmId, now) {
-  const row = await env.DB.prepare('SELECT failures, updated_at FROM login_failures WHERE key = ?').bind(`mailtest:${farmId}`).first();
+export async function mailTestWait(env, farmId, now, kind = 'mailtest') {
+  const row = await env.DB.prepare('SELECT failures, updated_at FROM login_failures WHERE key = ?').bind(`${kind}:${farmId}`).first();
   if (!row) return 0;
   if (now - row.updated_at < MAIL_TEST_GAP_MS) return row.updated_at + MAIL_TEST_GAP_MS - now;
   if (iso(row.updated_at) === iso(now) && row.failures >= MAIL_TEST_PER_DAY) return Date.parse(`${iso(now + DAY)}T00:00:00Z`) - now;
   return 0;
 }
 
-const mailTestSent = (env, farmId, now) =>
+export const mailTestSent = (env, farmId, now, kind = 'mailtest') =>
   env.DB.prepare(
     `INSERT INTO login_failures (key, failures, locked_until, next_lock_ms, updated_at) VALUES (?1, 1, 0, 0, ?2)
      ON CONFLICT (key) DO UPDATE SET failures = CASE WHEN date(updated_at / 1000, 'unixepoch') = date(?2 / 1000, 'unixepoch') THEN failures + 1 ELSE 1 END, updated_at = ?2`
   )
-    .bind(`mailtest:${farmId}`, now)
+    .bind(`${kind}:${farmId}`, now)
     .run();
 
 // "Send a test e-mail" (owners and admins, online): this week's report as the server

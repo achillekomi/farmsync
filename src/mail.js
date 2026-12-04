@@ -30,19 +30,23 @@ function reasonOf(cfCode) {
   return 'mail_failed';
 }
 
-// Sends a farm's report text. Returns { sent: true, to } or { sent: false, code, detail }.
-export async function sendReport(env, farm, text, { test = false } = {}) {
-  const to = splitEmails(farm.report_recipients || '');
+// Sends an e-mail from a farm's address. Returns { sent: true, to } or { sent: false, code, detail }.
+export async function sendFarmMail(env, farm, { to, cc = [], subject, text, html, attachments }) {
   const from = farm.report_from || env.REPORT_FROM || '';
   if (!to.length) return { sent: false, code: 'mail_no_recipients' };
   if (!from) return { sent: false, code: 'mail_no_sender' };
   if (!env.EMAIL) return { sent: false, code: 'mail_sender_not_ready', detail: 'no EMAIL binding' };
-  const subject = `${test ? '[Test] ' : ''}${reportSubject(text)}`;
+  const copy = cc.filter((x) => !to.includes(x));
   try {
-    await env.EMAIL.send({ from: { email: from, name: farm.name || 'FarmSync' }, to, subject, text, html: reportHtml(text) });
-    return { sent: true, to };
+    await env.EMAIL.send({ from: { email: from, name: farm.name || 'FarmSync' }, to, ...(copy.length ? { cc: copy } : {}), subject, text, html: html || reportHtml(text), ...(attachments ? { attachments } : {}) });
+    return { sent: true, to: [...to, ...copy] };
   } catch (err) {
-    console.error('report e-mail refused', farm.id, err?.code, err?.message);
+    console.error('farm e-mail refused', farm.id, err?.code, err?.message);
     return { sent: false, code: reasonOf(err?.code), detail: err?.code || String(err?.message || err) };
   }
+}
+
+// Sends a farm's weekly report text to its report recipients.
+export function sendReport(env, farm, text, { test = false } = {}) {
+  return sendFarmMail(env, farm, { to: splitEmails(farm.report_recipients || ''), subject: `${test ? '[Test] ' : ''}${reportSubject(text)}`, text });
 }
