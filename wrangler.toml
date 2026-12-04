@@ -59,9 +59,10 @@ name = "EMAIL"
 
 # Weekly owner report: Sunday 19:00 in Africa/Lome (UTC+0, so the same in UTC).
 # Every 4 hours: photos of the scale whose weight could not be read yet (src/scale.js;
-# SCALE_CRON in src/scale.js).
+# SCALE_CRON in src/scale.js); the weather of farms whose position was just set.
+# Every evening at 18:00: the weather forecast of each farm (src/weather.js, WEATHER_CRON).
 [triggers]
-crons = ["0 19 * * SUN", "20 */4 * * *"]
+crons = ["0 19 * * SUN", "20 */4 * * *", "0 18 * * *"]
 
 # Workers AI reads the weight on the photos of the scale (src/scale.js). Free plan:
 # 10,000 neurons a day; a photo costs a few dozen.

@@ -50,9 +50,9 @@ export function formatBytes(n) {
 }
 
 // 2.5 -> "2,5"; 1250 -> "1 250" (French style; up to 2 decimals).
-export function formatNumber(n) {
+export function formatNumber(n, digits = 2) {
   if (n === null || n === undefined || n === '' || !Number.isFinite(Number(n))) return '';
-  return Number(n).toLocaleString(intlLocale(), { maximumFractionDigits: 2 }).replace(/ | /g, ' ');
+  return Number(n).toLocaleString(intlLocale(), { maximumFractionDigits: digits }).replace(/ | /g, ' ');
 }
 
 // An age in days, as people say it: "17 j", "5 mois", "2 ans".

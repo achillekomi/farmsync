@@ -18,6 +18,30 @@ import { attendanceSheet } from './staff.js';
 import { attendanceOn } from '../../shared/fieldwork.js';
 import { alertsOf } from '../../shared/report.js';
 import { boardFarms } from './board.js';
+import { weatherAlerts, weatherText, hasPosition } from '../../shared/weather.js';
+import { fmtNumber, fmtDate } from '../../shared/report.js';
+
+// The weather at the farm: the alerts of today and tomorrow (heavy rain, strong wind,
+// heat), else tomorrow's forecast in one line; for the owner, a link to set the farm's
+// position when it has none.
+function weatherHtml(d, farm, day) {
+  if (!hasPosition(farm)) {
+    return can('farms', roleOn(farm.id), 'update')
+      ? `<a class="card row" href="#/settings/${esc(farm.id)}" style="margin:8px 0 4px">${icon('cloud')}<span class="label">${esc(t('weather.title'))}<small>${esc(t('weather.setPosition'))}</small></span>${icon('chev')}</a>`
+      : '';
+  }
+  const alerts = weatherAlerts(d, farm, day);
+  if (alerts.length)
+    return `<div class="callout bad" data-weather style="margin:8px 0 4px">${alerts.map((a) => `<div>${icon('alert')} ${esc(weatherText(a, t, fmtNumber, fmtDate))}</div>`).join('')}</div>`;
+  const tomorrow = addDays(day, 1);
+  const f = d.rows.weather_forecasts?.find((r) => r.farm_id === farm.id && r.date === tomorrow);
+  if (!f) return '';
+  const parts = [
+    f.temp_min_c != null && f.temp_max_c != null && t('weather.temps', { min: fmtNumber(Math.round(f.temp_min_c)), max: fmtNumber(Math.round(f.temp_max_c)) }),
+    f.rain_mm != null && (f.rain_mm >= 1 ? t('weather.rainMm', { n: fmtNumber(Math.round(f.rain_mm)) }) : t('weather.dry')),
+  ].filter(Boolean);
+  return `<div class="card row" data-weather style="margin:8px 0 4px">${icon('cloud')}<span class="label">${esc(t('weather.tomorrowTitle'))}<small>${esc(parts.join(' · '))}</small></span></div>`;
+}
 
 const shownFarms = (d) => (ui.farm && d.farms.some((f) => f.id === ui.farm) ? d.farms.filter((f) => f.id === ui.farm) : d.farms);
 const nameOf = (target, row) => (target === 'batches' ? row.code : row.tag);
@@ -92,6 +116,7 @@ export function todayView(d, content) {
     ];
     const control = controlFarms(d).some((f) => f.id === farm.id) ? feedControl(d, farm.id, addDays(day, -28), day).length : null;
     return `${many ? `<h2 class="section">${esc(farm.name)}</h2>` : ''}
+      ${weatherHtml(d, farm, day)}
       ${control !== null ? `<a class="card row" href="#/control" style="margin:8px 0 4px">${icon('check')}<span class="label"><b style="font-weight:650">${esc(t('control.screen'))}</b><small>${esc(t('control.screenHint'))}</small></span>${control ? `<span class="status refused">${esc(t('control.alerts', { n: control }))}</span>` : ''}${icon('chev')}</a>` : ''}
       <div class="group-title">${esc(t('today.feed'))}</div>
       ${feedRows.length ? `<div class="card rows feed-list">${feedRows.join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('today.noFeed'))}</p>`}

@@ -36,7 +36,7 @@ export async function farmData(env, farmId) {
   const byId = {};
   for (const [table, def] of Object.entries(TABLES)) {
     // The members say who recorded what (a weighing by the manager needs its photo).
-    if (def.scope !== 'farm_id' || (def.serverManaged && table !== 'farm_members')) continue;
+    if (def.scope !== 'farm_id' || (def.serverManaged && !['farm_members', 'weather_forecasts'].includes(table))) continue;
     const { results } = await env.DB.prepare(`SELECT * FROM ${table} WHERE farm_id = ? AND deleted = 0`).bind(farmId).all();
     rows[table] = results;
     byId[table] = new Map(results.map((r) => [r.id, r]));
