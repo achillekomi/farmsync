@@ -895,6 +895,23 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await report.scrollIntoViewIfNeeded();
   await shot(c, '32-owner-report');
 
+  // ---------- what the app brings: the owner gives its value and the figures before ----------
+  await c.getByRole('link', { name: /Mesurer ce que l’application rapporte/ }).click();
+  await expect(c.locator('#title')).toHaveText('Réglages, SEPOPO Farm');
+  await c.locator('[data-section=roi]').click();
+  await sheet(c).locator('input[name=roi_tool_cost_year]').fill('100000');
+  await sheet(c).locator('input[name=roi_base_feed_loss_bags]').fill('1');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('[data-section=roi]')).toContainText('100 000 F');
+  await c.goBack();
+  await expect(c.locator('#title')).toHaveText('Tableau de bord');
+  await expect(c.locator('[data-roi-ratio]')).toContainText('Pour 1 F de valeur de l’application');
+  await expect(c.locator('[data-roi]')).toContainText('Anciennes dettes clients récupérées');
+  await expect(c.locator('[data-roi]')).toContainText('Il faut au moins deux comptages du stock'); // one feed count so far
+  await expect(c.locator('#toast')).not.toHaveClass(/\bshow\b/, { timeout: 10000 });
+  await c.locator('[data-roi]').scrollIntoViewIfNeeded();
+  await shot(c, '32b-owner-tool-return');
+
   // ---------- collar labels with QR codes, and a scanned collar's link ----------
   await tab(c, 'Animaux');
   await c.locator('[data-labels]').click();

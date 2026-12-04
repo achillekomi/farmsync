@@ -15,6 +15,7 @@ import { headcount, isActiveBatch } from '../../shared/livestock.js';
 import { receivables, managerCash, supplierDebt, saleAmount } from '../../shared/money.js';
 import { cycleState } from '../../shared/fieldwork.js';
 import { alertsOf, margins, activityName, herdSummary, batchMoney, readyToSell, weeklyReport } from '../../shared/report.js';
+import { toolReturn } from '../../shared/roi.js';
 import { waterSummary } from './water.js';
 import { ui } from './animals.js';
 
@@ -103,12 +104,51 @@ function farmBoard(d, farm, day, report, many) {
     ${m.length ? `<div class="card rows" data-margins>${m.map((a) => `<div class="row"><span class="label">${esc(activityName(d, a.key, t))}<small>${esc(t('board.income'))} ${esc(formatMoney(a.income))} · ${esc(t('board.costs'))} ${esc(formatMoney(a.costs))}</small></span><span class="value"><b class="${a.margin < 0 ? 'neg' : 'pos'}">${esc(formatMoney(a.margin))}</b></span></div>`).join('')}</div>` : ''}
     <p class="hint" style="margin:8px 4px 0">${esc(t('board.marginsHint'))}</p>
 
+    ${roiHtml(d, farm, day)}
+
     <div class="group-title">${esc(t('board.report'))}</div>
     <pre class="card report-text" data-report>${esc(report.text)}</pre>
     <a class="btn primary block" style="margin-top:10px" href="https://wa.me/?text=${encodeURIComponent(report.text)}" target="_blank" rel="noopener">${icon('share')}${esc(t('board.share'))}</a>
     <button class="btn quiet block" style="margin-top:8px" data-copy="${esc(farm.id)}">${esc(t('board.copy'))}</button>
     ${['owner', 'admin'].includes(roleOn(farm.id)) ? `<button class="btn quiet block" style="margin-top:8px" data-test-mail="${esc(farm.id)}">${esc(t('board.testMail'))}</button>` : ''}
     <p class="hint" style="margin:8px 4px 0">${esc(t('board.reportHint'))}</p>`;
+}
+
+// What the app brings against what it costs (shared/roi.js). The dashboard is the
+// owner's (and the admin's) only, and the server never sends these settings to others.
+const monthName = (m) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString(document.documentElement.lang || 'fr', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const signed = (n) => `${n > 0 ? '+' : ''}${formatMoney(n)}`;
+function roiHtml(d, farm, day) {
+  const r = toolReturn(d, farm, day);
+  const setUp = `#/settings/${esc(farm.id)}`;
+  const title = `<div class="group-title">${esc(t('roi.title'))}</div>`;
+  if (!r) return '';
+  if (!farm.roi_tool_cost_year) return `${title}<div class="card rows"><a class="row" href="${setUp}"><span class="label">${esc(t('roi.setUp'))}<small>${esc(t('roi.setUpHint'))}</small></span>${icon('chev')}</a></div>`;
+  const tot = r.total;
+  const line = (key, gain, sub) =>
+    `<div class="row"><span class="label">${esc(t(`roi.${key}`))}<small>${esc(sub)}</small></span><span class="value"><b class="${gain === null ? '' : gain < 0 ? 'neg' : 'pos'}">${esc(gain === null ? t('roi.notMeasured') : signed(gain))}</b></span></div>`;
+  const lostEggs = r.months.reduce((n, m) => n + (m.eggs?.lost || 0), 0);
+  const eggCounts = r.months.reduce((n, m) => n + (m.eggs?.counted || 0), 0);
+  const feedKg = r.months.reduce((n, m) => n + (m.feed?.lostKg || 0), 0);
+  const feedCounts = r.months.reduce((n, m) => n + (m.feed?.counted || 0), 0);
+  const deaths = r.months.reduce((n, m) => n + (m.hens?.deaths || 0), 0);
+  const lines = [
+    r.months.some((m) => m.eggs) ? line('eggs', tot.eggs, eggCounts ? t('roi.eggsSub', { n: formatNumber(Math.round(lostEggs * 10) / 10), counts: eggCounts }) : t('roi.noCount')) : '',
+    r.months.some((m) => m.feed) ? line('feed', tot.feed, feedCounts ? t('roi.feedSub', { n: formatNumber(Math.round(feedKg)), counts: feedCounts }) : t('roi.noCount')) : '',
+    r.months.some((m) => m.hens) ? line('hens', tot.hens, t('roi.hensSub', { n: formatNumber(deaths) })) : '',
+    line('debts', tot.debts, t('roi.debtsSub')),
+  ].join('');
+  const pct = (x) => (x === null ? '–' : `${Math.round(x * 100)} %`);
+  return `${title}
+    <div class="stat"><div class="card"><b class="${tot.gain < 0 ? 'neg' : 'pos'}" data-roi-gain>${esc(formatMoney(tot.gain))}</b><small>${esc(t('roi.gained', { date: formatDate(r.start) }))}</small></div>
+      <div class="card"><b>${esc(formatMoney(tot.cost))}</b><small>${esc(t('roi.cost'))}</small></div></div>
+    <p class="hint callout" data-roi-ratio>${esc(tot.ratio === null ? t('roi.noCost') : t('roi.ratio', { n: formatNumber(Math.round(tot.ratio * 10) / 10) }))}</p>
+    <div class="card rows" data-roi>${lines}</div>
+    ${r.laying.now !== null || r.laying.before !== null ? `<div class="card rows" style="margin-top:8px"><div class="row"><span class="label">${esc(t('roi.laying'))}<small>${esc(t('roi.layingSub'))}</small></span><span class="value">${esc(t('roi.layingValue', { before: pct(r.laying.before), now: pct(r.laying.now) }))}</span></div></div>` : ''}
+    <div class="card rows" style="margin-top:8px">${r.months.slice().reverse().map((m) => `<div class="row"><span class="label">${esc(monthName(m.month))}<small>${esc(t('roi.monthSub', { cost: formatMoney(m.cost) }))}</small></span><span class="value"><b class="${m.gain < 0 ? 'neg' : 'pos'}">${esc(signed(m.gain))}</b></span></div>`).join('')}</div>
+    ${r.missing.length ? `<p class="hint" style="margin:8px 4px 0">${esc(t('roi.missing', { list: r.missing.map((c) => t(`col.${c}`)).join(', ') }))}</p>` : ''}
+    <p class="hint" style="margin:8px 4px 0">${esc(t('roi.hint'))}</p>
+    <a class="btn quiet block" style="margin-top:8px" href="${setUp}">${esc(t('roi.edit'))}</a>`;
 }
 
 function batchRow(d, b, day) {
