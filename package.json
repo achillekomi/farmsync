@@ -9,6 +9,7 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "vitest run",
+    "i18n:ee": "node scripts/import-ee.mjs",
     "check": "node scripts/check-syntax.mjs && node scripts/check-i18n.mjs",
     "e2e": "playwright test --trace off"
   },

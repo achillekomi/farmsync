@@ -1,7 +1,7 @@
 // Every user-facing text goes through t('key'). French is the default and the
 // fallback: a key missing or empty in Ewe or English shows the French text, never the
-// key name. Ewe texts will be written by the farm team: the `ee` dictionary has the
-// same keys with empty values for now. Never machine-translate them.
+// key name. Ewe texts live in i18n-ee.js, generated from the review sheet by
+// scripts/import-ee.mjs (drafts checked and corrected by Ewe speakers of the farm).
 
 import { fr as farmFr, en as farmEn } from './i18n-farm.js';
 import { fr as herdFr, en as herdEn } from './i18n-livestock.js';
@@ -9,6 +9,7 @@ import { fr as stockFr, en as stockEn } from './i18n-stock.js';
 import { fr as moneyFr, en as moneyEn } from './i18n-money.js';
 import { fr as fieldFr, en as fieldEn } from './i18n-field.js';
 import { fr as reportFr, en as reportEn } from './i18n-report.js';
+import { ee as eeTexts } from './i18n-ee.js';
 
 export const LANGS = ['fr', 'ee', 'en'];
 export const LANG_NAMES = { fr: 'Français', ee: 'Eʋegbe', en: 'English' };
@@ -464,8 +465,8 @@ const en = {
 Object.assign(fr, farmFr, herdFr, stockFr, moneyFr, fieldFr, reportFr);
 Object.assign(en, farmEn, herdEn, stockEn, moneyEn, fieldEn, reportEn);
 
-// Ewe: same keys, empty until the farm team writes them (French shows meanwhile).
-const ee = Object.fromEntries(Object.keys(fr).map((k) => [k, '']));
+// Ewe: same keys; a text not written yet is empty and shows the French one.
+const ee = Object.fromEntries(Object.keys(fr).map((k) => [k, eeTexts[k] || '']));
 
 export const DICTS = { fr, ee, en };
 
