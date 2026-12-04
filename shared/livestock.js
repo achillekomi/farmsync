@@ -30,7 +30,19 @@ export function headcount(d, batch) {
     if (REMOVE.includes(e.type)) n -= e.count || 0;
   }
   for (const s of d.rows.sales || []) if (s.batch_id === batch.id) n -= s.quantity_heads || 0;
+  for (const m of partsMovedOut(d, batch.id)) n -= m.heads;
   return n;
+}
+
+// Moves of a batch to another building, oldest first. A move with `heads` sent part of
+// the batch into a new batch: those heads leave this one.
+export const movesOf = (d, batchId) =>
+  (d.rows.batch_moves || []).filter((m) => m.batch_id === batchId).sort((a, b) => a.date.localeCompare(b.date) || (a.created_at || 0) - (b.created_at || 0));
+const partsMovedOut = (d, batchId) => movesOf(d, batchId).filter((m) => m.heads);
+// The building a batch is in: the one of its last whole move, else where it arrived.
+export function plotOf(d, batch) {
+  const whole = movesOf(d, batch.id).filter((m) => !m.heads);
+  return whole.length ? whole[whole.length - 1].to_plot_id : batch.plot_id || null;
 }
 
 // The status of an animal: what the owner set, unless an event took it out of the herd.
@@ -118,6 +130,7 @@ export function headcountOn(d, batch, day) {
     if (REMOVE.includes(e.type)) n -= e.count || 0;
   }
   for (const s of d.rows.sales || []) if (s.batch_id === batch.id && s.date <= day) n -= s.quantity_heads || 0;
+  for (const m of partsMovedOut(d, batch.id)) if (m.date <= day) n -= m.heads;
   return Math.max(0, n);
 }
 

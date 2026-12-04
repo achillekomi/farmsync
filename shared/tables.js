@@ -123,7 +123,7 @@ const name = (max = 80) => R.text(max, { min: 1 });
 const ref = (table) => R.id({ ref: table });
 
 // Records the manager's report of a mistake can point to. Grows with each business table.
-export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'broods', 'stock_movements', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'crop_cycles', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments'];
+export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'broods', 'batch_moves', 'stock_movements', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'crop_cycles', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments'];
 // What the server reads on a photo of the scale (src/scale.js): owner's control only.
 export const SCALE_READ_COLS = ['read_kg', 'read_status', 'read_at', 'read_tries'];
 
@@ -515,6 +515,24 @@ export const TABLES = {
           : r.hatch_date && r.hatch_date < r.set_date
             ? { code: 'hatch_before_set', message: 'The hatch is before the eggs were set' }
             : notFuture(r.set_date) || notFuture(r.hatch_date),
+    }
+  ),
+
+  // A batch changes building (a henhouse to another one of the farm). Without `heads`,
+  // the whole batch moves: its building is the one of its last move (plotOf). With
+  // `heads`, part of it moves: they start a new batch (`new_batch_id`, made by the
+  // phone first) and leave the headcount of this one (shared/livestock.js).
+  batch_moves: record(
+    { batch_id: ref('batches'), date: R.date(), to_plot_id: ref('plots'), heads: R.int(1, 1000000), new_batch_id: ref('batches'), note: R.text(500) },
+    {
+      required: ['batch_id', 'date', 'to_plot_id'],
+      indexes: ['farm_id', 'batch_id'],
+      check: (r) =>
+        r.heads && !r.new_batch_id
+          ? { code: 'move_needs_batch', message: 'Part of a batch moves into a new batch' }
+          : r.new_batch_id && r.new_batch_id === r.batch_id
+            ? { code: 'move_same_batch', message: 'A batch can’t move into itself' }
+            : notFuture(r.date),
     }
   ),
 

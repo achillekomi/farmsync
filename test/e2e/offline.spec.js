@@ -645,8 +645,30 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await shot(b, '37-manager-brood');
   await b.getByRole('link', { name: /Lot des poussins/ }).click();
   await expect(b.locator('[data-heads]')).toHaveText('11');
+
+  // ---------- still offline, the manager moves 4 chicks to another henhouse, then the rest ----------
+  await b.getByRole('button', { name: 'Changer de poulailler' }).click();
+  await sheet(b).locator('select[name=to_plot_id]').selectOption({ label: 'Poulailler 2' });
+  await sheet(b).locator('input[name=heads]').fill('4');
+  await expect(sheet(b).locator('input[name=code]')).toBeVisible();
+  await shot(b, '38-manager-move');
+  await sheet(b).getByRole('button', { name: 'Enregistrer le changement' }).click();
+  await expect(b.locator('#toast')).toContainText('4 têtes déplacées vers Poulailler 2');
+  await expect(b.locator('[data-heads]')).toHaveText('7');
+  await b.getByRole('button', { name: 'Changer de poulailler' }).click();
+  await expect(sheet(b).locator('input[name=code]')).toBeHidden(); // no number: the whole batch
+  await sheet(b).locator('select[name=to_plot_id]').selectOption({ label: 'Poulailler 1' });
+  await sheet(b).getByRole('button', { name: 'Enregistrer le changement' }).click();
+  await expect(b.locator('#toast')).toContainText('Lot déplacé vers Poulailler 1');
+  await expect(b.locator('.detail-title')).toContainText('Poulailler 1');
+  await expect(b.locator('.content')).toContainText('Tout le lot vers Poulailler 1');
+  await shot(b, '39-manager-moved');
+  await b.getByRole('link', { name: /Poulailler 2, lot/ }).click();
+  await expect(b.locator('[data-heads]')).toHaveText('4');
+  await expect(b.locator('.content')).toContainText('Venu du lot');
   await B.setOffline(false);
   await synced(b);
+  await local(b, () => (location.hash = '#/animals')); // several screens deep: back to the list
 
   // ---------- Saturday: the owner counts, checks the bags and sees what does not add up ----------
   await syncNow(c);
