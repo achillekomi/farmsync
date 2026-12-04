@@ -23,6 +23,8 @@
 //   files        the table stores file metadata whose bytes live in R2
 //   catalog      reference data copied from the template farm when a farm is created
 //   writableBy   per column, the only roles that may write it (e.g. the owner's answer)
+//   fillLater    per role, the only columns that role may change on a saved row, and
+//                only while they are still empty (the manager records a hatch, once)
 //   check        (row) => problem or null: a rule across the columns of one row
 //   siblings     { col, check(row, others) }: a rule across the rows sharing `col`
 //                Both return null or { code, message, ...details }: the code is
@@ -93,6 +95,7 @@ export const ENUMS = {
   crop_status: ['in_progress', 'harvested', 'abandoned'],
   rain_strength: ['strong', 'medium', 'light'],
   fuel_operation: ['fuel_purchase', 'pumping'],
+  brood_method: ['hen', 'incubator'],
 };
 
 // Years an investment is spread over when the owner gives none.
@@ -120,7 +123,7 @@ const name = (max = 80) => R.text(max, { min: 1 });
 const ref = (table) => R.id({ ref: table });
 
 // Records the manager's report of a mistake can point to. Grows with each business table.
-export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'stock_movements', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'crop_cycles', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments'];
+export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'broods', 'stock_movements', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'crop_cycles', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments'];
 // What the server reads on a photo of the scale (src/scale.js): owner's control only.
 export const SCALE_READ_COLS = ['read_kg', 'read_status', 'read_at', 'read_tries'];
 
@@ -478,6 +481,40 @@ export const TABLES = {
       defaults: { eggs_broken: 0 },
       indexes: ['farm_id', 'batch_id'],
       check: (r) => (r.eggs_broken > r.eggs_collected ? { code: 'broken_more', message: 'More broken eggs than eggs collected' } : notFuture(r.date)),
+    }
+  ),
+
+  // Eggs set to hatch, under a hen or in an incubator, from a batch of the farm (or
+  // bought: no batch). The expected hatch is the set date plus the species' incubation
+  // (gestation_days). The hatch day records the chicks born and the batch they started.
+  // The manager records the hatch later on the brood (fillLater), and changes nothing
+  // else; the owner corrects and deletes. `from_egg_stock`: the eggs were taken from
+  // the eggs product, whose stock they leave (shared/stock.js).
+  broods: record(
+    {
+      batch_id: ref('batches'),
+      species_id: ref('species'),
+      method: R.enum(ENUMS.brood_method),
+      set_date: R.date(),
+      eggs_set: R.int(1, 100000),
+      from_egg_stock: R.bool(),
+      hatch_date: R.date(),
+      chicks_hatched: R.int(0, 100000),
+      chicks_batch_id: ref('batches'),
+      note: R.text(500),
+    },
+    {
+      required: ['species_id', 'method', 'set_date', 'eggs_set'],
+      defaults: { method: 'hen', from_egg_stock: 0 },
+      permissions: { admin: 'crud', owner: 'crud', manager: { read: true, create: true, update: true, delete: false }, viewer: 'r' },
+      fillLater: { manager: ['hatch_date', 'chicks_hatched', 'chicks_batch_id'] },
+      indexes: ['farm_id', 'batch_id'],
+      check: (r) =>
+        r.chicks_hatched != null && r.chicks_hatched > r.eggs_set
+          ? { code: 'hatched_more', message: 'More chicks than eggs set' }
+          : r.hatch_date && r.hatch_date < r.set_date
+            ? { code: 'hatch_before_set', message: 'The hatch is before the eggs were set' }
+            : notFuture(r.set_date) || notFuture(r.hatch_date),
     }
   ),
 
@@ -946,6 +983,8 @@ export const CATALOG_TABLES = SYNCED_TABLES.filter((t) => TABLES[t].catalog);
 export const refCols = (table) => Object.entries(TABLES[table].cols).filter(([, r]) => r.ref).map(([c, r]) => [c, r.ref]);
 export const needsDeleteReason = (table) => TABLES[table].keepDeleteReason !== false;
 // May this role write this column? (writableBy limits a few columns to some roles.)
+// On a saved row, a role with fillLater may only fill in those columns, once.
+export const fillsLater = (table, role) => TABLES[table]?.fillLater?.[role] || null;
 export const canWriteCol = (table, role, col) => !TABLES[table].writableBy?.[col] || TABLES[table].writableBy[col].includes(role);
 
 // Children whose parent is `table` (for cascading deletes).
@@ -975,6 +1014,10 @@ export function registryErrors() {
     if (def.parent && !def.cols[def.parent.col]) errs.push(`${name}: parent column not in cols`);
     for (const [c, t] of refCols(name)) if (!TABLES[t] || TABLES[t].scope !== 'farm_id') errs.push(`${name}: ${c} refers to unknown table ${t}`);
     for (const c of Object.keys(def.writableBy || {})) if (!def.cols[c]) errs.push(`${name}: writableBy ${c} not in cols`);
+    for (const [role, cols] of Object.entries(def.fillLater || {})) {
+      if (!ROLES.includes(role)) errs.push(`${name}: fillLater for unknown role ${role}`);
+      for (const c of cols) if (!def.cols[c]) errs.push(`${name}: fillLater ${c} not in cols`);
+    }
     if (def.siblings && !def.cols[def.siblings.col]) errs.push(`${name}: siblings column not in cols`);
     if (def.onOwnerAccount) {
       if (def.cols[def.onOwnerAccount.col]?.ref !== 'money_accounts') errs.push(`${name}: onOwnerAccount column must refer to money_accounts`);

@@ -7,7 +7,7 @@ import { toast } from './toast.js';
 import { t } from '../i18n.js';
 import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
-import { TABLES, can } from '../../shared/tables.js';
+import { TABLES, can, fillsLater } from '../../shared/tables.js';
 import { fieldHtml, readFields, displayValue, colLabel, siblingProblem } from './fields.js';
 import { today } from '../format.js';
 
@@ -21,7 +21,7 @@ export function newRecord(d, opts) {
   const { table, farmId, title, intro = '', fields, fixed = {}, values = {}, submit, saved, after, before, extra = '', prepare, mount } = opts;
   const cols = fields.map(([c]) => c);
   const required = fields.filter(([, o]) => o?.required).map(([c]) => c);
-  const confirm = !can(table, roleOn(farmId), 'update');
+  const confirm = !can(table, roleOn(farmId), 'update') || !!fillsLater(table, roleOn(farmId));
   const sh = formSheet(
     title,
     `${intro}${fields.map(([c, o = {}]) => fieldHtml(d, table, c, values[c] ?? o.value, farmId, { max: TABLES[table].cols[c].type === 'date' ? today() : undefined, ...o })).join('')}${extra}`,
@@ -83,7 +83,7 @@ export function editRecord(d, table, row, fields, title) {
 
 // Rows "label: value" of a record; the owner taps one to correct it.
 export function detailRows(d, table, row, cols, { labels = {} } = {}) {
-  const canEdit = can(table, roleOn(row.farm_id), 'update');
+  const canEdit = can(table, roleOn(row.farm_id), 'update') && !fillsLater(table, roleOn(row.farm_id));
   return cols
     .map((c) => {
       const label = esc(labels[c] || colLabel(table, c));

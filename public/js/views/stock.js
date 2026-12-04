@@ -233,9 +233,10 @@ export function itemView(d, id, content) {
 }
 
 // A line of the stock may be a movement, a harvest, an egg collection or a sale: each
-// opens its own record (a collection, its batch).
+// opens its own record (a collection, its batch; eggs set to hatch, their brood).
 function openMovement(d, source = 'stock_movements', id) {
   if (source === 'egg_collections') return void (location.hash = `#/batch/${d.byId.egg_collections.get(id)?.batch_id}`);
+  if (source === 'broods') return void (location.hash = `#/brood/${id}`);
   if (source === 'harvests') return harvestDetail(d, d.byId.harvests.get(id));
   if (source === 'sales') return moneyDetail(d, 'sales', d.byId.sales.get(id));
   movementDetail(d, d.byId.stock_movements.get(id));
@@ -248,6 +249,7 @@ export function movementRow(d, m, { withItem = false } = {}) {
   if (withItem) bits.unshift(d.byId.items.get(m.item_id)?.name || '?');
   const target = targetName(d, m);
   if (m.source === 'egg_collections') bits.splice(0, 1, t('stock.eggsIn', { n: formatNumber(m.eggs_collected - (m.eggs_broken || 0)) }), t('stock.fromBatch', { name: target || '?' }));
+  else if (m.source === 'broods') bits.splice(0, 1, t('stock.eggsSet', { n: formatNumber(m.eggs_set) }), ...(target ? [t('stock.fromBatch', { name: target })] : []));
   else if (target) bits.push(t('stock.for', { name: target }));
   if (m.bag_number) bits.push(t('stock.bagNo', { n: m.bag_number }));
   const photos = photosOf(d, m.id).length;

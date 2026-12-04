@@ -18,7 +18,7 @@
 //   the tables and columns their role on that farm may not see.
 
 import {
-  TABLES, SYNCED_TABLES, CATALOG_TABLES, TEMPLATE_FARM_ID, can, visibleTo, hiddenFor, childrenOf, refCols, needsDeleteReason, canWriteCol,
+  TABLES, SYNCED_TABLES, CATALOG_TABLES, TEMPLATE_FARM_ID, can, visibleTo, hiddenFor, childrenOf, refCols, needsDeleteReason, canWriteCol, fillsLater,
   OWNER_ACCOUNT_KINDS, OWNER_ACCOUNT_TABLES, seesOwnerAccounts, ownerPart,
 } from '../shared/tables.js';
 import { check, isId } from '../shared/validate.js';
@@ -325,6 +325,11 @@ export async function handlePush(body, env, ctx) {
     if (hidden) return no('forbidden', `You aren’t allowed to change ${label(hidden).toLowerCase()}`);
     const notMine = Object.keys(fields).find((c) => !canWriteCol(m.table, role, c));
     if (notMine) return no('forbidden', `Only the owner can set ${label(notMine).toLowerCase()}`);
+    const later = op === 'update' && fillsLater(m.table, role);
+    if (later) {
+      const locked = Object.keys(fields).find((c) => !later.includes(c) || (existing[c] !== null && existing[c] !== undefined && existing[c] !== fields[c]));
+      if (locked) return no('forbidden', `Only the owner can change ${label(locked).toLowerCase()}`);
+    }
     // The owner's rows don't exist for a manager or a viewer.
     if (existing && ownersPart(role, m.table, existing, priv) === 'row') return no('forbidden', 'This belongs to a farm you don’t have access to');
     // An account can't move between the daily cash and the owner's accounts: phones

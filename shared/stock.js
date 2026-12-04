@@ -22,7 +22,7 @@ const BAG_SLACK_KG = 1;
 // themselves: they are read from their own tables, with `source` naming it, so nobody
 // writes them twice.
 const ADD = ['entry', 'opening_inventory', 'harvest', 'collection'];
-const REMOVE = ['exit', 'loss', 'consumed_or_given', 'sale'];
+const REMOVE = ['exit', 'loss', 'consumed_or_given', 'sale', 'brood'];
 const round = (n, p = 100) => Math.round(n * p) / p;
 
 // ---------- units ----------
@@ -73,12 +73,21 @@ function collectionsInto(d, itemId) {
     .filter((c) => c.farm_id === item.farm_id)
     .map((c) => ({ ...c, type: 'collection', source: 'egg_collections', quantity: (c.eggs_collected - (c.eggs_broken || 0)) / EGGS_PER_TRAY, unit_id: item.usual_unit_id || null }));
 }
+// Eggs set to hatch that were taken from the eggs product leave its stock.
+function broodsOutOf(d, itemId) {
+  const item = d.byId.items.get(itemId);
+  if (!item || eggItem(d, item.farm_id)?.id !== itemId) return [];
+  return (d.rows.broods || [])
+    .filter((b) => b.farm_id === item.farm_id && b.from_egg_stock)
+    .map((b) => ({ ...b, date: b.set_date, type: 'brood', source: 'broods', quantity: b.eggs_set / EGGS_PER_TRAY, unit_id: item.usual_unit_id || null }));
+}
 
 export const movementsOf = (d, itemId) =>
   [
     ...d.rows.stock_movements.filter((m) => m.item_id === itemId),
     ...(d.rows.harvests || []).filter((h) => h.item_id === itemId).map((h) => ({ ...h, type: 'harvest', source: 'harvests' })),
     ...collectionsInto(d, itemId),
+    ...broodsOutOf(d, itemId),
     // Animals sold leave the herd (headcount), not the stock.
     ...(d.rows.sales || []).filter((x) => x.item_id === itemId && !x.batch_id && !x.animal_id).map((x) => ({ ...x, type: 'sale', source: 'sales' })),
   ].sort((a, b) => a.date.localeCompare(b.date) || (a.created_at || 0) - (b.created_at || 0));

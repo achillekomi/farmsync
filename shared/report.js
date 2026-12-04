@@ -5,7 +5,7 @@
 //
 // `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
 
-import { addDays, daysBetween, headcount, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto, layingCheck } from './livestock.js';
+import { addDays, daysBetween, headcount, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto, layingCheck, broodState } from './livestock.js';
 import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit, eggItem } from './stock.js';
 import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold } from './money.js';
 import { cycleState, rainBetween, fuelStock, pumpings, labourByActivity } from './fieldwork.js';
@@ -219,6 +219,12 @@ export function alertsOf(d, farm, day, t) {
     const ready = readyToSell(d, target, row, day, target === 'batches' ? headcount(d, row) : 1);
     if (ready) add(t('report.a.ready', { name }), href, 'info');
   }
+  // Broods: a hatch due today or tomorrow, or late with nothing recorded.
+  for (const b of rowsOf(d, 'broods', farm.id)) {
+    const s = broodState(d, b, day);
+    if (s.late) add(t('report.a.broodLate', { n: b.eggs_set, date: fmtDate(s.expected) }), `#/brood/${b.id}`, 'warn');
+    else if (s.daysLeft !== null && s.daysLeft >= 0 && s.daysLeft <= 1) add(t('report.a.broodDue', { n: b.eggs_set, date: fmtDate(s.expected) }), `#/brood/${b.id}`, 'info');
+  }
   if (toWeigh.length) add(t('report.a.toWeigh', { n: toWeigh.length, names: toWeigh.join(', ') }), '#/animals', 'warn');
   for (const e of rowsOf(d, 'livestock_events', farm.id).filter((x) => x.date > addDays(day, -7) && x.disease_id && d.byId.diseases?.get(x.disease_id)?.alert))
     add(t('report.a.disease', { name: d.byId.diseases.get(e.disease_id).name, date: fmtDate(e.date) }), null);
@@ -245,7 +251,7 @@ export function alertsOf(d, farm, day, t) {
 
 // ---------- the Sunday report ----------
 
-const TABLES_ENTERED = ['batches', 'animals', 'livestock_events', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments', 'egg_collections'];
+const TABLES_ENTERED = ['batches', 'animals', 'livestock_events', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments', 'egg_collections', 'broods'];
 
 // The week's report for a farm: { farm, from, to, alerts, sections: [{ title, lines }],
 // entries, text }. The week is the 7 days ending on `day` (the Sunday).
