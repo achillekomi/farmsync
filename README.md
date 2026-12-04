@@ -119,6 +119,9 @@ on the commit in GitHub; a pull request's branch gets a preview build only, whic
 reaches the live app. Migrations are never applied by it: `npm run db:remote` stays a
 manual step, with the owner's go-ahead.
 
+The Worker's name in the dashboard must stay `farmsync`, the `name` in `wrangler.toml`,
+or the build fails.
+
 **A new farm address** (e.g. `pama.efermes.com`): add it to `routes` and `APP_NAMES` in
 `wrangler.toml`; the deploy creates the custom domain (the zone `efermes.com` is on the
 same Cloudflare account).
