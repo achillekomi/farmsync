@@ -8,7 +8,7 @@ globalThis.document = { documentElement: {} };
 const { DICTS } = await import('../public/js/i18n.js');
 const errors = [];
 const keys = (d) => Object.keys(d).sort().join('\n');
-for (const lang of ['en', 'ee']) if (keys(DICTS[lang]) !== keys(DICTS.fr)) errors.push(`${lang} keys differ from fr`);
+for (const lang of ['en', 'ee', 'kbp']) if (keys(DICTS[lang]) !== keys(DICTS.fr)) errors.push(`${lang} keys differ from fr`);
 for (const [k, v] of Object.entries(DICTS.fr)) if (!v) errors.push(`fr ${k} is empty`);
 
 // Labels built from the registry (forms and lists): every catalog column, choice and table.

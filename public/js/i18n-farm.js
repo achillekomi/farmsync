@@ -205,6 +205,7 @@ export const fr = {
 
   'enum.fr': 'Français',
   'enum.ee': 'Eʋegbe',
+  'enum.kbp': 'Kabɩyɛ',
   'enum.en': 'English',
   'enum.generator': 'Générateur (carburant)',
   'enum.solar_pump': 'Pompe solaire',
@@ -526,6 +527,7 @@ export const en = {
 
   'enum.fr': 'Français',
   'enum.ee': 'Eʋegbe',
+  'enum.kbp': 'Kabɩyɛ',
   'enum.en': 'English',
   'enum.generator': 'Generator (fuel)',
   'enum.solar_pump': 'Solar pump',
