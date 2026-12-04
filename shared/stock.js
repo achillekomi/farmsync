@@ -21,8 +21,8 @@ const BAG_SLACK_KG = 1;
 // Harvests (crops) and egg collections come in and sales of products go out by
 // themselves: they are read from their own tables, with `source` naming it, so nobody
 // writes them twice.
-const ADD = ['entry', 'opening_inventory', 'harvest', 'collection'];
-const REMOVE = ['exit', 'loss', 'consumed_or_given', 'sale', 'brood'];
+const ADD = ['entry', 'opening_inventory', 'harvest', 'collection', 'trip_return'];
+const REMOVE = ['exit', 'loss', 'consumed_or_given', 'sale', 'brood', 'trip'];
 const round = (n, p = 100) => Math.round(n * p) / p;
 
 // ---------- units ----------
@@ -82,14 +82,75 @@ function broodsOutOf(d, itemId) {
     .map((b) => ({ ...b, date: b.set_date, type: 'brood', source: 'broods', quantity: b.eggs_set / EGGS_PER_TRAY, unit_id: item.usual_unit_id || null }));
 }
 
+// ---------- products sold in town ----------
+
+// Days a trip may stay open (nothing recorded back) before the owner is reminded.
+export const TRIP_OPEN_DAYS = 7;
+export const tripsOf = (d, itemId) => (d.rows.town_trips || []).filter((x) => x.item_id === itemId);
+export const tripSales = (d, trip) => (d.rows.sales || []).filter((x) => x.trip_id === trip.id);
+
+// What became of a trip, in its unit: sold (its sales), broken, returned, and missing
+// (what is none of them; only once it is back). `amount` is the money of its sales.
+export function tripBalance(d, trip) {
+  const item = d.byId.items.get(trip.item_id);
+  const su = stockUnit(d, item);
+  const inTripUnit = (q, unitId) => {
+    if ((unitId || null) === (trip.unit_id || null)) return q;
+    const kg = toKg(d, unitId, q);
+    const per = kgPerUnit(d, trip.unit_id);
+    return kg !== null && per ? kg / per : q;
+  };
+  const sales = tripSales(d, trip);
+  const sold = round(sales.reduce((n, x) => n + inTripUnit(x.quantity, x.unit_id), 0));
+  const amount = sales.reduce((n, x) => n + Math.round((x.quantity || 0) * (x.unit_price || 0)), 0);
+  const broken = trip.broken || 0;
+  const returned = trip.returned || 0;
+  const back = !!trip.back_date;
+  const left = round(trip.quantity - sold - broken - returned);
+  const missing = back && left > 0 ? left : 0;
+  // Its transport, and what it brought against selling the same at the farm: the farm's
+  // price is the average of its sales at the farm over the 90 days before the trip (same
+  // product and unit), or the product's usual price. What broke or went missing would
+  // have been sold at the farm too.
+  const costs = [...(d.rows.cash_entries || []).filter((x) => x.trip_id === trip.id && x.direction === 'out'), ...(d.rows.owner_expenses || []).filter((x) => x.trip_id === trip.id)];
+  const transport = costs.reduce((n, x) => n + x.amount, 0);
+  const since = addDays(trip.date, -90);
+  const atFarm = (d.rows.sales || []).filter((x) => x.item_id === trip.item_id && !x.trip_id && !x.batch_id && !x.animal_id && (x.unit_id || null) === (trip.unit_id || null) && x.date >= since && x.date <= trip.date);
+  const farmQty = atFarm.reduce((n, x) => n + x.quantity, 0);
+  const farmPrice = farmQty ? atFarm.reduce((n, x) => n + x.quantity * x.unit_price, 0) / farmQty : (trip.unit_id || null) === (item?.usual_unit_id || null) ? item?.reference_price ?? null : null;
+  const farmValue = farmPrice === null ? null : Math.round((sold + broken + missing) * farmPrice);
+  const net = amount - transport;
+  return {
+    out: trip.quantity, sold, broken, returned, amount, sales, back, left, missing, oversold: left < 0 ? -left : 0, unit: su,
+    costs, transport, net, farmPrice: farmPrice === null ? null : Math.round(farmPrice), farmValue, gain: farmValue === null ? null : net - farmValue,
+  };
+}
+
+// The trips the owner must look at: back with something missing (for 30 days), or
+// still open after TRIP_OPEN_DAYS days.
+export function tripAlerts(d, farmId, day) {
+  const out = [];
+  for (const trip of (d.rows.town_trips || []).filter((x) => x.farm_id === farmId && x.date <= day)) {
+    const b = tripBalance(d, trip);
+    if (b.back && b.missing > 0 && trip.back_date > addDays(day, -30)) out.push({ trip, kind: 'missing', balance: b });
+    else if (!b.back && trip.date <= addDays(day, -TRIP_OPEN_DAYS)) out.push({ trip, kind: 'open', balance: b });
+  }
+  return out;
+}
+
 export const movementsOf = (d, itemId) =>
   [
     ...d.rows.stock_movements.filter((m) => m.item_id === itemId),
     ...(d.rows.harvests || []).filter((h) => h.item_id === itemId).map((h) => ({ ...h, type: 'harvest', source: 'harvests' })),
     ...collectionsInto(d, itemId),
     ...broodsOutOf(d, itemId),
-    // Animals sold leave the herd (headcount), not the stock.
-    ...(d.rows.sales || []).filter((x) => x.item_id === itemId && !x.batch_id && !x.animal_id).map((x) => ({ ...x, type: 'sale', source: 'sales' })),
+    // Animals sold leave the herd (headcount), not the stock; what is sold in town left
+    // the stock with its trip.
+    ...(d.rows.sales || []).filter((x) => x.item_id === itemId && !x.batch_id && !x.animal_id && !(x.trip_id && d.byId.town_trips?.get(x.trip_id))).map((x) => ({ ...x, type: 'sale', source: 'sales' })),
+    ...tripsOf(d, itemId).flatMap((x) => [
+      { ...x, type: 'trip', source: 'town_trips' },
+      ...(x.returned ? [{ ...x, date: x.back_date, type: 'trip_return', source: 'town_trips', quantity: x.returned }] : []),
+    ]),
   ].sort((a, b) => a.date.localeCompare(b.date) || (a.created_at || 0) - (b.created_at || 0));
 
 // The level of an item on `day` (or today), in its stock unit, with the counts and how

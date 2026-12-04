@@ -12,6 +12,7 @@ import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
 import { can, TABLES, CORRECTABLE, ENUMS, USEFUL_LIFE, OWNER_ACCOUNT_KINDS } from '../../shared/tables.js';
 import { headcount, withdrawalUntil } from '../../shared/livestock.js';
+import { tripBalance } from '../../shared/stock.js';
 import { saleAmount, animalPurchases, saleCredit, ownersSale, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH } from '../../shared/money.js';
 import { newRecord, editRecord, detailRows } from '../ui/record.js';
 import { rowName } from '../ui/fields.js';
@@ -242,21 +243,24 @@ function receiptSlot(held) {
 // A sale: product, quantity, price; paid now is the amount unless changed, and the rest
 // becomes the customer's credit. From a batch it asks how many animals; from an animal it
 // is that animal. Refused above the headcount or during a medicine's withdrawal period.
-export function saleSheet(d, farmId, { batch_id = null, animal_id = null } = {}) {
+export function saleSheet(d, farmId, { batch_id = null, animal_id = null, trip = null } = {}) {
   const day = today();
   const batch = batch_id ? d.byId.batches.get(batch_id) : null;
   const animal = animal_id ? d.byId.animals.get(animal_id) : null;
   const target = batch || animal;
   const sp = target ? d.byId.species.get(target.species_id) : null;
   const items = d.rows.items.filter((i) => i.farm_id === farmId);
-  const item = (sp && items.find((i) => i.type === 'animal' && i.name === sp.name)) || null;
+  const item = trip ? d.byId.items.get(trip.item_id) : (sp && items.find((i) => i.type === 'animal' && i.name === sp.name)) || null;
+  // In town the price is not the farm's: the last price of a sale in town comes first.
+  const townPrice = trip ? d.rows.sales.filter((x) => x.trip_id && x.item_id === trip.item_id && x.unit_id === trip.unit_id).sort((a, b) => b.date.localeCompare(a.date) || (b.created_at || 0) - (a.created_at || 0))[0]?.unit_price : null;
+  const tripLeft = trip ? tripBalance(d, trip).left : null;
   const headUnit = d.rows.units.find((u) => u.farm_id === farmId && u.kg_equivalent == null && /^t[êe]te$/i.test(u.name))?.id || null;
   const fields = [
     ['date', { value: day }],
-    ['item_id', { required: true, value: item?.id || null, filter: target ? (i) => i.type === 'animal' : null }],
-    ['quantity', { label: t(target ? 'money.quantityHeadsOrKg' : 'col.quantity'), value: animal ? 1 : null }],
-    ['unit_id', { required: true, value: target ? headUnit : null }],
-    ['unit_price', { value: item?.reference_price ?? null }],
+    ['item_id', { required: true, value: item?.id || null, filter: target ? (i) => i.type === 'animal' : trip ? (i) => i.id === trip.item_id : null }],
+    ['quantity', { label: t(target ? 'money.quantityHeadsOrKg' : 'col.quantity'), value: animal ? 1 : null, hint: trip ? t('trip.saleLeft', { n: `${formatNumber(Math.max(0, tripLeft))} ${d.byId.units.get(trip.unit_id)?.name || 'kg'}` }) : undefined }],
+    ['unit_id', { required: true, value: target ? headUnit : trip ? trip.unit_id : null }],
+    ['unit_price', { value: townPrice ?? item?.reference_price ?? null, hint: trip ? t('trip.priceHint') : undefined }],
     ...(batch ? [['quantity_heads', { required: true, label: t('money.headsSold'), hint: t('money.headsLeft', { n: formatNumber(headcount(d, batch)) }) }]] : []),
     ['customer_id'],
     ['paid_now', { hint: t('money.paidNowHint') }],
@@ -271,9 +275,9 @@ export function saleSheet(d, farmId, { batch_id = null, animal_id = null } = {})
   newRecord(d, {
     table: 'sales',
     farmId,
-    title: target ? t('money.saleOf', { name: batch ? batch.code : animal.tag }) : t('money.tile.sale'),
+    title: target ? t('money.saleOf', { name: batch ? batch.code : animal.tag }) : trip ? t('trip.sale') : t('money.tile.sale'),
     fields,
-    fixed: batch ? { batch_id } : animal ? { animal_id, quantity_heads: null } : {},
+    fixed: batch ? { batch_id } : animal ? { animal_id, quantity_heads: null } : trip ? { trip_id: trip.id, item_id: trip.item_id } : {},
     extra: `<label class="field"><span>${esc(t('money.newCustomer'))} <em class="optional">${esc(t('common.optional'))}</em></span><input class="input" name="new_customer" maxlength="80"></label>
       <p class="total" data-total></p>${receipt.html}`,
     saved: t('money.saleSaved'),
@@ -346,14 +350,14 @@ export function repaymentSheet(d, farmId, values = {}) {
 
 // Money in or out of an account (an expense, casual labour, the owner's contribution, a
 // transfer…), with the activity it is for and, if paying one, the fixed charge.
-export function cashSheet(d, farmId, direction, values = {}) {
+export function cashSheet(d, farmId, direction, values = {}, { fixed = {}, title = null } = {}) {
   const owner = isOwner(farmId);
   const held = {};
   const receipt = receiptSlot(held);
   newRecord(d, {
     table: 'cash_entries',
     farmId,
-    title: t(direction === 'in' ? 'money.tile.in' : 'money.tile.out'),
+    title: title || t(direction === 'in' ? 'money.tile.in' : 'money.tile.out'),
     fields: [
       ['date', { value: today() }],
       ['category_id', { filter: (c) => c.direction === direction || c.direction === 'both' }],
@@ -365,7 +369,7 @@ export function cashSheet(d, farmId, direction, values = {}) {
       ['reference', { hint: t('money.referenceHint') }],
       ['note'],
     ],
-    fixed: { direction },
+    fixed: { ...fixed, direction },
     values,
     extra: receipt.html,
     saved: t('money.entrySaved'),
@@ -374,13 +378,14 @@ export function cashSheet(d, farmId, direction, values = {}) {
   });
 }
 
-function ownerExpenseSheet(d, farmId, values = {}) {
+export function ownerExpenseSheet(d, farmId, values = {}, { fixed = {}, title = null } = {}) {
   const held = {};
   const receipt = receiptSlot(held);
   newRecord(d, {
     table: 'owner_expenses',
     farmId,
-    title: t('money.tile.owner'),
+    title: title || t('money.tile.owner'),
+    fixed,
     intro: `<p class="hint" style="margin-top:-8px">${esc(t('money.ownerExplain'))}</p>`,
     fields: [
       ['date', { value: today() }],
