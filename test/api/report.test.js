@@ -3,6 +3,8 @@
 import { describe, it, expect } from 'vitest';
 import { env, admin, push, mut, uuid, farmTeam, speciesId, catalogId, batch, call, pullAll, ofTable } from './helpers.js';
 import { margins, recordMoney, weeklyReport, alertsOf, readyToSell, fmtMoney, fmtNumber } from '../../shared/report.js';
+import { stockLevel, eggItem, movementsOf } from '../../shared/stock.js';
+import { layingCheck } from '../../shared/livestock.js';
 import { supplierDebt, managerCash } from '../../shared/money.js';
 import { weeklyReports, weeklyBackup, pruneBackups, translator } from '../../src/cron.js';
 import { sendReport, reportHtml, reportSubject } from '../../src/mail.js';
@@ -193,6 +195,67 @@ describe('margins and the Sunday report', () => {
     expect(fmtMoney(1250000)).toBe('1 250 000 F');
     expect(fmtNumber(12.5)).toBe('12,5');
     expect(fmtNumber(-3)).toBe('-3');
+  });
+});
+
+describe('eggs: stock and laying', () => {
+  // A farm of 100 layers; eggs counted in trays of 30 (1,8 kg a tray).
+  const layers = (collections, extra = {}) =>
+    farmData({
+      species: [{ id: 'layer', farm_id: F, name: 'Pondeuse', group_name: 'poultry' }],
+      units: [{ id: 'tray', farm_id: F, name: 'plateau (30 œufs)', kg_equivalent: 1.8 }],
+      items: [
+        { id: 'eggs', farm_id: F, name: 'Œufs', type: 'animal_product', usual_unit_id: 'tray', created_at: 1 },
+        { id: 'other', farm_id: F, name: 'Œufs de caille', type: 'animal_product', usual_unit_id: 'tray', created_at: 2 },
+        { id: 'manure', farm_id: F, name: 'Fiente', type: 'animal_product', usual_unit_id: null },
+      ],
+      batches: [{ id: 'L', farm_id: F, code: 'PO-1', species_id: 'layer', arrival_date: '2026-06-01', age_at_arrival_days: 120, initial_headcount: 100, status: 'active' }],
+      egg_collections: collections.map(([date, collected, broken = 0], i) => ({ id: `c${i}`, farm_id: F, batch_id: 'L', date, eggs_collected: collected, eggs_broken: broken })),
+      ...extra,
+    });
+  const days = (from, n, eggs, broken = 0) => Array.from({ length: n }, (_, i) => [`2026-11-${String(from + i).padStart(2, '0')}`, eggs, broken]);
+
+  it('good eggs come into the farm’s eggs product, sales take them out, a count shows the gap', () => {
+    const d = layers(days(23, 7, 92, 2), {
+      sales: [{ id: 's', farm_id: F, date: '2026-11-28', item_id: 'eggs', quantity: 10, unit_id: 'tray', unit_price: 2500, paid_now: 25000, account_id: 'cash' }],
+      stock_movements: [{ id: 'n', farm_id: F, date: '2026-11-29', type: 'count', item_id: 'eggs', quantity: 9, unit_id: 'tray', created_at: 99 }],
+    });
+    expect(eggItem(d, F).id).toBe('eggs');
+    expect(movementsOf(d, 'other').length).toBe(0);
+    // 90 good eggs a day: 6 days = 18 trays, 10 sold leaves 8; with the 29th, 11 trays,
+    // 9 counted: 2 trays missing (stock in kg, 1,8 kg a tray).
+    const lv = stockLevel(d, d.byId.items.get('eggs'), '2026-11-28');
+    expect(lv.usual).toBe(8);
+    const counted = stockLevel(d, d.byId.items.get('eggs'), '2026-11-29');
+    expect(counted.counts[0]).toMatchObject({ before: 19.8, counted: 16.2, alert: true });
+    expect(counted.usual).toBe(9);
+  });
+
+  it('no eggs product, no egg stock', () => {
+    const d = layers(days(23, 7, 90));
+    d.rows.items = d.rows.items.filter((i) => i.id !== 'eggs' && i.id !== 'other');
+    expect(eggItem(d, F)).toBe(null);
+  });
+
+  it('laying under the farm’s threshold, or dropping against the week before, is an alert', () => {
+    const steady = layers([...days(16, 7, 80), ...days(23, 7, 78)]);
+    expect(layingCheck(steady, { ...farm, laying_alert_threshold: 0.6 }, steady.byId.batches.get('L'), '2026-11-29')).toEqual({ pct: 78, before: 80, low: false, drop: false });
+    expect(alertsOf(steady, { ...farm, laying_alert_threshold: 0.6 }, '2026-11-29', t).some((a) => a.text.includes('ponte'))).toBe(false);
+
+    const low = alertsOf(steady, { ...farm, laying_alert_threshold: 0.8 }, '2026-11-29', t).map((a) => a.text);
+    expect(low).toContain('PO-1 : ponte à 78 % sur 7 jours, sous le seuil de 80 %');
+
+    // Two collections on one day add up; the hens count once.
+    const twice = layers([...days(16, 7, 80), ...days(23, 7, 40), ...days(23, 7, 25)]);
+    const drop = alertsOf(twice, { ...farm, laying_alert_threshold: 0.6 }, '2026-11-29', t).map((a) => a.text);
+    expect(drop).toContain('PO-1 : la ponte baisse, 65 % sur 7 jours contre 80 % la semaine d’avant');
+  });
+
+  it('dead hens lower the hens counted', () => {
+    const d = layers(days(23, 7, 72), {
+      livestock_events: [{ id: 'm', farm_id: F, batch_id: 'L', date: '2026-11-20', type: 'death', count: 10 }],
+    });
+    expect(layingCheck(d, { ...farm, laying_alert_threshold: 0.6 }, d.byId.batches.get('L'), '2026-11-29').pct).toBe(80);
   });
 });
 

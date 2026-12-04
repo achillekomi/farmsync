@@ -4,7 +4,7 @@
 //
 // `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
 
-import { rationToday, headcount, headcountOn, isActiveBatch, isPresent, compareControl, addDays, scaleChecks } from './livestock.js';
+import { rationToday, headcount, headcountOn, isActiveBatch, isPresent, compareControl, addDays, scaleChecks, EGGS_PER_TRAY } from './livestock.js';
 
 export const BAG_KG = 50;
 // A count further than this from the computed level is an alert (5 %).
@@ -18,9 +18,10 @@ const RATION_MIN_KG = 2;
 // Kilos of slack before a bag's contents and its exits disagree (scales, spills).
 const BAG_SLACK_KG = 1;
 
-// Harvests (crops) come in and sales of products go out by themselves: they are read
-// from their own tables, with `source` naming it, so nobody writes them twice.
-const ADD = ['entry', 'opening_inventory', 'harvest'];
+// Harvests (crops) and egg collections come in and sales of products go out by
+// themselves: they are read from their own tables, with `source` naming it, so nobody
+// writes them twice.
+const ADD = ['entry', 'opening_inventory', 'harvest', 'collection'];
 const REMOVE = ['exit', 'loss', 'consumed_or_given', 'sale'];
 const round = (n, p = 100) => Math.round(n * p) / p;
 
@@ -54,10 +55,30 @@ function inStockUnit(d, su, m) {
 
 // ---------- levels ----------
 
+// The farm's eggs: its product named "Œufs" (or "Oeufs"), counted in trays of 30, where
+// the good eggs of every collection come in. null when the farm has none.
+const plain = (s) => String(s || '').toLowerCase().replace(/œ/g, 'oe').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+export function eggItem(d, farmId) {
+  return (
+    d.rows.items
+      .filter((i) => i.farm_id === farmId && i.type === 'animal_product' && /^oeufs?\b/.test(plain(i.name)))
+      .sort((a, b) => (a.created_at || 0) - (b.created_at || 0) || a.id.localeCompare(b.id))[0] || null
+  );
+}
+// The good eggs of each collection, as entries of the eggs product (in trays).
+function collectionsInto(d, itemId) {
+  const item = d.byId.items.get(itemId);
+  if (!item || eggItem(d, item.farm_id)?.id !== itemId) return [];
+  return (d.rows.egg_collections || [])
+    .filter((c) => c.farm_id === item.farm_id)
+    .map((c) => ({ ...c, type: 'collection', source: 'egg_collections', quantity: (c.eggs_collected - (c.eggs_broken || 0)) / EGGS_PER_TRAY, unit_id: item.usual_unit_id || null }));
+}
+
 export const movementsOf = (d, itemId) =>
   [
     ...d.rows.stock_movements.filter((m) => m.item_id === itemId),
     ...(d.rows.harvests || []).filter((h) => h.item_id === itemId).map((h) => ({ ...h, type: 'harvest', source: 'harvests' })),
+    ...collectionsInto(d, itemId),
     // Animals sold leave the herd (headcount), not the stock.
     ...(d.rows.sales || []).filter((x) => x.item_id === itemId && !x.batch_id && !x.animal_id).map((x) => ({ ...x, type: 'sale', source: 'sales' })),
   ].sort((a, b) => a.date.localeCompare(b.date) || (a.created_at || 0) - (b.created_at || 0));

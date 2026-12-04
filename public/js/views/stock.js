@@ -11,10 +11,10 @@ import { userName } from '../data.js';
 import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
 import { can, ENUMS } from '../../shared/tables.js';
-import { stockLevel, stockUnit, formulaNeeds, photosOf, feedControl, movementsOf } from '../../shared/stock.js';
+import { stockLevel, stockUnit, formulaNeeds, photosOf, feedControl, movementsOf, eggItem } from '../../shared/stock.js';
 import { moneyDetail } from './money.js';
 import { harvestDetail } from './crops.js';
-import { addDays } from '../../shared/livestock.js';
+import { addDays, EGGS_PER_TRAY } from '../../shared/livestock.js';
 import { newRecord, editRecord, detailRows } from '../ui/record.js';
 import { rowName } from '../ui/fields.js';
 import { photosHtml, wirePhotos } from '../ui/photos.js';
@@ -32,8 +32,12 @@ export const unitName = (d, unitId) => (unitId ? d.byId.units.get(unitId)?.name 
 export const qtyText = (d, m) => `${formatNumber(m.quantity)} ${unitName(d, m.unit_id)}`;
 export const controlFarms = (d) => farmsWhere(d, 'feed_bags', 'update');
 
-// "170 kg (3,4 sac 50 kg)", "12 kg", "8 dose".
+// "170 kg (3,4 sac 50 kg)", "12 kg", "8 dose"; eggs: "12 plateaux et 10 œufs (370 œufs)".
 export function levelText(d, item, lv) {
+  if (lv.unit.usualId && eggItem(d, item.farm_id)?.id === item.id) {
+    const eggs = Math.round(lv.usual * EGGS_PER_TRAY);
+    return t('stock.eggLevel', { trays: formatNumber(Math.trunc(eggs / EGGS_PER_TRAY)), rest: formatNumber(eggs % EGGS_PER_TRAY), eggs: formatNumber(eggs) });
+  }
   const usual = lv.unit.usualId ? d.byId.units.get(lv.unit.usualId) : null;
   if (!lv.unit.kg) return `${formatNumber(lv.level)} ${usual?.name || ''}`.trim();
   const kg = t('stock.kg', { n: formatNumber(lv.level) });
@@ -52,6 +56,7 @@ export function stockView(d, content, rerender) {
   }
   const farmIds = new Set(farms.map((f) => f.id));
   const moved = new Set([...d.rows.stock_movements, ...d.rows.harvests, ...d.rows.sales.filter((x) => !x.batch_id && !x.animal_id)].map((m) => m.item_id));
+  for (const f of farms) if (d.rows.egg_collections.some((c) => c.farm_id === f.id)) moved.add(eggItem(d, f.id)?.id);
   const items = d.rows.items.filter((i) => farmIds.has(i.farm_id) && (stockUi.all || moved.has(i.id)));
   const chip = (key, label, pressed) => `<button class="chip" data-chip="${esc(key)}" aria-pressed="${pressed}">${esc(label)}</button>`;
   const chips = `<div class="chips" role="toolbar">${chip('moved', t('stock.inUse'), !stockUi.all)}${chip('all', t('stock.allItems'), stockUi.all)}
@@ -227,8 +232,10 @@ export function itemView(d, id, content) {
   $$('[data-move]', content).forEach((b) => (b.onclick = () => openMovement(d, b.dataset.src, b.dataset.move)));
 }
 
-// A line of the stock may be a movement, a harvest or a sale: each opens its own record.
+// A line of the stock may be a movement, a harvest, an egg collection or a sale: each
+// opens its own record (a collection, its batch).
 function openMovement(d, source = 'stock_movements', id) {
+  if (source === 'egg_collections') return void (location.hash = `#/batch/${d.byId.egg_collections.get(id)?.batch_id}`);
   if (source === 'harvests') return harvestDetail(d, d.byId.harvests.get(id));
   if (source === 'sales') return moneyDetail(d, 'sales', d.byId.sales.get(id));
   movementDetail(d, d.byId.stock_movements.get(id));
@@ -240,7 +247,8 @@ export function movementRow(d, m, { withItem = false } = {}) {
   const bits = [qtyText(d, m)];
   if (withItem) bits.unshift(d.byId.items.get(m.item_id)?.name || '?');
   const target = targetName(d, m);
-  if (target) bits.push(t('stock.for', { name: target }));
+  if (m.source === 'egg_collections') bits.splice(0, 1, t('stock.eggsIn', { n: formatNumber(m.eggs_collected - (m.eggs_broken || 0)) }), t('stock.fromBatch', { name: target || '?' }));
+  else if (target) bits.push(t('stock.for', { name: target }));
   if (m.bag_number) bits.push(t('stock.bagNo', { n: m.bag_number }));
   const photos = photosOf(d, m.id).length;
   if (photos) bits.push(t('stock.photos', { n: photos }));

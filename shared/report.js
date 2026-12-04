@@ -5,8 +5,8 @@
 //
 // `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
 
-import { addDays, daysBetween, headcount, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto } from './livestock.js';
-import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit } from './stock.js';
+import { addDays, daysBetween, headcount, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto, layingCheck } from './livestock.js';
+import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit, eggItem } from './stock.js';
 import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold } from './money.js';
 import { cycleState, rainBetween, fuelStock, pumpings, labourByActivity } from './fieldwork.js';
 
@@ -206,6 +206,9 @@ export function alertsOf(d, farm, day, t) {
     if (growth?.kind === 'weighing_due') toWeigh.push(name);
     const deaths = deathsSince(d, target, row, day, 7);
     if (deaths && target === 'batches') add(t('report.a.deaths', { name, n: deaths }), href, 'warn');
+    const lay = target === 'batches' ? layingCheck(d, farm, row, day) : null;
+    if (lay?.drop) add(t('report.a.layingDrop', { name, pct: lay.pct, before: lay.before }), href, 'warn');
+    else if (lay?.low) add(t('report.a.layingLow', { name, pct: lay.pct, min: Math.round(farm.laying_alert_threshold * 100) }), href, 'warn');
     if (target === 'animals') {
       const b = birthsToRegister(d, row, day);
       if (b?.late) add(t('report.a.births', { name, n: b.missing }), href, 'warn');
@@ -222,6 +225,7 @@ export function alertsOf(d, farm, day, t) {
   if (noPhoto.length) add(t('report.a.careNoPhoto', { n: noPhoto.length }), null, 'warn');
   // Low stock: one line, however many items (a long list would hide the rest).
   const moved = new Set(rowsOf(d, 'stock_movements', farm.id).map((m) => m.item_id));
+  if (rowsOf(d, 'egg_collections', farm.id).length) moved.add(eggItem(d, farm.id)?.id);
   const low = rowsOf(d, 'items', farm.id).filter((item) => moved.has(item.id) && stockLevel(d, item, day).low).sort((a, b) => a.name.localeCompare(b.name));
   if (low.length === 1) add(t('report.a.stock', { name: low[0].name }), `#/item/${low[0].id}`, 'warn');
   else if (low.length) add(t('report.a.stockMany', { n: low.length, names: low.map((i) => i.name).join(', ') }), '#/stock', 'warn');
