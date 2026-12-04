@@ -3,7 +3,7 @@
 // his own expenses, the fixed charges and the investments (never sent to the manager).
 import { $, $$, esc, icon } from '../ui/dom.js';
 import { setChrome } from '../ui/shell.js';
-import { openSheet, pickSheet } from '../ui/sheet.js';
+import { openSheet, pickSheet, closeSheet } from '../ui/sheet.js';
 import { toast } from '../ui/toast.js';
 import { t } from '../i18n.js';
 import { today, formatNumber, formatDate, formatMoney, parseMoney, relTime } from '../format.js';
@@ -468,6 +468,8 @@ export function moneyDetail(d, table, r) {
     if (saleCredit(r)) extra.push([t('money.creditShort'), formatMoney(saleCredit(r))]);
   }
   let action = '';
+  // A sale with its amounts: its receipt, for WhatsApp or to print (views/receipt.js).
+  if (table === 'sales' && !ownersSale(r)) action = `<button class="btn primary block" style="margin-top:14px" data-make-receipt>${icon('file')}${esc(t('money.receiptMake'))}</button>`;
   if (table === 'fixed_charges') {
     const st = chargeState(d, r, day);
     extra.push([t('money.dueSinceStart'), formatMoney(st.dueTotal)], [t('money.paid'), formatMoney(st.paid)], [t('money.left'), formatMoney(st.left)]);
@@ -494,6 +496,8 @@ export function moneyDetail(d, table, r) {
   $$('[data-edit]', sh).forEach((b) => (b.onclick = () => editRecord(d, table, r, [[b.dataset.edit, {}]])));
   const del = $('[data-del]', sh);
   if (del) del.onclick = () => deleteSheet(table, r.id, TITLE[table](d, r), () => toast(t('money.deleted')));
+  const rec = $('[data-make-receipt]', sh);
+  if (rec) rec.onclick = () => (closeSheet(true), (location.hash = `#/receipt/${r.id}`));
   const pay = $('[data-pay]', sh);
   if (pay) {
     const st = chargeState(d, r, day);
