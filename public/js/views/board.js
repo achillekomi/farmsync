@@ -104,6 +104,8 @@ function farmBoard(d, farm, day, report, many) {
     ${m.length ? `<div class="card rows" data-margins>${m.map((a) => `<div class="row"><span class="label">${esc(activityName(d, a.key, t))}<small>${esc(t('board.income'))} ${esc(formatMoney(a.income))} · ${esc(t('board.costs'))} ${esc(formatMoney(a.costs))}</small></span><span class="value"><b class="${a.margin < 0 ? 'neg' : 'pos'}">${esc(formatMoney(a.margin))}</b></span></div>`).join('')}</div>` : ''}
     <p class="hint" style="margin:8px 4px 0">${esc(t('board.marginsHint'))}</p>
 
+    <a class="btn block" style="margin-top:10px" href="#/accounts/${esc(farm.id)}">${icon('coins')}${esc(t('acc.open'))}</a>
+
     ${roiHtml(d, farm, day)}
 
     <div class="group-title">${esc(t('board.report'))}</div>

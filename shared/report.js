@@ -37,7 +37,7 @@ export function activityName(d, key, t) {
 }
 // Categories that are not costs of an activity: money moved between accounts, the owner
 // putting money in or taking it out, and feed (counted when it is given, at its cost).
-const NOT_A_COST = /transfert|transfer|apport|retrait|contribution|withdrawal/i;
+export const NOT_A_COST = /transfert|transfer|apport|retrait|contribution|withdrawal/i;
 const FEED_CATEGORY = /aliment|feed/i;
 
 const targetOf = (d, row) => (row.batch_id ? d.byId.batches?.get(row.batch_id) : row.animal_id ? d.byId.animals?.get(row.animal_id) : null);

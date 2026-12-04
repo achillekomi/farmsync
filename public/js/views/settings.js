@@ -18,7 +18,7 @@ const SECTIONS = [
   ['weather', ['latitude', 'longitude']],
   ['water', ['water_source', 'pump_type', 'tank_count', 'tank_capacity_l', 'livestock_water_share']],
   ['alerts', ['cash_alert_threshold', 'fuel_alert_threshold_l', 'usage_alert_ratio', 'laying_alert_threshold', 'egg_weight_kg']],
-  ['report', ['report_recipients', 'report_from']],
+  ['report', ['report_recipients', 'report_from', 'accountant_emails']],
   ['modules', ['module_layers', 'module_crops']],
   ['roi', ['roi_start_date', 'roi_tool_cost_year', 'roi_base_egg_loss_trays', 'roi_base_feed_loss_bags', 'roi_base_mortality', 'roi_base_laying', 'roi_hen_value']],
 ];

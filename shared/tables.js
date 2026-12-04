@@ -198,6 +198,8 @@ export const TABLES = {
       egg_weight_kg: R.num(0, 1),
       report_recipients: R.emails(10),
       report_from: R.emails(1),
+      // The farm's accountant: the month's accounts are sent there on the 1st.
+      accountant_emails: R.emails(5),
       module_layers: R.bool(),
       module_crops: R.bool(),
       // What the app brings (shared/roi.js): the "before" figures the owner declares.
@@ -215,7 +217,7 @@ export const TABLES = {
     serverCols: ['is_template'],
     permissions: { admin: 'crud', owner: 'ru', manager: 'r', viewer: 'r' },
     // What the app brings is the owner's alone (his choice, 04/12/2026).
-    hiddenColumns: { manager: ['report_recipients', 'report_from', ...ROI_COLS], viewer: ['report_recipients', 'report_from', ...ROI_COLS] },
+    hiddenColumns: { manager: ['report_recipients', 'report_from', 'accountant_emails', ...ROI_COLS], viewer: ['report_recipients', 'report_from', 'accountant_emails', ...ROI_COLS] },
     // The sender address is set by the admin only: an owner could otherwise send as
     // any address of an onboarded domain (another farm's included). Owners see it.
     writableBy: { report_from: ['admin'] },

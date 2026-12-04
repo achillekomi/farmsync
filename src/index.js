@@ -5,6 +5,7 @@ import { fail, HttpError } from './http.js';
 import { authenticate, authRoutes, selfRoutes } from './auth.js';
 import { adminRoutes } from './admin.js';
 import { sundayJobs, reportRoutes } from './cron.js';
+import { accountsRoutes, monthlyAccountsJob } from './accounts.js';
 import { handlePush, handlePull } from './sync.js';
 import { fileRoutes } from './files.js';
 import { json, readJson } from './http.js';
@@ -32,7 +33,7 @@ async function api(req, env, url, exec) {
   }
   if (path === '/api/sync/pull' && method === 'GET') return json(await handlePull(url, env, ctx));
 
-  for (const routes of [fileRoutes, selfRoutes, adminRoutes, reportRoutes]) {
+  for (const routes of [fileRoutes, selfRoutes, adminRoutes, reportRoutes, accountsRoutes]) {
     const res = await routes(req, env, ctx, path, method);
     if (res) return res;
   }
@@ -67,8 +68,9 @@ export default {
     // and the weather of farms whose position was set since the evening.
     if (controller.cron === SCALE_CRON)
       return ctx.waitUntil(Promise.all([readPendingScalePhotos(env, controller.scheduledTime), updateForecasts(env, controller.scheduledTime, { onlyMissing: true })]));
-    // Every evening: tomorrow's weather at each farm (heavy rain, strong wind, heat).
-    if (controller.cron === WEATHER_CRON) return ctx.waitUntil(updateForecasts(env, controller.scheduledTime));
+    // Every evening: tomorrow's weather at each farm (heavy rain, strong wind, heat);
+    // on the 1st, last month's accounts to each farm's accountant.
+    if (controller.cron === WEATHER_CRON) return ctx.waitUntil(Promise.all([updateForecasts(env, controller.scheduledTime), monthlyAccountsJob(env, controller.scheduledTime)]));
     ctx.waitUntil(sundayJobs(env, controller.scheduledTime));
   },
 };

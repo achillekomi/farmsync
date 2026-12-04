@@ -26,6 +26,7 @@ import { farmsView } from './views/farms.js';
 import { accountView, signOutFlow } from './views/account.js';
 import { settingsView } from './views/settings.js';
 import { reportsView } from './views/reports.js';
+import { accountsView } from './views/accounts.js';
 
 let renderId = 0;
 let lastTab = '#/today'; // where "Back" goes from a screen opened from a tab
@@ -82,6 +83,7 @@ async function render(navigated) {
   const scanned = hash.match(/^#\/q\/(.+)$/);
   const brood = hash.match(/^#\/brood\/(.+)$/);
   const receipt = hash.match(/^#\/receipt\/(.+)$/);
+  const accounts = hash.match(/^#\/accounts(?:\/(.+))?$/);
   const sub = ['#/crops', '#/water', '#/staff', '#/board', '#/labels'].includes(hash);
   if (['#/today', '#/animals', '#/stock', '#/money', '#/me'].includes(hash)) lastTab = hash;
   if (m) herdView(d, m[1] === 'batch' ? 'batches' : 'animals', m[2], content);
@@ -99,6 +101,7 @@ async function render(navigated) {
   else if (hash === '#/labels') labelsView(d, content, () => render(false));
   else if (scanned) return openCode(d, scanned[1], content);
   else if (receipt) receiptView(d, receipt[1], content);
+  else if (accounts) accountsView(d, accounts[1], content, () => render(false));
   else if (hash === '#/staff') staffView(d, content);
   else if (hash === '#/money') moneyView(d, content);
   else if (hash === '#/stock') stockView(d, content, () => render(false));
@@ -112,7 +115,7 @@ async function render(navigated) {
   if (navigated) {
     content.scrollTop = 0;
     content.classList.remove('slide-in');
-    if (m || st || item || cust || cycle || worker || receipt || sub || hash === '#/farms' || hash === '#/reports' || brood || hash === '#/broods' || hash === '#/breeding' || hash === '#/control') void content.offsetWidth, content.classList.add('slide-in');
+    if (m || st || item || cust || cycle || worker || receipt || accounts || sub || hash === '#/farms' || hash === '#/reports' || brood || hash === '#/broods' || hash === '#/breeding' || hash === '#/control') void content.offsetWidth, content.classList.add('slide-in');
   } else content.scrollTop = scroll;
 }
 

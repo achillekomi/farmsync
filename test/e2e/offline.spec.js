@@ -988,6 +988,25 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await c.locator('[data-roi]').scrollIntoViewIfNeeded();
   await shot(c, '32b-owner-tool-return');
 
+  // ---------- the monthly accounting report: charts, Excel file, print ----------
+  await c.getByRole('link', { name: 'Rapport comptable du mois' }).click();
+  await expect(c.locator('#title')).toHaveText('Rapport comptable');
+  await expect(c.locator('.content')).toContainText('Indiquez l’e-mail du comptable'); // none set yet
+  await c.locator('[data-month]').click();
+  await sheet(c).locator('[data-v]').first().click(); // this month: what was recorded above
+  await expect(c.locator('.acc-paper svg.chart')).toHaveCount(2);
+  await expect(c.locator('.acc-ops tbody tr').first()).toBeVisible();
+  const [file] = await Promise.all([c.waitForEvent('download'), c.locator('[data-excel]').click()]);
+  expect(file.suggestedFilename()).toMatch(/^comptes-sepopo-farm-\d{4}-\d{2}\.csv$/);
+  await shot(c, '32c-owner-accounts');
+  await c.locator('.c-hbars, .acc-paper h4:has-text("Recettes par catégorie")').first().scrollIntoViewIfNeeded();
+  await shot(c, '32d-owner-accounts-charts');
+  await c.emulateMedia({ media: 'print' });
+  await c.screenshot({ path: `${SHOTS}/32e-owner-accounts-print.png`, fullPage: true });
+  await c.emulateMedia({ media: 'screen' });
+  await c.goBack();
+  await expect(c.locator('#title')).toHaveText('Tableau de bord');
+
   // ---------- collar labels with QR codes, and a scanned collar's link ----------
   await tab(c, 'Animaux');
   await c.locator('[data-labels]').click();
