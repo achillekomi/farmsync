@@ -23,8 +23,10 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
   // wrangler dev has no vision model: every photo of the scale reads 0.24 kg (src/scale.js).
+// wrangler dev gives every request the host of the first route (sepopo.efermes.com):
+// FARM_HOSTS is emptied so the local app keeps every farm.
   webServer: {
-    command: `npx wrangler d1 migrations apply farmsync-db --local --persist-to ${STATE} && npx wrangler dev --local --port ${PORT} --persist-to ${STATE} --var AUTH_SECRET:${SECRET} --var SCALE_TEST_ANSWER:0.24`,
+    command: `npx wrangler d1 migrations apply farmsync-db --local --persist-to ${STATE} && npx wrangler dev --local --port ${PORT} --persist-to ${STATE} --var AUTH_SECRET:${SECRET} --var SCALE_TEST_ANSWER:0.24 --var FARM_HOSTS:{}`,
     url: `http://localhost:${PORT}/api/auth/status`,
     timeout: 120000,
     reuseExistingServer: false,
