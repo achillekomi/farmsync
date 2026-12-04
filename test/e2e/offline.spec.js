@@ -1028,6 +1028,38 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await c.goBack();
   await expect(c.locator('#title')).toHaveText('Tableau de bord');
 
+  // ---------- eggs taken to town: sales at the town price, transport, the return ----------
+  await tab(c, 'Stock');
+  await c.getByRole('button', { name: 'Tous les produits' }).click();
+  await c.locator('a.card.item', { hasText: 'Œufs' }).first().click();
+  await c.locator('[data-trip]').click();
+  await sheet(c).locator('input[name=quantity]').fill('10');
+  await sheet(c).locator('[name=note]').fill('Marché de Lomé');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('[data-trips] .row')).toHaveCount(1);
+  await c.locator('[data-trips] .row').first().click();
+  await expect(c.locator('#title')).toHaveText('Sortie pour la ville');
+  await c.locator('[data-sale]').click();
+  await sheet(c).locator('input[name=quantity]').fill('8');
+  await sheet(c).locator('input[name=unit_price]').fill('2500');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('[data-result]')).toContainText('20 000 F');
+  await c.locator('[data-cost-add]').click();
+  await sheet(c).getByRole('button', { name: 'De ma poche' }).click();
+  await sheet(c).locator('input[name=amount]').fill('2000');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('[data-result]')).toContainText('18 000 F'); // net: sales − transport
+  await c.locator('[data-back]').click();
+  await sheet(c).locator('input[name=returned]').fill('1');
+  await expect(sheet(c).locator('[data-left]')).toContainText('Il manquera 1');
+  await sheet(c).getByRole('button', { name: 'Enregistrer le retour' }).click();
+  await expect(c.locator('.callout.bad')).toContainText('Il manque 1');
+  await shot(c, '32f-owner-trip');
+  await c.locator('[data-result]').scrollIntoViewIfNeeded();
+  await shot(c, '32g-owner-trip-result');
+  await c.evaluate(() => (location.hash = '#/stock')); // several screens deep: back to the list
+  await expect(c.locator('#title')).toHaveText('Stock');
+
   // ---------- collar labels with QR codes, and a scanned collar's link ----------
   await tab(c, 'Animaux');
   await c.locator('[data-labels]').click();
