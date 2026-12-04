@@ -426,7 +426,43 @@ export function nextTag(d, farmId, species, year, skip = []) {
 
 // ---------- eggs ----------
 
+export const EGGS_PER_TRAY = 30;
+// A laying rate this many points under the week before is a drop worth an alert.
+export const LAYING_DROP = 10;
+
 export function eggStats(d, batch, heads, collection) {
   const good = collection.eggs_collected - (collection.eggs_broken || 0);
-  return { good, trays: Math.floor(good / 30), rate: heads > 0 ? Math.round((good / heads) * 100) / 100 : null };
+  return { good, trays: Math.floor(good / EGGS_PER_TRAY), rate: heads > 0 ? Math.round((good / heads) * 100) / 100 : null };
+}
+
+// The laying rate of a batch from `from` to `to`: good eggs per hen, on the days with a
+// collection (several collections on one day add up, the hens count once).
+export function layingRate(d, batch, from, to) {
+  const perDay = new Map();
+  for (const c of d.rows.egg_collections || []) {
+    if (c.batch_id !== batch.id || c.date < from || c.date > to) continue;
+    perDay.set(c.date, (perDay.get(c.date) || 0) + c.eggs_collected - (c.eggs_broken || 0));
+  }
+  let eggs = 0;
+  let hens = 0;
+  for (const [date, good] of perDay) {
+    const h = headcountOn(d, batch, date);
+    if (!h) continue;
+    eggs += good;
+    hens += h;
+  }
+  return hens ? { rate: eggs / hens, eggs, days: perDay.size } : null;
+}
+
+// The laying of a batch over the 7 days ending on `day`, against the farm's alert
+// threshold and the week before: { pct, before, low, drop }, or null with no collection.
+export function layingCheck(d, farm, batch, day) {
+  const now = layingRate(d, batch, addDays(day, -6), day);
+  if (!now) return null;
+  const prev = layingRate(d, batch, addDays(day, -13), addDays(day, -7));
+  const pct = Math.round(now.rate * 100);
+  const before = prev ? Math.round(prev.rate * 100) : null;
+  const low = farm.laying_alert_threshold != null && now.rate < farm.laying_alert_threshold;
+  const drop = before !== null && before - pct >= LAYING_DROP;
+  return { pct, before, low, drop };
 }
