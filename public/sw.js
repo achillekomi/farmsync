@@ -20,6 +20,7 @@ const SHELL = [
   '/js/i18n-field.js',
   '/js/i18n-report.js',
   '/js/i18n-ee.js',
+  '/js/i18n-kbp.js',
   '/js/sync.js',
   '/js/ui/dom.js',
   '/js/ui/fields.js',

@@ -52,7 +52,7 @@ export const FARM_ROLES = ['owner', 'manager', 'viewer'];
 // so they can't see what the farm makes; they keep the daily cash (cash, mobile money).
 export const OWNER_ACCOUNT_KINDS = ['bank', 'savings_group'];
 export const seesOwnerAccounts = (role) => role === 'admin' || role === 'owner';
-export const LANGS = ['fr', 'ee', 'en'];
+export const LANGS = ['fr', 'ee', 'kbp', 'en'];
 export const OPS = ['read', 'create', 'update', 'delete'];
 
 // The "Modèle" farm holds the default catalogs. Only admins see it; creating a farm

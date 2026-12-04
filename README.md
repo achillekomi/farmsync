@@ -13,7 +13,7 @@ or duplicated.
   admins see every farm.
 - **Managers sign in with a phone number and a PIN.** Owners and admins use a password.
 - **Owner-only data never reaches a manager's phone**: the server filters it.
-- **French by default**, Ewe (texts to be written by the farm team) and English.
+- **French by default**, Ewe and Kabiyè (texts to be written by the farm team) and English.
 - **Small footprint**: plain JavaScript modules, no framework, no build step, no runtime
   dependencies. The app shell is about 150 KB.
 
