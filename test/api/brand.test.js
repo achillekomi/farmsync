@@ -7,6 +7,7 @@ describe('App name per address', () => {
   it('a farm address shows the farm’s name; others keep FarmSync', () => {
     expect(appName(env, 'sepopo.efermes.com')).toBe('SEPOPO Farm');
     expect(appName(env, 'SEPOPO.efermes.com')).toBe('SEPOPO Farm');
+    expect(appName(env, 'pama.efermes.com')).toBe('Ferme PAMÂ');
     expect(appName(env, 'farmsync.achille2000.workers.dev')).toBe('FarmSync');
     expect(appName({}, 'sepopo.efermes.com')).toBe('FarmSync');
     expect(appName({ APP_NAMES: 'not json' }, 'x')).toBe('FarmSync');
