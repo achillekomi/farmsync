@@ -243,11 +243,53 @@ export function formulaNeeds(d, farmId, formula, kg) {
 
 // ---------- feed given ----------
 
+// Who eats from a shared feed: each batch present, and the animals followed one by one
+// grouped by species (one line, shared between them). Each line lists its members
+// { target, row, ration (today's kg, null without one), heads }.
+export function feedGroups(d, farmId, day) {
+  const lines = [];
+  const ration = (target, row, heads) => rationToday(d, target, row, day, heads)?.kg || null;
+  for (const b of d.rows.batches.filter((x) => x.farm_id === farmId && isActiveBatch(x)).sort((a, b) => a.code.localeCompare(b.code))) {
+    const heads = headcount(d, b);
+    if (heads > 0) lines.push({ key: `batches:${b.id}`, name: b.code, members: [{ target: 'batches', row: b, ration: ration('batches', b, heads), heads }] });
+  }
+  const bySpecies = new Map();
+  for (const a of d.rows.animals.filter((x) => x.farm_id === farmId && isPresent(d, x))) {
+    if (!bySpecies.has(a.species_id)) bySpecies.set(a.species_id, []);
+    bySpecies.get(a.species_id).push({ target: 'animals', row: a, ration: ration('animals', a, 1), heads: 1 });
+  }
+  for (const [sp, members] of bySpecies)
+    lines.push({ key: `species:${sp}`, name: d.byId.species.get(sp)?.name || '?', members: members.sort((x, y) => x.row.tag.localeCompare(y.row.tag)) });
+  return lines;
+}
+// Shares `kg` between batches and animals: by today's ration when every one has a ration,
+// otherwise by heads. Rounded to 10 g; the last one takes what rounding left.
+export function shareFeed(members, kg) {
+  const byRation = members.length > 0 && members.every((m) => m.ration > 0);
+  const weights = members.map((m) => (byRation ? m.ration : m.heads));
+  const total = weights.reduce((n, w) => n + w, 0);
+  let left = Math.round(kg * 100);
+  return members.map((m, i) => {
+    const part = i === members.length - 1 ? left : Math.round((Math.round(kg * 100) * weights[i]) / total);
+    left -= part;
+    return { ...m, kg: part / 100 };
+  });
+}
+
 export const isFeed = (item) => item?.type === 'feed';
 // Feed exits towards a batch or an animal: the ones the control is about.
 export const feedExits = (d, farmId) =>
   d.rows.stock_movements.filter((m) => m.farm_id === farmId && m.type === 'exit' && (m.batch_id || m.animal_id) && isFeed(d.byId.items.get(m.item_id)));
-export const photosOf = (d, movementId) => d.rows.attachments.filter((a) => a.parent_table === 'stock_movements' && a.parent_id === movementId);
+// The photos of a feed exit; feed given to several batches at once shares the photos
+// taken once (on any exit of its group).
+export function photosOf(d, movementId) {
+  const g = d.byId.stock_movements?.get(movementId)?.group_id;
+  const ids = g ? new Set(d.rows.stock_movements.filter((m) => m.group_id === g).map((m) => m.id)) : new Set([movementId]);
+  ids.add(movementId);
+  return d.rows.attachments.filter((a) => a.parent_table === 'stock_movements' && ids.has(a.parent_id));
+}
+// The exits of feed given at once to several batches and animals.
+export const groupOf = (d, m) => (m?.group_id ? d.rows.stock_movements.filter((x) => x.group_id === m.group_id) : []);
 
 // The feed of the day for every batch and animal present on a farm, and what was given
 // to each today: { target, row, ration, given (kg) }.

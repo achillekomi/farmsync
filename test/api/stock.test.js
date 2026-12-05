@@ -2,7 +2,7 @@
 // photos of a feed exit; and the shared calculations (shared/stock.js).
 import { describe, it, expect } from 'vitest';
 import { env, admin, person, push, pullAll, mut, del, uuid, ofTable, farmTeam, speciesId, catalogId, batch, animal } from './helpers.js';
-import { stockLevel, averageCost, madeCost, bagState, openBags, handoverPlan, formulaNeeds, feedControl, feedingToday, nextBagNumber, rationWeek, rationGaps } from '../../shared/stock.js';
+import { stockLevel, averageCost, madeCost, photosOf, shareFeed, bagState, openBags, handoverPlan, formulaNeeds, feedControl, feedingToday, nextBagNumber, rationWeek, rationGaps } from '../../shared/stock.js';
 import { addDays } from '../../shared/livestock.js';
 
 const codes = (r) => r.body.rejected.map((x) => x.code);
@@ -100,6 +100,29 @@ describe('stock movements', () => {
     expect(row).toEqual({ farm_plants_kg: 50, formula_id: null });
     const pulled = ofTable((await pullAll(manager, 0)).rows, 'feed_batches_made').find((x) => x.id === made);
     expect(pulled.farm_plants_kg).toBe(50);
+  });
+
+  it('feed given to several batches at once: one exit each, the same group, which never changes', async () => {
+    const a = await admin();
+    const { farm_id, owner, manager, feed } = await feedSetup(a);
+    const b1 = uuid();
+    const b2 = uuid();
+    const group = uuid();
+    const first = uuid();
+    const second = uuid();
+    const base = { farm_id, date: '2026-11-20', type: 'exit', item_id: feed, group_id: group, captured_at: Date.now() };
+    const r = await push(manager, [
+      mut('batches', b1, batch(farm_id, await speciesId(farm_id))),
+      mut('batches', b2, { ...batch(farm_id, await speciesId(farm_id)), code: 'PC-2026-02' }),
+      mut('stock_movements', first, { ...base, batch_id: b1, quantity: 6 }),
+      mut('stock_movements', second, { ...base, batch_id: b2, quantity: 4 }),
+      mut('attachments', uuid(), { farm_id, parent_table: 'stock_movements', parent_id: first, name: 'p.jpg', mime: 'image/jpeg', size: 1000, kind: 'scale' }),
+      mut('stock_movements', uuid(), { ...base, batch_id: b1, quantity: 1, group_id: 'pas un id !' }),
+    ]);
+    expect(codes(r)).toEqual(['invalid']);
+    expect(codes(await push(owner, [mut('stock_movements', second, { group_id: uuid() })]))).toEqual(['immutable']);
+    const pulled = ofTable((await pullAll(manager, 0)).rows, 'stock_movements').filter((m) => m.group_id === group);
+    expect(pulled.map((m) => m.quantity).sort()).toEqual([4, 6]);
   });
 
   it('the two photos of a feed exit say which is which, and never change', async () => {
@@ -217,6 +240,20 @@ describe('stock calculations', () => {
     // Nothing with a price in it: the cost written on the entry stays.
     const free = farmData({ items: [mix], stock_movements: [mv('entry', 10, { item_id: 'mx', feed_batch_id: 'g2', total_cost: 500 })] });
     expect(averageCost(free, mix)).toBe(50);
+  });
+
+  it('feed shared out: by ration when everyone has one, else by heads; photos shared by the group', () => {
+    const m = (id, ration, heads) => ({ target: 'batches', row: { id }, ration, heads });
+    expect(shareFeed([m('a', 3, 30), m('b', 1, 10)], 10).map((x) => x.kg)).toEqual([7.5, 2.5]);
+    expect(shareFeed([m('a', 3, 30), m('b', null, 10)], 10).map((x) => x.kg)).toEqual([7.5, 2.5]);
+    expect(shareFeed([m('a', null, 1), m('b', null, 1), m('c', null, 1)], 10).map((x) => x.kg)).toEqual([3.33, 3.33, 3.34]);
+    const d = farmData({
+      items: [starter],
+      stock_movements: [mv('exit', 6, { id: 'g1', group_id: 'G' }), mv('exit', 4, { id: 'g2', group_id: 'G' }), mv('exit', 2, { id: 'solo' })],
+      attachments: [{ id: 'p1', parent_table: 'stock_movements', parent_id: 'g1', kind: 'scale' }, { id: 'p2', parent_table: 'stock_movements', parent_id: 'g1', kind: 'feeders' }],
+    });
+    expect(photosOf(d, 'g2').map((p) => p.id)).toEqual(['p1', 'p2']);
+    expect(photosOf(d, 'solo')).toEqual([]);
   });
 
   it('bags: opened, taken out, left, and what is wrong', () => {

@@ -595,6 +595,9 @@ export const TABLES = {
       feed_batch_id: ref('feed_batches_made'),
       account_id: ref('money_accounts'),
       event_id: ref('livestock_events'),
+      // Feed given to several batches and animals at once: every exit of it carries the
+      // same id, and the two photos taken once are on the first one (shared/stock.js).
+      group_id: R.id(),
       bag_number: R.int(1, 1000000),
       captured_at: R.int(0, 9999999999999),
       gps_lat: R.num(-90, 90),
@@ -606,10 +609,10 @@ export const TABLES = {
       required: ['date', 'type', 'item_id', 'quantity'],
       money: ['total_cost'],
       serverCols: ['received_at'],
-      immutableAfterCreate: ['farm_id', 'feed_batch_id', 'captured_at', 'gps_lat', 'gps_lng', 'gps_accuracy'],
+      immutableAfterCreate: ['farm_id', 'feed_batch_id', 'group_id', 'captured_at', 'gps_lat', 'gps_lng', 'gps_accuracy'],
       // Movements made by "feed made on the farm" go with it when it is deleted.
       parent: { table: 'feed_batches_made', col: 'feed_batch_id', cascade: true, optional: true },
-      indexes: ['farm_id', 'item_id', 'batch_id', 'animal_id', 'feed_batch_id', 'event_id'],
+      indexes: ['farm_id', 'item_id', 'batch_id', 'animal_id', 'feed_batch_id', 'event_id', 'group_id'],
       // Bought with the owner's bank or tontine: a manager sees the stock, not the money.
       onOwnerAccount: { col: 'account_id', mask: ['total_cost', 'account_id'] },
       check: (r) => {

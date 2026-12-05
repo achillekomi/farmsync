@@ -804,6 +804,38 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await c.keyboard.press('Escape');
   await synced(c);
 
+  // ---------- the manager gives the mix to several at once: weighed once, two photos ----------
+  await syncNow(b);
+  await tab(b, 'Aujourd’hui');
+  await b.getByRole('button', { name: 'Donner à plusieurs lots' }).click();
+  await sheet(b).locator('select[name=item_id]').selectOption({ label: 'Aliment porc croissance' });
+  await sheet(b).locator('input[name=quantity]').fill('12');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b).locator('.form-error')).toHaveText('Cochez au moins un lot ou une espèce');
+  const pigs = sheet(b).locator('.check-row', { hasText: 'Porc' });
+  await pigs.locator('input[type=checkbox]').check();
+  await expect(pigs.locator('[data-share]')).toHaveText('12 kg');
+  await expect(sheet(b).locator('[data-how]')).not.toBeEmpty();
+  await sheet(b).locator('input[data-photo=scale]').setInputFiles(bigImage(800, 600, 'melange.bmp'));
+  await sheet(b).locator('input[data-photo=feeders]').setInputFiles(bigImage(800, 600, 'mangeoires.bmp'));
+  await shot(b, '22c-manager-feed-several');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b)).toContainText('Vérifiez avant d’enregistrer');
+  const shares = await sheet(b).locator('.row').count();
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('#toast')).toContainText('Aliment enregistré pour chaque lot');
+  await synced(b);
+  // One exit per pig, all with the same two photos.
+  await syncNow(c);
+  await tab(c, 'Stock');
+  await expect(c.locator('.item', { hasText: 'Aliment porc croissance' })).toContainText('166 kg');
+  await c.locator('.item', { hasText: 'Aliment porc croissance' }).click();
+  await c.locator('[data-move]', { hasText: 'Sortie' }).first().click();
+  // The summary showed the product, the total, then one line per pig.
+  await expect(sheet(c)).toContainText(`Donné en une fois à ${shares - 2} lots ou animaux : 12 kg en tout.`);
+  await expect(sheet(c).locator('.tile[data-att]')).toHaveCount(2);
+  await c.keyboard.press('Escape');
+
   // ---------- money: the manager sells part of the batch, partly on credit ----------
   const firstOfMonth = `${todayIso.slice(0, 8)}01`;
   await syncNow(b);
