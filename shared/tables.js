@@ -127,12 +127,12 @@ const name = (max = 80) => R.text(max, { min: 1 });
 const ref = (table) => R.id({ ref: table });
 
 // Records the manager's report of a mistake can point to. Grows with each business table.
-export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'broods', 'batch_moves', 'stock_movements', 'town_trips', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'crop_cycles', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments'];
+export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'broods', 'batch_moves', 'stock_movements', 'town_trips', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'vet_visits', 'crop_cycles', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments'];
 // What the server reads on a photo of the scale (src/scale.js): owner's control only.
 export const SCALE_READ_COLS = ['read_kg', 'read_status', 'read_at', 'read_tries'];
 
 // Records photos can be added to (a receipt, a bag on the scale…).
-export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'egg_collections', 'correction_requests', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'owner_expenses', 'investments', 'harvests', 'fuel_log', 'payments'];
+export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'vet_visits', 'egg_collections', 'correction_requests', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'owner_expenses', 'investments', 'harvests', 'fuel_log', 'payments'];
 
 // Business records: the manager adds them and never changes them afterwards (he
 // reports an error instead); the owner and the admin correct and delete, with history.
@@ -167,6 +167,9 @@ const purchaseProblem = (r) => {
   if (r.purchase_date && r.birth_date && r.purchase_date < r.birth_date) return { code: 'bought_before_birth', message: 'It was bought before it was born' };
   return null;
 };
+// Money paid for something (a care, a visit) leaves an account: required on a new row
+// (rows saved before 05/12/2026 had no account and stay as they are).
+const paidFrom = (amount, r) => (amount > 0 && !r.account_id && !r.created_at ? { code: 'account_required', message: 'Say where the money went' } : null);
 // A money row belongs to one activity: a species, a crop, or neither (General).
 const oneActivity = (r) => (r.species_id && r.crop_id ? { code: 'one_activity', message: 'Choose a species or a crop, not both' } : null);
 const unique = (col, code) => ({
@@ -450,6 +453,7 @@ export const TABLES = {
       health_plan_id: ref('health_plan'),
       product_id: ref('items'),
       cost: R.money(),
+      account_id: ref('money_accounts'),
       disease_id: ref('diseases'),
       symptoms: R.text(500),
       withdrawal_until: R.date(),
@@ -459,9 +463,13 @@ export const TABLES = {
       required: ['date', 'type'],
       money: ['cost'],
       indexes: ['farm_id', 'batch_id', 'animal_id'],
+      // Paid from the owner's bank or tontine: a manager sees the care, not its money.
+      onOwnerAccount: { col: 'account_id', mask: ['cost', 'account_id'] },
       check: (r) => {
         const target = oneTarget(r);
         if (target) return target;
+        const paid = paidFrom(r.cost, r);
+        if (paid) return paid;
         if (COUNT_EVENTS.includes(r.type) && r.batch_id && !r.count) return { code: 'count_required', message: 'Say how many animals' };
         if (r.type === 'birth' && !r.count) return { code: 'count_required', message: 'Say how many young were born' };
         if (r.type === 'weighing' && !r.average_weight_kg) return { code: 'weight_required', message: 'Give the average weight' };
@@ -574,6 +582,8 @@ export const TABLES = {
       batch_id: ref('batches'),
       animal_id: ref('animals'),
       feed_batch_id: ref('feed_batches_made'),
+      account_id: ref('money_accounts'),
+      event_id: ref('livestock_events'),
       bag_number: R.int(1, 1000000),
       captured_at: R.int(0, 9999999999999),
       gps_lat: R.num(-90, 90),
@@ -588,9 +598,12 @@ export const TABLES = {
       immutableAfterCreate: ['farm_id', 'feed_batch_id', 'captured_at', 'gps_lat', 'gps_lng', 'gps_accuracy'],
       // Movements made by "feed made on the farm" go with it when it is deleted.
       parent: { table: 'feed_batches_made', col: 'feed_batch_id', cascade: true, optional: true },
-      indexes: ['farm_id', 'item_id', 'batch_id', 'animal_id', 'feed_batch_id'],
+      indexes: ['farm_id', 'item_id', 'batch_id', 'animal_id', 'feed_batch_id', 'event_id'],
+      // Bought with the owner's bank or tontine: a manager sees the stock, not the money.
+      onOwnerAccount: { col: 'account_id', mask: ['total_cost', 'account_id'] },
       check: (r) => {
         if (r.batch_id && r.animal_id) return { code: 'one_target', message: 'Choose either a batch or an animal' };
+        if (r.account_id && !(r.type === 'entry' && r.total_cost > 0)) return { code: 'paid_entry_only', message: 'Only an entry with its cost is paid from an account' };
         if ((r.batch_id || r.animal_id) && r.type !== 'exit') return { code: 'target_exit_only', message: 'Only an exit goes to a batch or an animal' };
         if (r.type !== 'count' && !(r.quantity > 0)) return { code: 'quantity_required', message: 'Give a quantity above 0' };
         return notFuture(r.date);
@@ -730,6 +743,8 @@ export const TABLES = {
       amount: R.money({ min: 1 }),
       species_id: ref('species'),
       crop_id: ref('crops'),
+      batch_id: ref('batches'),
+      animal_id: ref('animals'),
       reference: R.text(60),
       fixed_charge_id: ref('fixed_charges'),
       trip_id: ref('town_trips'),
@@ -738,9 +753,50 @@ export const TABLES = {
     {
       required: ['date', 'account_id', 'direction', 'category_id', 'amount'],
       money: ['amount'],
-      indexes: ['farm_id', 'account_id', 'fixed_charge_id', 'trip_id'],
+      indexes: ['farm_id', 'account_id', 'fixed_charge_id', 'trip_id', 'batch_id', 'animal_id'],
       onOwnerAccount: { col: 'account_id' },
-      check: (r) => (r.trip_id && r.direction !== 'out' ? { code: 'trip_cost_out', message: 'The transport of a trip is money out' } : oneActivity(r) || notFuture(r.date)),
+      check: (r) =>
+        r.trip_id && r.direction !== 'out'
+          ? { code: 'trip_cost_out', message: 'The transport of a trip is money out' }
+          : r.batch_id && r.animal_id
+            ? { code: 'one_target', message: 'Choose either a batch or an animal' }
+            : (r.batch_id || r.animal_id) && (r.direction !== 'out' || r.crop_id)
+              ? { code: 'target_expense', message: 'Only an expense of the animals is for a batch or an animal' }
+              : oneActivity(r) || notFuture(r.date),
+    }
+  ),
+
+  // A visit of the vet: who came, what for, what he found and prescribed, his fee (paid
+  // from an account, it counts in the cost of the batch or animal seen, else in the
+  // species' or the farm's). The manager adds it with a photo of the bill or the
+  // prescription and never changes it; the owner corrects.
+  vet_visits: record(
+    {
+      date: R.date(),
+      vet_name: R.text(80, { min: 1 }),
+      vet_phone: R.text(30),
+      batch_id: ref('batches'),
+      animal_id: ref('animals'),
+      species_id: ref('species'),
+      reason: R.text(300),
+      diagnosis: R.text(1000),
+      prescription: R.text(1000),
+      fee: R.money(),
+      account_id: ref('money_accounts'),
+      next_visit: R.date(),
+      note: R.text(500),
+    },
+    {
+      required: ['date', 'vet_name'],
+      money: ['fee'],
+      indexes: ['farm_id', 'batch_id', 'animal_id'],
+      onOwnerAccount: { col: 'account_id', mask: ['fee', 'account_id'] },
+      check: (r) =>
+        r.batch_id && r.animal_id
+          ? { code: 'one_target', message: 'Choose either a batch or an animal' }
+          : r.next_visit && r.date && r.next_visit < r.date
+            ? { code: 'next_before', message: 'The next visit is before this one' }
+            : paidFrom(r.fee, r) || notFuture(r.date),
     }
   ),
 

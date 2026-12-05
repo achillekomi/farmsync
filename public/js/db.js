@@ -5,7 +5,7 @@ import { TABLES, SYNCED_TABLES } from '../shared/tables.js';
 
 const DB_NAME = 'farmsync';
 // Bump whenever the registry adds a table or an index (see CLAUDE.md).
-const VERSION = 13;
+const VERSION = 14;
 // Synced data: one store per registry table, plus the read-only list of people.
 export const DATA_STORES = [...SYNCED_TABLES, 'users'];
 

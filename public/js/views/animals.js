@@ -15,6 +15,7 @@ import { rowName } from '../ui/fields.js';
 import { hasOpenReport } from './reports.js';
 import { matingSheet } from './breeding.js';
 import { broodFarms } from './broods.js';
+import { vetFarms } from './vet.js';
 import { canScan, scanSheet } from './labels.js';
 
 export const ui = { all: false, farm: null, fromList: false };
@@ -135,7 +136,11 @@ export function animalsView(d, content, rerender) {
   const labels = animals.length || batches.length
     ? `<a class="card row" href="#/labels" data-labels style="margin-bottom:12px">${icon('tag')}<span class="label"><b style="font-weight:650">${esc(t('qr.labels'))}</b><small>${esc(t('qr.labelsShort'))}</small></span>${icon('chev')}</a>`
     : '';
-  content.innerHTML = chips + breeding + broods + labels + body;
+  // The vet's visits.
+  const vet = vetFarms(d).some((f) => farmIds.has(f.id)) && (batches.length || animals.length || d.rows.vet_visits.some((v) => farmIds.has(v.farm_id)))
+    ? `<a class="card row" href="#/vet" style="margin-bottom:12px">${icon('paw')}<span class="label"><b style="font-weight:650">${esc(t('vet.title'))}</b><small>${esc(t('vet.hint'))}</small></span>${icon('chev')}</a>`
+    : '';
+  content.innerHTML = chips + breeding + broods + vet + labels + body;
   content.onclick = (e) => {
     if (e.target.closest('[data-find]')) return findSheet(d);
     if (e.target.closest('[data-scan]')) return scanSheet();

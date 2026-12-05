@@ -23,9 +23,12 @@ import { matingSheet } from './breeding.js';
 import { broodSheet, broodRow } from './broods.js';
 import { moveSheet, movesHtml } from './moves.js';
 import { feedSheet } from './today.js';
-import { saleSheet, moneyDetail } from './money.js';
+import { saleSheet, moneyDetail, payAccount, cashFirst } from './money.js';
+import { visitSheet, visitsHtml, wireVisits } from './vet.js';
 import { saleAmount, ownersSale } from '../../shared/money.js';
 import { recordMoney } from '../../shared/report.js';
+import { vetUseCost } from '../../shared/vet.js';
+import { stockUnit } from '../../shared/stock.js';
 
 const KEY = { batches: 'batch_id', animals: 'animal_id' };
 const BATCH_COLS = ['species_id', 'code', 'arrival_date', 'age_at_arrival_days', 'initial_headcount', 'plot_id', 'purchase_cost', 'account_id', 'status', 'note'];
@@ -116,6 +119,7 @@ export function herdView(d, target, id, content) {
     ${sales.length ? `<div class="group-title">${esc(t('money.salesOf'))}</div><div class="card rows">${sales
       .map((x) => `<button class="row" data-sale="${esc(x.id)}"><span class="label">${esc(formatDate(x.date))}<small>${esc([x.quantity_heads ? t('money.headsN', { n: x.quantity_heads }) : '', x.customer_id ? rowName(d, 'customers', d.byId.customers.get(x.customer_id)) : ''].filter(Boolean).join(' · '))}</small></span><span class="value">${ownersSale(x) ? `<small>${esc(t('money.ownersAccount'))}</small>` : esc(formatMoney(saleAmount(x)))}</span>${icon('chev')}</button>`)
       .join('')}</div>` : ''}
+    ${visitsHtml(d, KEY[target], id)}
     ${can('owner_expenses', role, 'read') ? moneyHtml(d, target, row) : ''}
     ${controls.length ? `<div class="group-title">${esc(t('control.title'))}</div><div class="card rows">${controls.map((c) => controlRow(d, target, row, c)).join('')}</div>` : ''}
     ${eggs && eggs.length ? `<div class="group-title">${esc(t('eggs.title'))}</div><div class="card rows">${eggs.slice(0, 14).map((e) => eggRow(d, row, heads, e)).join('')}</div>` : ''}
@@ -158,6 +162,7 @@ export function herdView(d, target, id, content) {
       location.hash = '#/animals';
     })
   );
+  wireVisits(d, content);
   wirePhotos(d, content, target, row);
   wireReports(d, content, target, row);
 }
@@ -169,7 +174,7 @@ function moneyHtml(d, target, row) {
   if (!m.cost && !m.sold) return '';
   const line = (key, n, extra = '') => `<div class="row"><span class="label">${esc(t(key))}</span><span class="value${extra}">${esc(formatMoney(n))}</span></div>`;
   return `<div class="group-title">${esc(t('herd.money'))}</div>
-    <div class="card rows" data-money>${line('herd.moneyPurchase', m.purchase)}${line('herd.moneyFeed', m.feed)}${line('herd.moneyCare', m.care)}
+    <div class="card rows" data-money>${line('herd.moneyPurchase', m.purchase)}${line('herd.moneyFeed', m.feed)}${line('herd.moneyCare', m.care)}${m.other ? line('herd.moneyOther', m.other) : ''}
       ${target === 'batches' && m.perHead ? `<div class="row"><span class="label">${esc(t('herd.moneyCost'))}<small>${esc(t('board.costPerHead', { n: formatMoney(m.perHead) }))}</small></span><span class="value">${esc(formatMoney(m.cost))}</span></div>` : line('herd.moneyCost', m.cost)}
       ${line('herd.moneySold', m.sold, ' pos')}
       <div class="row"><span class="label"><b>${esc(t('herd.moneyResult'))}</b></span><span class="value"><b data-result class="${m.result < 0 ? 'neg' : 'pos'}">${esc(formatMoney(m.result))}</b></span></div></div>
@@ -268,21 +273,24 @@ function eventFields(d, target, row, type) {
   const count = (label) => ['count', { required: heads && COUNT_EVENTS.includes(type), label }];
   const plan = ['health_plan_id', { filter: (p) => p.species_id === row.species_id, label: t('event.planLabel') }];
   const date = ['date', { value: today() }];
+  // Money paid now for it leaves an account (a product taken from the stock is not paid
+  // again: its quantity is asked below the form, and it is costed at its average price).
+  const paid = [['cost', { hint: t('event.costHint') }], ['account_id', { label: t('herd.paidWith'), value: null, filter: payAccount(row.farm_id) }]];
   switch (type) {
     case 'birth':
       return [date, ['count', { required: true, label: t('event.youngBorn') }], ['note']];
     case 'death':
       return [date, ...(heads ? [count(t('event.deadCount'))] : []), ['disease_id', { label: t('event.cause') }], ['symptoms'], ['note']];
     case 'illness':
-      return [date, ...(heads ? [count(t('event.sickCount'))] : []), ['disease_id'], ['symptoms'], ['product_id', { filter: (i) => i.type === 'vet_product' }], ['cost'], ['withdrawal_until'], ['note']];
+      return [date, ...(heads ? [count(t('event.sickCount'))] : []), ['disease_id'], ['symptoms'], ['product_id', { filter: (i) => i.type === 'vet_product' }], ...paid, ['withdrawal_until'], ['note']];
     case 'vaccine':
     case 'deworming':
     case 'care':
-      return [date, plan, ['product_id', { filter: (i) => i.type === 'vet_product' }], ...(heads ? [count(t('event.treatedCount'))] : []), ['cost'], ['withdrawal_until'], ['note']];
+      return [date, plan, ['product_id', { filter: (i) => i.type === 'vet_product' }], ...(heads ? [count(t('event.treatedCount'))] : []), ...paid, ['withdrawal_until'], ['note']];
     case 'weighing':
       return [date, ['average_weight_kg', { required: true }], ...(heads ? [['count', { label: t('event.weighedCount') }]] : []), ['note']];
     case 'purchase':
-      return [date, count(t('event.boughtCount')), ['cost'], ['note']];
+      return [date, count(t('event.boughtCount')), ['cost'], ['account_id', { label: t('herd.paidWith'), value: cashFirst(d, row.farm_id), filter: payAccount(row.farm_id) }], ['note']];
     case 'headcount':
       return [date, ['count', { required: true, label: t('event.countedHeads'), hint: t('event.countedHint') }], ['note']];
     default: // culling, consumed or given
@@ -296,7 +304,11 @@ function eventTypes(target, row) {
 }
 
 function eventChooser(d, target, row) {
-  pickSheet(t('herd.addEvent'), eventTypes(target, row).map((ty) => [ty, t(`enum.${ty}`)]), null, (type) => eventSheet(d, target, row, type));
+  const options = eventTypes(target, row).map((ty) => [ty, t(`enum.${ty}`)]);
+  if (can('vet_visits', roleOn(row.farm_id), 'create')) options.push(['vet_visit', t('vet.visit')]);
+  pickSheet(t('herd.addEvent'), options, null, (type) =>
+    type === 'vet_visit' ? visitSheet(d, row.farm_id, { [KEY[target]]: row.id, species_id: row.species_id }) : eventSheet(d, target, row, type)
+  );
 }
 
 export function eventSheet(d, target, row, type, values = {}) {
@@ -325,6 +337,12 @@ export function eventSheet(d, target, row, type, values = {}) {
     }
   };
   const hint = weighing ? (mustProve ? 'event.scaleHint' : 'event.scaleOptional') : death ? (mustProve ? 'event.deathPhotoHint' : 'event.deathPhotoOptional') : mustProve ? 'event.photoHint' : 'event.photoOptional';
+  // A care with a product: how much of it was taken from the stock (it leaves the stock
+  // and its average price counts in the cost of the batch or the animal).
+  const care = ['illness', 'vaccine', 'deworming', 'care'].includes(type) && can('stock_movements', roleOn(row.farm_id), 'create');
+  const stockHtml = care
+    ? `<label class="field"><span data-stock-label>${esc(t('event.fromStock'))}</span><input class="input" type="number" inputmode="decimal" min="0" step="any" data-stock-qty></label><p class="hint" data-stock-hint style="margin:-6px 4px 14px">${esc(t('event.fromStockHint'))}</p>`
+    : '';
   newRecord(d, {
     table: 'livestock_events',
     farmId: row.farm_id,
@@ -332,10 +350,22 @@ export function eventSheet(d, target, row, type, values = {}) {
     fields: eventFields(d, target, row, type),
     fixed: { [KEY[target]]: row.id, type },
     values,
-    extra: proof
+    extra: stockHtml + (proof
       ? `<div class="files photo-pair"><label class="tile add photo-slot" data-kind="proof">${icon('camera')}<span>${esc(slotText())}</span><input type="file" accept="image/*" capture="environment" class="hidden" data-proof></label></div><p class="hint" style="margin:6px 4px 14px">${esc(t(hint))}</p>`
-      : '',
+      : ''),
     mount: (sh) => {
+      const product = $('[name=product_id]', sh);
+      const qty = $('[data-stock-qty]', sh);
+      if (product && qty) {
+        // The unit of the product chosen, and what is left of it.
+        const showUnit = () => {
+          const item = d.byId.items.get(product.value);
+          const unit = item?.usual_unit_id ? rowName(d, 'units', d.byId.units.get(item.usual_unit_id)) : '';
+          $('[data-stock-label]', sh).textContent = unit ? t('event.fromStockUnit', { unit }) : t('event.fromStock');
+        };
+        product.addEventListener('change', showUnit);
+        showUnit();
+      }
       const inp = $('[data-proof]', sh);
       if (inp)
         inp.onchange = () => {
@@ -348,12 +378,24 @@ export function eventSheet(d, target, row, type, values = {}) {
         };
       showHeld(sh);
     },
-    prepare: () => {
+    prepare: (f, ev, sh) => {
       if (mustProve && !held.files.length) throw Object.assign(new Error('photo'), { code: weighing ? 'scale_photo_required' : death ? 'death_photo_required' : 'care_photo_required' });
-      return held.files;
+      const raw = $('[data-stock-qty]', sh)?.value?.replace(',', '.');
+      const qty = raw ? Number(raw) : 0;
+      if (raw && !(qty > 0)) throw Object.assign(new Error('qty'), { code: 'quantity_required' });
+      if (qty && !ev.product_id) throw Object.assign(new Error('product'), { code: 'stock_product_required' });
+      return { files: held.files, qty };
     },
     saved: t('event.saved'),
-    after: async (id, saved, files) => {
+    after: async (id, saved, { files, qty } = {}) => {
+      // The product taken from the stock: an exit towards this batch or animal.
+      if (qty && saved.product_id) {
+        const item = d.byId.items.get(saved.product_id);
+        await mutate('stock_movements', uuid(), {
+          farm_id: row.farm_id, date: saved.date, type: 'exit', item_id: saved.product_id, quantity: qty, unit_id: item?.usual_unit_id || null,
+          [KEY[target]]: row.id, event_id: id, note: t(`enum.${type}`),
+        });
+      }
       if (files?.length) await addPhotos('livestock_events', { id, farm_id: row.farm_id }, files, null, weighing ? { kind: 'scale' } : {});
       // A birth: register the young right away (also offered later on the mother).
       if (type === 'birth') setTimeout(() => registerYoung(d, row, saved), 300);
@@ -371,12 +413,12 @@ function careSheet(d, target, row, planId) {
 export function eventDetail(d, e) {
   if (!e) return;
   const role = roleOn(e.farm_id);
-  const cols = ['date', 'type', 'count', 'average_weight_kg', 'health_plan_id', 'product_id', 'disease_id', 'symptoms', 'cost', 'withdrawal_until', 'note'].filter(
+  const cols = ['date', 'type', 'count', 'average_weight_kg', 'health_plan_id', 'product_id', 'disease_id', 'symptoms', 'cost', 'account_id', 'withdrawal_until', 'note'].filter(
     (c) => e[c] !== null && e[c] !== undefined && e[c] !== ''
   );
   const sh = openSheet(
     `<h3>${esc(t(`enum.${e.type}`))}, ${esc(formatDate(e.date))}</h3>
-     <div class="card rows">${detailRows(d, 'livestock_events', e, cols)}</div>
+     <div class="card rows">${detailRows(d, 'livestock_events', e, cols)}${stockUsedHtml(d, e)}</div>
      ${e.type === 'weighing' && can('control_weighings', role, 'read') ? scaleCallout(scaleCheck(d, e), e) : ''}
      <p class="hint" style="margin:10px 4px 0">${esc(t('herd.createdBy', { who: userName(d, e.created_by), when: relTime(e.created_at) }))}</p>
      ${photosHtml(d, 'livestock_events', e.id, e.farm_id)}
@@ -389,6 +431,20 @@ export function eventDetail(d, e) {
   if (del) del.onclick = () => deleteSheet('livestock_events', e.id, `${t(`enum.${e.type}`)}, ${formatDate(e.date)}`, () => toast(t('event.deleted')));
   wirePhotos(d, sh, 'livestock_events', e);
   wireReports(d, sh, 'livestock_events', e);
+}
+
+// The products a care took from the stock, and what they cost (the owner's eyes only).
+function stockUsedHtml(d, e) {
+  const owner = can('owner_expenses', roleOn(e.farm_id), 'read');
+  return d.rows.stock_movements
+    .filter((m) => m.event_id === e.id)
+    .map((m) => {
+      const item = d.byId.items.get(m.item_id);
+      const unit = m.unit_id ? rowName(d, 'units', d.byId.units.get(m.unit_id)) : stockUnit(d, item).kg ? 'kg' : '';
+      const cost = owner ? vetUseCost(d, m) : null;
+      return `<div class="row"><span class="label">${esc(t('event.tookFromStock'))}<small>${esc(rowName(d, 'items', item))}</small></span><span class="value">${esc(`${formatNumber(m.quantity)} ${unit}`.trim())}${cost !== null ? `<small>${esc(formatMoney(cost))}</small>` : ''}</span></div>`;
+    })
+    .join('');
 }
 
 // The owner's view of a weighing: the weight read on the photos of the scale.

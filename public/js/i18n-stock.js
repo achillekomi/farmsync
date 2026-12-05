@@ -267,6 +267,10 @@ export const fr = {
   'trip.costHow': 'Payé comment ?',
   'trip.costFromAccount': 'D’un compte (caisse, Flooz, T-Money…)',
   'trip.costFromPocket': 'De ma poche',
+
+  'stock.paidWith': 'Payé avec',
+  'stock.paidWithHint': 'L’argent sort de ce compte (ou va dans la dette du fournisseur). Ne notez pas l’achat une deuxième fois dans la Caisse. Aliment et produits de santé comptent dans le coût des lots quand ils sont donnés.',
+  'err.paid_entry_only': 'Seule une entrée avec son coût est payée avec un compte',
 };
 
 export const en = {
@@ -532,4 +536,8 @@ export const en = {
   'trip.costHow': 'Paid how?',
   'trip.costFromAccount': 'From an account (cash, Flooz, T-Money…)',
   'trip.costFromPocket': 'From my pocket',
+
+  'stock.paidWith': 'Paid with',
+  'stock.paidWithHint': 'The money leaves this account (or goes into the supplier’s debt). Don’t record the purchase again in the cash book. Feed and health products count in the batches’ cost when they are given.',
+  'err.paid_entry_only': 'Only an entry with its cost is paid with an account',
 };

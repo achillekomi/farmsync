@@ -6,6 +6,7 @@
 import { saleAmount, saleCredit, animalPurchases, receivables, balances, supplierDebt } from './money.js';
 import { margins, fmtMoney, fmtDate, NOT_A_COST } from './report.js';
 import { addDays } from './livestock.js';
+import { otherPayments, targetOf } from './vet.js';
 
 const rowsOf = (d, table, farmId) => (d.rows[table] || []).filter((r) => r.farm_id === farmId);
 
@@ -55,6 +56,14 @@ export function monthlyAccounts(d, farm, month, t, who = () => '', { light = fal
     op({ ...p.row, date: p.date }, { kind: 'expense', label: p.row.code || p.row.tag || '', category: t('acc.animals'), account: account(p.account_id), out: p.amount, note: p.row.note || '' });
   for (const i of rowsOf(d, 'investments', farm.id).filter(inMonth))
     op(i, { kind: 'investment', label: i.what, category: t('acc.investments'), account: account(i.account_id), out: i.amount });
+  // Cares and heads bought later (cost on an event), the vet's visits, stock bought.
+  for (const p of otherPayments(d, farm.id).filter(inMonth)) {
+    const target = targetOf(d, p.row);
+    const code = target?.code || target?.tag || '';
+    const label =
+      p.kind === 'stock' ? name('items', p.row.item_id) : p.kind === 'vet' ? [p.row.vet_name, code || name('species', p.row.species_id)].filter(Boolean).join(', ') : [t(`enum.${p.row.type}`), code].filter(Boolean).join(', ');
+    op(p.row, { kind: 'expense', label, category: t(`acc.${p.kind}`), account: account(p.account_id), out: p.amount });
+  }
   for (const f of rowsOf(d, 'fuel_log', farm.id).filter((x) => inMonth(x) && x.operation === 'fuel_purchase' && x.purchase_cost))
     op(f, { kind: 'expense', label: '', category: t('acc.fuel'), account: account(f.account_id), out: f.purchase_cost });
   ops.sort((a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind));

@@ -7,6 +7,7 @@
 
 import { USEFUL_LIFE, OWNER_ACCOUNT_KINDS } from './tables.js';
 import { addDays, daysBetween } from './livestock.js';
+import { otherPayments } from './vet.js';
 
 // Accounts that are not the manager's money: what the owner pays himself, and debts to
 // suppliers (the feed mill). They count in costs and margins, not in the manager's cash.
@@ -56,7 +57,7 @@ export function animalPurchases(d, farmId) {
 
 // Every account's balance on `day` (or today): opening + money in − money out. Sales
 // paid now and repayments come in; cash entries go in or out; an investment, fuel bought,
-// wages and animals bought from an account go out.
+// wages, animals bought, cares, the vet and stock bought from an account go out.
 export function balances(d, farmId, day = null) {
   const upTo = (r) => !day || r.date <= day;
   // A debt account's opening balance is the amount owed on the first day (typed as a
@@ -70,6 +71,8 @@ export function balances(d, farmId, day = null) {
   for (const f of rowsOf(d, 'fuel_log', farmId)) if (upTo(f) && f.operation === 'fuel_purchase') add(f.account_id, -(f.purchase_cost || 0));
   for (const p of rowsOf(d, 'payments', farmId)) if (upTo(p)) add(p.account_id, -p.amount);
   for (const p of animalPurchases(d, farmId)) if (upTo(p)) add(p.account_id, -p.amount);
+  // Cares, heads bought later, the vet's visits and products bought into the stock.
+  for (const p of otherPayments(d, farmId)) if (upTo(p)) add(p.account_id, -p.amount);
   return rowsOf(d, 'money_accounts', farmId).map((account) => ({ account, balance: bal.get(account.id) }));
 }
 

@@ -10,6 +10,7 @@ import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit, eggItem,
 import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold } from './money.js';
 import { cycleState, rainBetween, fuelStock, pumpings, fuelControl, labourByActivity } from './fieldwork.js';
 import { weatherAlerts, weatherText } from './weather.js';
+import { vetUses, visitSpecies, otherPayments, vetDoubles, visitsWithoutPhoto } from './vet.js';
 
 const rowsOf = (d, table, farmId) => (d.rows[table] || []).filter((r) => r.farm_id === farmId);
 const round = (n, p = 100) => Math.round(n * p) / p;
@@ -40,6 +41,9 @@ export function activityName(d, key, t) {
 export const NOT_A_COST = /transfert|transfer|apport|retrait|contribution|withdrawal/i;
 const FEED_CATEGORY = /aliment|feed/i;
 
+// Stock bought for these is a cost when it is used (feed given, care given), not when bought.
+const COSTED_ON_USE = ['feed', 'feed_ingredient', 'vet_product'];
+
 const targetOf = (d, row) => (row.batch_id ? d.byId.batches?.get(row.batch_id) : row.animal_id ? d.byId.animals?.get(row.animal_id) : null);
 
 // The activity a sale belongs to: the species of its batch or animal, the species of the
@@ -58,7 +62,8 @@ function saleActivity(d, s) {
 }
 
 // Income, costs and margin of every activity from the start until `day`. Costs: money
-// spent for the activity, animals bought, care paid on events, feed given (at its average cost), days of work,
+// spent for the activity, animals bought, care paid on events, the vet's visits, feed and
+// health products given (at their average cost), other stock bought, days of work,
 // its share of the pumping fuel, fixed charges due and the investments' share so far.
 // What is for no activity in particular is the "whole farm" line.
 export function margins(d, farm, day) {
@@ -73,7 +78,8 @@ export function margins(d, farm, day) {
     if (c.direction === 'in' || c.fixed_charge_id) continue; // a fixed charge counts once, as due
     const cat = d.byId.categories?.get(c.category_id)?.name || '';
     if (NOT_A_COST.test(cat) || FEED_CATEGORY.test(cat)) continue;
-    get(activityKey(c)).spent += c.amount;
+    const target = targetOf(d, c);
+    get(target ? `species:${target.species_id}` : activityKey(c)).spent += c.amount;
   }
   for (const p of animalPurchases(d, farm.id)) if (!p.date || p.date <= day) get(`species:${p.species_id}`).purchase += p.amount;
   // Care paid (cost written on an event) and heads added to a batch later.
@@ -81,6 +87,19 @@ export function margins(d, farm, day) {
     if (!e.cost) continue;
     const target = targetOf(d, e);
     if (target) get(`species:${target.species_id}`)[e.type === 'purchase' ? 'purchase' : 'care'] += e.cost;
+  }
+  // Health products given (at their average price) and the vet's fees.
+  for (const u of vetUses(d, farm.id)) if (upTo(u.movement) && u.target) get(`species:${u.target.species_id}`).care += u.cost;
+  for (const v of rowsOf(d, 'vet_visits', farm.id).filter(upTo)) {
+    if (!v.fee) continue;
+    const sp = visitSpecies(d, v);
+    if (sp) get(`species:${sp}`).care += v.fee;
+    else get('general').spent += v.fee;
+  }
+  // Other things bought into the stock from an account (seeds, inputs…).
+  for (const p of otherPayments(d, farm.id)) {
+    if (p.kind !== 'stock' || !upTo(p)) continue;
+    if (!COSTED_ON_USE.includes(d.byId.items?.get(p.row.item_id)?.type)) get('general').spent += p.amount;
   }
   const costs = new Map();
   for (const m of rowsOf(d, 'stock_movements', farm.id).filter(upTo)) {
@@ -122,8 +141,9 @@ export function margins(d, farm, day) {
 // ---------- livestock ----------
 
 // What a batch or an animal has cost and brought in so far: its purchase (with heads
-// bought later), the feed given at its average cost, the care paid (cost on its events),
-// its sales, and the result. The shared costs (water, fixed charges, investments) stay in
+// bought later), the feed given at its average cost, the care (cost on its events, health
+// products given at their average cost, the vet's visits), the cash book's expenses for
+// it, its sales, and the result. The shared costs (water, fixed charges, investments) stay in
 // the species' margin. Cost per head over every head it ever had.
 export function recordMoney(d, target, row, day) {
   const key = target === 'batches' ? 'batch_id' : 'animal_id';
@@ -140,12 +160,19 @@ export function recordMoney(d, target, row, day) {
   const boughtLater = events.filter((e) => e.type === 'purchase').reduce((n, e) => n + (e.cost || 0), 0);
   const bought = target === 'batches' ? row.purchase_cost || 0 : row.origin === 'bought' && (!row.purchase_date || row.purchase_date <= day) ? row.purchase_cost || 0 : 0;
   const purchase = (target === 'batches' && row.arrival_date > day ? 0 : bought) + boughtLater;
-  const care = events.filter((e) => e.type !== 'purchase').reduce((n, e) => n + (e.cost || 0), 0);
+  const care =
+    events.filter((e) => e.type !== 'purchase').reduce((n, e) => n + (e.cost || 0), 0) +
+    vetUses(d, row.farm_id).filter((u) => u.movement[key] === row.id && u.movement.date <= day).reduce((n, u) => n + u.cost, 0) +
+    rowsOf(d, 'vet_visits', row.farm_id).filter((v) => v[key] === row.id && v.date <= day).reduce((n, v) => n + (v.fee || 0), 0);
+  const other = rowsOf(d, 'cash_entries', row.farm_id)
+    .filter((c) => c[key] === row.id && c.direction === 'out' && c.date <= day && !c.fixed_charge_id)
+    .filter((c) => !NOT_A_COST.test(d.byId.categories?.get(c.category_id)?.name || '') && !FEED_CATEGORY.test(d.byId.categories?.get(c.category_id)?.name || ''))
+    .reduce((n, c) => n + c.amount, 0);
   const sales = rowsOf(d, 'sales', row.farm_id).filter((s) => s[key] === row.id && s.date <= day);
   const sold = sales.reduce((n, s) => n + saleAmount(s), 0);
-  const cost = purchase + Math.round(feed) + care;
+  const cost = purchase + Math.round(feed) + care + other;
   const heads = target === 'batches' ? row.initial_headcount + events.filter((e) => ['birth', 'purchase'].includes(e.type)).reduce((n, e) => n + (e.count || 0), 0) : 1;
-  return { purchase, feed: Math.round(feed), care, cost, perHead: heads ? Math.round(cost / heads) : null, sold, headsSold: sales.reduce((n, s) => n + headsSold(s), 0), result: sold - cost };
+  return { purchase, feed: Math.round(feed), care, other, cost, perHead: heads ? Math.round(cost / heads) : null, sold, headsSold: sales.reduce((n, s) => n + headsSold(s), 0), result: sold - cost };
 }
 export const batchMoney = (d, batch, day) => recordMoney(d, 'batches', batch, day);
 
@@ -238,6 +265,13 @@ export function alertsOf(d, farm, day, t) {
   if (fc.length) add(t('report.a.feed', { n: fc.length }), '#/control');
   const noPhoto = caresWithoutPhoto(d, farm.id, addDays(day, -6), day);
   if (noPhoto.length) add(t('report.a.careNoPhoto', { n: noPhoto.length }), null, 'warn');
+  const visitNoPhoto = visitsWithoutPhoto(d, farm.id, addDays(day, -6), day);
+  if (visitNoPhoto.length) add(t('report.a.visitNoPhoto', { n: visitNoPhoto.length }), '#/vet', 'warn');
+  // The same health spending maybe noted twice (a care or a visit, and the cash book).
+  for (const x of vetDoubles(d, farm.id, addDays(day, -13), day))
+    add(t('report.a.vetDouble', { n: fmtMoney(x.entry.amount), date: fmtDate(x.entry.date), what: t(`report.vetOther.${x.other.table}`), other: fmtDate(x.other.row.date) }), null, 'warn');
+  for (const v of rowsOf(d, 'vet_visits', farm.id).filter((x) => x.next_visit && x.next_visit >= day && x.next_visit <= addDays(day, 1)))
+    add(t('report.a.vetNext', { name: v.vet_name, date: fmtDate(v.next_visit) }), '#/vet', 'info');
   const deadNoPhoto = deathsWithoutPhoto(d, farm.id, addDays(day, -6), day);
   if (deadNoPhoto.length) {
     const e = deadNoPhoto[0];
@@ -300,7 +334,7 @@ export function lowPriceSales(d, farmId, from, to) {
 
 // ---------- the Sunday report ----------
 
-const TABLES_ENTERED = ['batches', 'animals', 'livestock_events', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments', 'egg_collections', 'broods', 'batch_moves'];
+const TABLES_ENTERED = ['batches', 'animals', 'livestock_events', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments', 'egg_collections', 'broods', 'batch_moves', 'vet_visits'];
 
 // The week's report for a farm: { farm, from, to, alerts, sections: [{ title, lines }],
 // entries, text }. The week is the 7 days ending on `day` (the Sunday).
@@ -321,6 +355,8 @@ export function weeklyReport(d, farm, day, t) {
     ...rowsOf(d, 'owner_expenses', farm.id).filter(inWeek),
     // Animals bought this week, paid by the manager or the owner (not on credit).
     ...animalPurchases(d, farm.id).filter((p) => p.account_id && inWeek(p) && d.byId.money_accounts?.get(p.account_id)?.kind !== 'supplier_debt'),
+    // Cares, the vet and stock paid from an account (not on credit).
+    ...otherPayments(d, farm.id).filter((p) => inWeek(p) && d.byId.money_accounts?.get(p.account_id)?.kind !== 'supplier_debt'),
   ];
   money.push(t('report.salesWeek', { n: fmtMoney(salesWeek.reduce((n, s) => n + saleAmount(s), 0)), count: salesWeek.length }));
   money.push(t('report.spentWeek', { n: fmtMoney(spentWeek.reduce((n, c) => n + c.amount, 0)) }));

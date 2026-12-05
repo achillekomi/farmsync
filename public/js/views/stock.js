@@ -12,7 +12,7 @@ import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
 import { can, ENUMS } from '../../shared/tables.js';
 import { stockLevel, stockUnit, formulaNeeds, photosOf, feedControl, movementsOf, eggItem, isSideExit, isWatched } from '../../shared/stock.js';
-import { moneyDetail } from './money.js';
+import { moneyDetail, payAccount } from './money.js';
 import { harvestDetail } from './crops.js';
 import { addDays, EGGS_PER_TRAY } from '../../shared/livestock.js';
 import { newRecord, editRecord, detailRows } from '../ui/record.js';
@@ -123,7 +123,7 @@ export function movementSheet(d, farmId, type, itemId = null) {
     ['unit_id', { required: true, value: item0?.usual_unit_id || null }],
   ];
   if (type === 'entry' || type === 'opening_inventory') fields.push(['total_cost', { hint: t('stock.costHint') }]);
-  if (type === 'entry') fields.push(['supplier_id']);
+  if (type === 'entry') fields.push(['supplier_id'], ['account_id', { label: t('stock.paidWith'), hint: t('stock.paidWithHint'), filter: payAccount(farmId) }]);
   fields.push(['note']);
   // A loss, something consumed or given, or feed or eggs taken out with no batch: no bag
   // and no batch prove it, so the manager photographs it and says why (the owner sees
@@ -147,6 +147,8 @@ export function movementSheet(d, farmId, type, itemId = null) {
           : '',
     saved: t('stock.saved'),
     prepare: (f, row) => {
+      // Paid from an account: only an entry with its cost.
+      if (row.account_id && !row.total_cost) throw Object.assign(new Error('cost'), { code: 'paid_entry_only' });
       if (mustProve && isSideExit(d, row)) {
         if (!String(row.note || '').trim()) throw Object.assign(new Error('note'), { code: 'side_note_required' });
         if (!held.file) throw Object.assign(new Error('photo'), { code: 'side_photo_required' });
@@ -300,7 +302,7 @@ export function movementDetail(d, m) {
   if (!m) return;
   const role = roleOn(m.farm_id);
   const made = m.feed_batch_id ? d.byId.feed_batches_made.get(m.feed_batch_id) : null;
-  const cols = ['date', 'type', 'item_id', 'quantity', 'unit_id', 'total_cost', 'supplier_id', 'batch_id', 'animal_id', 'bag_number', 'note'].filter(
+  const cols = ['date', 'type', 'item_id', 'quantity', 'unit_id', 'total_cost', 'account_id', 'supplier_id', 'batch_id', 'animal_id', 'bag_number', 'note'].filter(
     (c) => m[c] !== null && m[c] !== undefined && m[c] !== ''
   );
   const where = [];
