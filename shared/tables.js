@@ -96,6 +96,7 @@ export const ENUMS = {
   cash_direction: ['in', 'out'],
   investment_type: ['building', 'tools', 'water_energy', 'breeding_animals', 'plantation', 'vehicle', 'other'],
   crop_status: ['in_progress', 'harvested', 'abandoned'],
+  crop_type: ['cereal', 'legume', 'vegetable', 'tuber', 'tree_crop', 'other'],
   rain_strength: ['strong', 'medium', 'light'],
   fuel_operation: ['fuel_purchase', 'pumping', 'other_use', 'fuel_count'],
   generator_fuel: ['petrol', 'diesel'],
@@ -190,6 +191,15 @@ export const TABLES = {
       // The farm's position (decimal degrees) for the weather forecast (shared/weather.js).
       latitude: R.num(-90, 90, { decimals: 5 }),
       longitude: R.num(-180, 180, { decimals: 5 }),
+      // Advice for the crops (shared/crop-advice.js): the sowing months of the two rainy
+      // seasons (1-12), the rain that makes the soil ready to sow, the days without rain
+      // that make a dry spell. Set for Badja by migration 0020; another country sets its own.
+      sowing1_from: R.int(1, 12),
+      sowing1_to: R.int(1, 12),
+      sowing2_from: R.int(1, 12),
+      sowing2_to: R.int(1, 12),
+      sowing_rain_mm: R.num(1, 500),
+      dry_spell_days: R.int(3, 60),
       default_language: R.enum(LANGS),
       timezone: R.enum(['Africa/Lome']),
       area_ha: R.num(0, 100000),
@@ -288,7 +298,8 @@ export const TABLES = {
     { required: ['name', 'group_name', 'tracking'], defaults: { tracking: 'batch' }, money: ['sale_price_per_kg'] }
   ),
   crops: catalog(
-    { name: name(60), days_to_first_harvest: R.int(0, 2000), harvest_unit_id: ref('units'), irrigated: R.bool() },
+    // crop_type drives the weather advice (shared/crop-advice.js); empty: guessed from the name.
+    { name: name(60), days_to_first_harvest: R.int(0, 2000), harvest_unit_id: ref('units'), irrigated: R.bool(), crop_type: R.enum(ENUMS.crop_type) },
     { defaults: { irrigated: 0 } }
   ),
   plots: catalog({ name: name(), kind: R.enum(ENUMS.plot_kind), area_m2: R.num(0, 100000000) }),

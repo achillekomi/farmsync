@@ -943,7 +943,11 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
   await expect(b.locator('#toast')).toContainText('2 présence(s) enregistrée(s)');
   await expect(b.locator('.content')).toContainText('1,5 journée(s) de travail aujourd’hui');
+  // Rain tomorrow (43 mm): no spraying on the maize growing.
+  await expect(b.locator('[data-crop-advice]')).toContainText('Pas de traitement demain sur Maïs : la pluie (43 mm) laverait le produit.');
   await shot(b, '28-manager-today-farm');
+  await b.locator('[data-crop-advice]').scrollIntoViewIfNeeded();
+  await shot(b, '28b-manager-crop-advice');
   await B.setOffline(false);
   await synced(b);
   // The harvest is in the stock, without a second entry.
