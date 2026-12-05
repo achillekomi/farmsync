@@ -11,7 +11,7 @@ import { userName } from '../data.js';
 import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
 import { can, ENUMS } from '../../shared/tables.js';
-import { stockLevel, stockUnit, averageCost, formulaNeeds, photosOf, feedControl, movementsOf, eggItem, isSideExit, isWatched } from '../../shared/stock.js';
+import { stockLevel, stockUnit, averageCost, formulaNeeds, photosOf, groupOf, feedControl, movementsOf, eggItem, isSideExit, isWatched } from '../../shared/stock.js';
 import { moneyDetail, payAccount } from './money.js';
 import { harvestDetail } from './crops.js';
 import { addDays, EGGS_PER_TRAY } from '../../shared/livestock.js';
@@ -429,6 +429,9 @@ export function movementDetail(d, m) {
   if (!m) return;
   const role = roleOn(m.farm_id);
   const made = m.feed_batch_id ? d.byId.feed_batches_made.get(m.feed_batch_id) : null;
+  // Feed given to several batches at once: its photos are on one exit of the group.
+  const group = groupOf(d, m);
+  const photoRow = group.find((x) => d.rows.attachments.some((a) => a.parent_table === 'stock_movements' && a.parent_id === x.id)) || m;
   const cols = ['date', 'type', 'item_id', 'quantity', 'unit_id', 'total_cost', 'account_id', 'supplier_id', 'batch_id', 'animal_id', 'bag_number', 'note'].filter(
     (c) => m[c] !== null && m[c] !== undefined && m[c] !== ''
   );
@@ -443,7 +446,8 @@ export function movementDetail(d, m) {
        ${made ? cols.filter((c) => c !== 'note').map((c) => `<div class="row"><span class="label">${esc(t(`col.${c}`))}</span><span class="value">${esc(c === 'type' ? t(`enum.${m.type}`) : c === 'item_id' ? d.byId.items.get(m.item_id)?.name || '' : c === 'unit_id' ? unitName(d, m.unit_id) : c === 'total_cost' ? formatMoney(m.total_cost) : c === 'date' ? formatDate(m.date) : formatNumber(m[c]))}</span></div>`).join('') : ''}
        ${where.join('')}</div>
      <p class="hint" style="margin:10px 4px 0">${esc(t('herd.createdBy', { who: userName(d, m.created_by), when: relTime(m.created_at) }))}</p>
-     ${photosHtml(d, 'stock_movements', m.id, m.farm_id)}
+     ${group.length > 1 ? `<p class="hint" style="margin:10px 4px 0">${esc(t('group.partOf', { n: group.length, kg: formatNumber(Math.round(group.reduce((n, x) => n + x.quantity, 0) * 100) / 100) }))}</p>` : ''}
+     ${photosHtml(d, 'stock_movements', photoRow.id, m.farm_id)}
      ${reportsBlockHtml(d, made ? 'feed_batches_made' : 'stock_movements', made ? made.id : m.id, m.farm_id)}
      ${historyHtml(d, 'stock_movements', m.id)}
      ${made && can('feed_batches_made', role, 'delete') ? `<button class="btn danger block" style="margin-top:16px" data-del-made>${esc(t('made.delete'))}</button>` : ''}
@@ -454,7 +458,7 @@ export function movementDetail(d, m) {
   if (del) del.onclick = () => deleteSheet('stock_movements', m.id, `${t(`enum.${m.type}`)}, ${formatDate(m.date)}`, () => toast(t('stock.deleted')));
   const delMade = $('[data-del-made]', sh);
   if (delMade) delMade.onclick = () => deleteSheet('feed_batches_made', made.id, `${t('made.title')}, ${formatDate(made.date)}`, () => toast(t('made.deleted')));
-  wirePhotos(d, sh, 'stock_movements', m);
+  wirePhotos(d, sh, 'stock_movements', photoRow);
   wireReports(d, sh, made ? 'feed_batches_made' : 'stock_movements', made || m);
 }
 
