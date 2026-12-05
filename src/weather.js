@@ -1,6 +1,6 @@
 // The weather forecast of every farm that has a position (farm settings, latitude and
 // longitude), from Open-Meteo (free, no key). Every evening at 18:00 Africa/Lome
-// (WEATHER_CRON, wrangler.toml) the forecast of today and the next two days is saved in
+// (WEATHER_CRON, wrangler.toml) the forecast of today and the next seven days is saved in
 // weather_forecasts, one row per farm and day; phones receive it with the next sync and
 // show the alerts (shared/weather.js): heavy rain, strong wind, heat. The Sunday report
 // (19:00) uses the forecast saved an hour before.

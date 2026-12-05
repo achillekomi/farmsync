@@ -3,7 +3,7 @@
 import { $, $$, esc, icon } from '../ui/dom.js';
 import { setChrome } from '../ui/shell.js';
 import { t } from '../i18n.js';
-import { today, formatNumber, formatDate } from '../format.js';
+import { today, formatNumber, formatDate, formatDay } from '../format.js';
 import { roleOn, isAdmin } from '../auth.js';
 import { can } from '../../shared/tables.js';
 import { careDue, birthsToRegister, isActiveBatch, isPresent, addDays, growthCheck } from '../../shared/livestock.js';
@@ -20,11 +20,16 @@ import { alertsOf } from '../../shared/report.js';
 import { boardFarms } from './board.js';
 import { weatherAlerts, weatherText, hasPosition } from '../../shared/weather.js';
 import { fmtNumber, fmtDate } from '../../shared/report.js';
-import { cropAdvice, cropAdviceText } from '../../shared/crop-advice.js';
+import { cropAdviceCard, cropAdviceText } from '../../shared/crop-advice.js';
 
 // The weather at the farm: the alerts of today and tomorrow (heavy rain, strong wind,
-// heat), else tomorrow's forecast in one line; for the owner, a link to set the farm's
-// position when it has none.
+// heat), tomorrow's forecast highlighted, then the days after it (7 days in all); for
+// the owner, a link to set the farm's position when it has none.
+const WEEK_DAYS = 7;
+const shortDay = (date) => {
+  const s = formatDay(date); // "mar. 9 déc." in the person's language
+  return s.split(' ').slice(0, 2).join(' ');
+};
 function weatherHtml(d, farm, day) {
   if (!hasPosition(farm)) {
     return can('farms', roleOn(farm.id), 'update')
@@ -32,26 +37,48 @@ function weatherHtml(d, farm, day) {
       : '';
   }
   const alerts = weatherAlerts(d, farm, day);
-  if (alerts.length)
-    return `<div class="callout bad" data-weather style="margin:8px 0 4px">${alerts.map((a) => `<div>${icon('alert')} ${esc(weatherText(a, t, fmtNumber, fmtDate))}</div>`).join('')}</div>`;
+  const alertsHtml = alerts.length
+    ? `<div class="callout bad" style="margin:8px 0 4px">${alerts.map((a) => `<div>${icon('alert')} ${esc(weatherText(a, t, fmtNumber, fmtDate))}</div>`).join('')}</div>`
+    : '';
   const tomorrow = addDays(day, 1);
-  const f = d.rows.weather_forecasts?.find((r) => r.farm_id === farm.id && r.date === tomorrow);
-  if (!f) return '';
-  const parts = [
-    f.temp_min_c != null && f.temp_max_c != null && t('weather.temps', { min: fmtNumber(Math.round(f.temp_min_c)), max: fmtNumber(Math.round(f.temp_max_c)) }),
-    f.rain_mm != null && (f.rain_mm >= 1 ? t('weather.rainMm', { n: fmtNumber(Math.round(f.rain_mm)) }) : t('weather.dry')),
-  ].filter(Boolean);
-  return `<div class="card row" data-weather style="margin:8px 0 4px">${icon('cloud')}<span class="label">${esc(t('weather.tomorrowTitle'))}<small>${esc(parts.join(' · '))}</small></span></div>`;
+  const last = addDays(day, WEEK_DAYS);
+  const days = (d.rows.weather_forecasts || []).filter((r) => r.farm_id === farm.id && r.date >= tomorrow && r.date <= last).sort((a, b) => a.date.localeCompare(b.date));
+  const f = days.find((r) => r.date === tomorrow);
+  if (!f && !alertsHtml) return '';
+  const rainOf = (r) => (r.rain_mm != null ? (r.rain_mm >= 1 ? t('weather.rainMm', { n: fmtNumber(Math.round(r.rain_mm)) }) : t('weather.dry')) : null);
+  const parts = f
+    ? [
+        f.temp_min_c != null && f.temp_max_c != null && t('weather.temps', { min: fmtNumber(Math.round(f.temp_min_c)), max: fmtNumber(Math.round(f.temp_max_c)) }),
+        rainOf(f) && (f.rain_mm >= 1 && f.rain_chance != null ? `${rainOf(f)} (${Math.round(f.rain_chance * 100)} %)` : rainOf(f)),
+        f.wind_kmh != null && t('weather.windKmh', { n: fmtNumber(Math.round(f.wind_kmh)) }),
+      ].filter(Boolean)
+    : [];
+  const later = days.filter((r) => r.date > tomorrow);
+  const strip = later.length
+    ? `<div class="week-strip" data-week>${later
+        .map(
+          (r) => `<div class="wday${r.rain_mm >= 10 ? ' wet' : ''}"><span>${esc(shortDay(r.date))}</span><b>${r.temp_max_c != null ? `${esc(fmtNumber(Math.round(r.temp_max_c)))}°` : '–'}</b><small>${r.rain_mm != null && r.rain_mm >= 1 ? `${esc(fmtNumber(Math.round(r.rain_mm)))} mm` : '–'}</small></div>`
+        )
+        .join('')}</div>`
+    : '';
+  const card = f
+    ? `<div class="card weather-card" style="margin:8px 0 4px">
+        <div class="row tomorrow">${icon('cloud')}<span class="label"><b>${esc(t('weather.tomorrowTitle'))} · ${esc(fmtDate(tomorrow).slice(0, 5))}</b><small>${esc(parts.join(' · '))}</small></span></div>
+        ${strip ? `<div class="group-title" style="margin:2px 14px 0">${esc(t('weather.nextDays'))}</div>${strip}` : ''}
+      </div>`
+    : '';
+  return `<div data-weather>${alertsHtml}${card}</div>`;
 }
 
 // Advice for the crops from tomorrow's weather (watering, spraying, heat, dry spell,
 // sowing), for whoever sees the crops of the farm.
 function cropAdviceHtml(d, farm, day) {
   if (!can('crop_cycles', roleOn(farm.id), 'read')) return '';
-  const advice = cropAdvice(d, farm, day);
-  if (!advice.length) return '';
-  return `<div class="card" data-crop-advice style="margin:8px 0 4px;padding:12px 14px"><b style="font-weight:650">${icon('basket')} ${esc(t('cropAdvice.title'))}</b>${advice
-    .map((a) => `<p style="margin:6px 0 0">${esc(cropAdviceText(a, t, fmtNumber))}</p>`)
+  const card = cropAdviceCard(d, farm, day);
+  if (!card) return '';
+  const lines = card.state === 'advice' ? card.advice.map((a) => cropAdviceText(a, t, fmtNumber, fmtDate)) : [t(`cropAdvice.${card.state}`)];
+  return `<div class="card" data-crop-advice style="margin:8px 0 4px;padding:12px 14px"><b style="font-weight:650">${icon('basket')} ${esc(t('cropAdvice.title'))}</b>${lines
+    .map((l) => `<p style="margin:6px 0 0"${card.state === 'advice' ? '' : ' class="hint"'}>${esc(l)}</p>`)
     .join('')}</div>`;
 }
 

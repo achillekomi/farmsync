@@ -3,7 +3,7 @@
 // watered with the pump after rain.
 import { describe, it, expect } from 'vitest';
 import { env, admin, push, mut, farmTeam, catalogId, uuid } from './helpers.js';
-import { cropAdvice, cropAdviceText, cropType, dryDays, sowingSeason, wateringAfterRain } from '../../shared/crop-advice.js';
+import { cropAdvice, cropAdviceCard, cropAdviceText, cropType, dryDays, sowingSeason, wateringAfterRain } from '../../shared/crop-advice.js';
 import { alertsOf } from '../../shared/report.js';
 import { translator } from '../../src/cron.js';
 import { fmtNumber } from '../../shared/report.js';
@@ -49,6 +49,22 @@ describe('crop advice', () => {
     expect(kinds(rained)).toEqual(['rained']);
   });
 
+  it('uses the week’s forecast: the next good day to spray, the rain coming before sowing', () => {
+    const cycles = [cycle('c-mais', '2026-11-01')];
+    const forecasts = [fc('2026-12-06', { rain_mm: 12, rain_chance: 0.9 }), fc('2026-12-07', { rain_mm: 8, rain_chance: 0.7 }), fc('2026-12-08', { wind_kmh: 26 }), fc('2026-12-09'), fc('2026-12-13')];
+    const [a] = cropAdvice(data({ cycles, forecasts }), FARM, '2026-12-05');
+    expect(a).toEqual({ kind: 'noSpray', crops: ['Maïs'], n: 12, next: '2026-12-09' });
+    expect(cropAdviceText(a, t, fmtNumber)).toBe('Pas de traitement demain sur Maïs : la pluie (12 mm) laverait le produit. Prochain jour favorable pour traiter : le 09/12.');
+    // Nothing good in the week.
+    const [b] = cropAdvice(data({ cycles, forecasts: forecasts.slice(0, 3) }), FARM, '2026-12-05');
+    expect(cropAdviceText(b, t, fmtNumber)).toContain('Pas de jour favorable pour traiter dans les 7 jours prévus.');
+    // Sowing season, dry soil, but 24 mm forecast by the 6th of April.
+    const week = [fc('2026-04-02', { rain_mm: 4 }), fc('2026-04-04', { rain_mm: 6 }), fc('2026-04-05'), fc('2026-04-06', { rain_mm: 18 })];
+    const [w] = cropAdvice(data({ forecasts: week }), FARM, '2026-04-03');
+    expect(w).toEqual({ kind: 'sowWait', crops: [], n: 20, season: 1, comingBy: '2026-04-06', comingMm: 24 });
+    expect(cropAdviceText(w, t, fmtNumber)).toContain('Pluie prévue : 24 mm d’ici le 06/04. Préparez le terrain et les semences.');
+  });
+
   it('warns of heat for vegetables and young plants', () => {
     const cycles = [cycle('c-tom', '2026-10-01'), cycle('c-man', '2026-11-25'), cycle('c-mais', '2026-09-01')];
     const a = cropAdvice(data({ cycles, forecasts: [fc('2026-12-06', { temp_max_c: 36.4 })] }), FARM, '2026-12-05');
@@ -87,6 +103,17 @@ describe('crop advice', () => {
     // No position or no crops module: nothing at all.
     expect(cropAdvice(rained, { ...FARM, latitude: null }, '2026-04-03')).toEqual([]);
     expect(cropAdvice(rained, { ...FARM, module_crops: 0 }, '2026-04-03')).toEqual([]);
+  });
+
+  it('keeps the card on Today while crops grow, with a calm line when there is nothing to advise', () => {
+    const cycles = [cycle('c-mais', '2026-11-01')];
+    expect(cropAdviceCard(data({ cycles, forecasts: [fc('2026-12-06')] }), FARM, '2026-12-05')).toEqual({ state: 'none', advice: [] });
+    expect(cropAdviceCard(data({ cycles }), FARM, '2026-12-05')).toEqual({ state: 'waiting', advice: [] });
+    expect(cropAdviceCard(data({ cycles, forecasts: [fc('2026-12-06', { wind_kmh: 25 })] }), FARM, '2026-12-05').state).toBe('advice');
+    // Nothing growing, or no position: no card.
+    expect(cropAdviceCard(data({ forecasts: [fc('2026-12-06')] }), FARM, '2026-12-05')).toBe(null);
+    expect(cropAdviceCard(data({ cycles, forecasts: [fc('2026-12-06')] }), { ...FARM, latitude: null }, '2026-12-05')).toBe(null);
+    expect(t('cropAdvice.none')).toContain('Rien à signaler pour demain');
   });
 
   it('flags a plot watered with the pump after rain for the owner', () => {
