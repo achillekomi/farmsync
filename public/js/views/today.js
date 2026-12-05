@@ -20,7 +20,7 @@ import { alertsOf } from '../../shared/report.js';
 import { boardFarms } from './board.js';
 import { weatherAlerts, weatherText, hasPosition } from '../../shared/weather.js';
 import { fmtNumber, fmtDate } from '../../shared/report.js';
-import { cropAdvice, cropAdviceText } from '../../shared/crop-advice.js';
+import { cropAdviceCard, cropAdviceText } from '../../shared/crop-advice.js';
 
 // The weather at the farm: the alerts of today and tomorrow (heavy rain, strong wind,
 // heat), else tomorrow's forecast in one line; for the owner, a link to set the farm's
@@ -48,10 +48,11 @@ function weatherHtml(d, farm, day) {
 // sowing), for whoever sees the crops of the farm.
 function cropAdviceHtml(d, farm, day) {
   if (!can('crop_cycles', roleOn(farm.id), 'read')) return '';
-  const advice = cropAdvice(d, farm, day);
-  if (!advice.length) return '';
-  return `<div class="card" data-crop-advice style="margin:8px 0 4px;padding:12px 14px"><b style="font-weight:650">${icon('basket')} ${esc(t('cropAdvice.title'))}</b>${advice
-    .map((a) => `<p style="margin:6px 0 0">${esc(cropAdviceText(a, t, fmtNumber))}</p>`)
+  const card = cropAdviceCard(d, farm, day);
+  if (!card) return '';
+  const lines = card.state === 'advice' ? card.advice.map((a) => cropAdviceText(a, t, fmtNumber)) : [t(`cropAdvice.${card.state}`)];
+  return `<div class="card" data-crop-advice style="margin:8px 0 4px;padding:12px 14px"><b style="font-weight:650">${icon('basket')} ${esc(t('cropAdvice.title'))}</b>${lines
+    .map((l) => `<p style="margin:6px 0 0"${card.state === 'advice' ? '' : ' class="hint"'}>${esc(l)}</p>`)
     .join('')}</div>`;
 }
 

@@ -168,6 +168,18 @@ export function cropAdvice(d, farm, day) {
   return out;
 }
 
+// What the Today screen shows for the crops: the advice, else a calm line while crops
+// are growing ('none'), or 'waiting' when tomorrow's forecast has not arrived yet.
+// null: nothing to show (no position, no crops module, no crop growing).
+export function cropAdviceCard(d, farm, day) {
+  if (!farm || farm.module_crops === 0 || !Number.isFinite(farm.latitude) || !Number.isFinite(farm.longitude)) return null;
+  const advice = cropAdvice(d, farm, day);
+  if (advice.length) return { state: 'advice', advice };
+  if (!growing(d, farm, day).length) return null;
+  const forecast = rowsOf(d, 'weather_forecasts', farm.id).some((r) => r.date === addDays(day, 1));
+  return { state: forecast ? 'none' : 'waiting', advice: [] };
+}
+
 // One piece of advice as a sentence, with `t(key, vars)` of the caller (keys cropAdvice.*).
 export function cropAdviceText(a, t, fmtNumber) {
   const crops = a.crops.join(', ');

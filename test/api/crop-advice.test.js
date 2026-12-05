@@ -3,7 +3,7 @@
 // watered with the pump after rain.
 import { describe, it, expect } from 'vitest';
 import { env, admin, push, mut, farmTeam, catalogId, uuid } from './helpers.js';
-import { cropAdvice, cropAdviceText, cropType, dryDays, sowingSeason, wateringAfterRain } from '../../shared/crop-advice.js';
+import { cropAdvice, cropAdviceCard, cropAdviceText, cropType, dryDays, sowingSeason, wateringAfterRain } from '../../shared/crop-advice.js';
 import { alertsOf } from '../../shared/report.js';
 import { translator } from '../../src/cron.js';
 import { fmtNumber } from '../../shared/report.js';
@@ -87,6 +87,17 @@ describe('crop advice', () => {
     // No position or no crops module: nothing at all.
     expect(cropAdvice(rained, { ...FARM, latitude: null }, '2026-04-03')).toEqual([]);
     expect(cropAdvice(rained, { ...FARM, module_crops: 0 }, '2026-04-03')).toEqual([]);
+  });
+
+  it('keeps the card on Today while crops grow, with a calm line when there is nothing to advise', () => {
+    const cycles = [cycle('c-mais', '2026-11-01')];
+    expect(cropAdviceCard(data({ cycles, forecasts: [fc('2026-12-06')] }), FARM, '2026-12-05')).toEqual({ state: 'none', advice: [] });
+    expect(cropAdviceCard(data({ cycles }), FARM, '2026-12-05')).toEqual({ state: 'waiting', advice: [] });
+    expect(cropAdviceCard(data({ cycles, forecasts: [fc('2026-12-06', { wind_kmh: 25 })] }), FARM, '2026-12-05').state).toBe('advice');
+    // Nothing growing, or no position: no card.
+    expect(cropAdviceCard(data({ forecasts: [fc('2026-12-06')] }), FARM, '2026-12-05')).toBe(null);
+    expect(cropAdviceCard(data({ cycles, forecasts: [fc('2026-12-06')] }), { ...FARM, latitude: null }, '2026-12-05')).toBe(null);
+    expect(t('cropAdvice.none')).toContain('Rien à signaler pour demain');
   });
 
   it('flags a plot watered with the pump after rain for the owner', () => {
