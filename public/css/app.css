@@ -410,3 +410,14 @@ small.warn { color: var(--sun-ink); font-weight: 600; }
   .acc-paper h4, .chart, .c-hbars, .acc-line { break-inside: avoid; }
   .chart, .c-legend i, .c-hbar { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* The weather on Today: tomorrow highlighted, then a strip of the next days. */
+.weather-card .tomorrow { background: var(--sky-soft); border-radius: var(--radius) var(--radius) 0 0; }
+.weather-card .tomorrow .label b { font-weight: 650; font-size: 17px; }
+.weather-card .tomorrow .label small { color: var(--ink); font-size: 15px; }
+.week-strip { display: flex; gap: 5px; overflow-x: auto; padding: 6px 10px 12px; }
+.week-strip .wday { flex: 1 0 48px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: var(--radius-sm); background: var(--surface-2); font-size: 13px; color: var(--ink-2); }
+.week-strip .wday b { color: var(--ink); font-size: 15px; font-weight: 650; }
+.week-strip .wday.wet { background: var(--sky-soft); }
+.week-strip .wday.wet small { color: var(--sky); font-weight: 600; }
+.week-strip .wday span { white-space: nowrap; font-size: 12px; }
