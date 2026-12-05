@@ -32,6 +32,8 @@ export const YOUNG_DAYS = 30;
 // Defaults when the farm set none.
 export const DEFAULT_SOWING_RAIN_MM = 20; // over the last 3 days and today
 export const DEFAULT_DRY_SPELL_DAYS = 10;
+// How far the forecast looks (days after today).
+export const WEEK = 7;
 // A day counts as dry under this rain (mm).
 const DRY_MM = 2;
 // Rain of a recorded day without millimetres, from its strength.
@@ -124,7 +126,7 @@ export function cropAdvice(d, farm, day) {
   const f = rowsOf(d, 'weather_forecasts', farm.id).find((r) => r.date === tomorrow);
   if (!f) return [];
   const out = [];
-  const add = (kind, list, n = null) => list.length && out.push({ kind, crops: names(list), n });
+  const add = (kind, list, n = null, more = {}) => list.length && out.push({ kind, crops: names(list), n, ...more });
   const crops = growing(d, farm, day);
   const likely = (chance, min) => chance == null || chance >= min;
   const rainTomorrow = f.rain_mm ?? 0;
@@ -136,10 +138,14 @@ export function cropAdvice(d, farm, day) {
   if (rainTomorrow >= SKIP_WATERING_MM && likely(f.rain_chance, SKIP_WATERING_CHANCE)) add('skipWatering', toWater, rainTomorrow);
   else if (rainedToday >= RAINED_ENOUGH_MM) add('rained', toWater, rainedToday);
 
-  // Spraying: rain washes it off; wind makes it drift.
+  // Spraying: rain washes it off; wind makes it drift. With the week's forecast, the
+  // next good day to spray.
   const sprayed = crops.filter((g) => g.profile.sprayed);
-  if (rainTomorrow >= SPRAY_RAIN_MM && likely(f.rain_chance, SPRAY_RAIN_CHANCE)) add('noSpray', sprayed, rainTomorrow);
-  else if (f.wind_kmh != null && f.wind_kmh >= SPRAY_WIND_KMH) add('sprayEarly', sprayed, f.wind_kmh);
+  const week = rowsOf(d, 'weather_forecasts', farm.id).filter((r) => r.date > tomorrow && r.date <= addDays(day, WEEK)).sort((a, b) => a.date.localeCompare(b.date));
+  const goodToSpray = (r) => !((r.rain_mm ?? 0) >= SPRAY_RAIN_MM && likely(r.rain_chance, SPRAY_RAIN_CHANCE)) && !(r.wind_kmh != null && r.wind_kmh >= SPRAY_WIND_KMH);
+  const nextSpray = week.find(goodToSpray)?.date || null;
+  if (rainTomorrow >= SPRAY_RAIN_MM && likely(f.rain_chance, SPRAY_RAIN_CHANCE)) add('noSpray', sprayed, rainTomorrow, { next: nextSpray });
+  else if (f.wind_kmh != null && f.wind_kmh >= SPRAY_WIND_KMH) add('sprayEarly', sprayed, f.wind_kmh, { next: nextSpray });
 
   // Heat: vegetables and young plants.
   if (f.temp_max_c != null && f.temp_max_c >= HEAT_C) add('heat', crops.filter((g) => g.profile.heat || g.age < YOUNG_DAYS), f.temp_max_c);
@@ -162,7 +168,16 @@ export function cropAdvice(d, farm, day) {
     else if (mm < need) {
       // Waiting for the rain, unless sowing already started in the last two weeks.
       const sown = crops.some((g) => g.profile.seasonal && g.age <= 14);
-      if (!sown) out.push({ kind: 'sowWait', crops: [], n: need, season });
+      if (!sown) {
+        // The rain forecast for the coming week: the day by which it should reach enough.
+        let sum = 0;
+        let by = null;
+        for (const r of [f, ...week]) {
+          sum += r.rain_mm || 0;
+          if (!by && sum >= need) by = r.date;
+        }
+        out.push({ kind: 'sowWait', crops: [], n: need, season, ...(by ? { comingBy: by, comingMm: Math.round(sum) } : {}) });
+      }
     }
   }
   return out;
@@ -181,10 +196,15 @@ export function cropAdviceCard(d, farm, day) {
 }
 
 // One piece of advice as a sentence, with `t(key, vars)` of the caller (keys cropAdvice.*).
-export function cropAdviceText(a, t, fmtNumber) {
+// `fmtDate` gives dd/mm/yyyy; only the day and month are shown.
+export function cropAdviceText(a, t, fmtNumber, fmtDate = (x) => x.split('-').reverse().join('/')) {
   const crops = a.crops.join(', ');
   const key = a.kind === 'sow' && !crops ? 'cropAdvice.sowAny' : `cropAdvice.${a.kind}`;
-  return t(key, { crops, n: fmtNumber(Math.round(a.n)), season: t(`cropAdvice.season${a.season || 1}`) });
+  const day = (x) => fmtDate(x).slice(0, 5);
+  let text = t(key, { crops, n: fmtNumber(Math.round(a.n)), season: t(`cropAdvice.season${a.season || 1}`) });
+  if (a.kind === 'noSpray' || a.kind === 'sprayEarly') text += ` ${a.next ? t('cropAdvice.nextSpray', { date: day(a.next) }) : t('cropAdvice.noSprayWeek')}`;
+  if (a.kind === 'sowWait' && a.comingBy) text += ` ${t('cropAdvice.rainComing', { date: day(a.comingBy), n: fmtNumber(a.comingMm) })}`;
+  return text;
 }
 
 // The plots watered with the pump although it had rained enough that day or the day

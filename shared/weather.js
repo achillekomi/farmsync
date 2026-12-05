@@ -8,10 +8,10 @@ export const HEAVY_RAIN_MM = 30; // rain over the day: flooded paths and plots, 
 export const STRONG_GUST_KMH = 50; // gusts: roofs of the pens, polytanks, shade nets
 export const HEAT_C = 35; // highest temperature: heat stress, above all for poultry
 
-// The Open-Meteo request for one position: today and the next two days, in Lomé time.
+// The Open-Meteo request for one position: today and the next seven days, in Lomé time.
 export const OPEN_METEO_URL = 'https://api.open-meteo.com/v1/forecast';
 export const DAILY = ['weather_code', 'temperature_2m_max', 'temperature_2m_min', 'precipitation_sum', 'precipitation_probability_max', 'wind_speed_10m_max', 'wind_gusts_10m_max'];
-export const FORECAST_DAYS = 3;
+export const FORECAST_DAYS = 8;
 
 export function forecastUrl(farm) {
   const q = new URLSearchParams({

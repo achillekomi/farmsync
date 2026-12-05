@@ -56,6 +56,7 @@ describe('weather alerts', () => {
     expect(url.origin + url.pathname).toBe('https://api.open-meteo.com/v1/forecast');
     expect(url.searchParams.get('latitude')).toBe('6.53711');
     expect(url.searchParams.get('timezone')).toBe('Africa/Lome');
+    expect(url.searchParams.get('forecast_days')).toBe('8'); // today and the next 7 days
     expect(url.searchParams.get('daily')).toContain('wind_gusts_10m_max');
   });
 

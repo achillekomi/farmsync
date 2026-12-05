@@ -354,6 +354,9 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(weather).toContainText(/Forte pluie prévue demain \(\d\d\/\d\d\) : 43 mm/);
   await expect(weather).toContainText('Vent fort prévu demain');
   await expect(weather).toContainText('Forte chaleur prévue demain');
+  // Tomorrow highlighted, then the six days after it.
+  await expect(b.locator('[data-week] .wday')).toHaveCount(6);
+  await expect(b.locator('[data-week] .wday.wet')).toHaveCount(1);
   await shot(b, '09c-manager-weather');
 
   await c.getByRole('link', { name: /^Rations/ }).click();
@@ -944,7 +947,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(b.locator('#toast')).toContainText('2 présence(s) enregistrée(s)');
   await expect(b.locator('.content')).toContainText('1,5 journée(s) de travail aujourd’hui');
   // Rain tomorrow (43 mm): no spraying on the maize growing.
-  await expect(b.locator('[data-crop-advice]')).toContainText('Pas de traitement demain sur Maïs : la pluie (43 mm) laverait le produit.');
+  await expect(b.locator('[data-crop-advice]')).toContainText('Pas de traitement demain sur Maïs : la pluie (43 mm) laverait le produit. Prochain jour favorable pour traiter : le');
   await shot(b, '28-manager-today-farm');
   await b.locator('[data-crop-advice]').scrollIntoViewIfNeeded();
   await shot(b, '28b-manager-crop-advice');

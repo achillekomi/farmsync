@@ -11,14 +11,14 @@ const SECRET = randomBytes(32).toString('hex');
 const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 const WEATHER = JSON.stringify({
   daily: {
-    time: [day(0), day(1), day(2)],
-    weather_code: [3, 95, 1],
-    temperature_2m_max: [31, 37.4, 30],
-    temperature_2m_min: [23, 24, 22],
-    precipitation_sum: [0, 42.6, 0],
-    precipitation_probability_max: [5, 90, 10],
-    wind_speed_10m_max: [12, 30, 10],
-    wind_gusts_10m_max: [25, 64.8, 20],
+    time: [0, 1, 2, 3, 4, 5, 6, 7].map(day),
+    weather_code: [3, 95, 1, 61, 1, 2, 80, 1],
+    temperature_2m_max: [31, 37.4, 30, 29, 32, 33, 30, 31],
+    temperature_2m_min: [23, 24, 22, 22, 23, 23, 22, 23],
+    precipitation_sum: [0, 42.6, 0, 14, 0, 0, 6, 0],
+    precipitation_probability_max: [5, 90, 10, 70, 5, 10, 40, 5],
+    wind_speed_10m_max: [12, 30, 10, 14, 9, 11, 12, 10],
+    wind_gusts_10m_max: [25, 64.8, 20, 30, 18, 22, 25, 20],
   },
 });
 
