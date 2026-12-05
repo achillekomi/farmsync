@@ -128,6 +128,8 @@ const name = (max = 80) => R.text(max, { min: 1 });
 const ref = (table) => R.id({ ref: table });
 
 // Records the manager's report of a mistake can point to. Grows with each business table.
+// Records that can be paid by the owner himself (what the farm owes him, shared/money.js).
+export const ADVANCE_TABLES = ['owner_expenses', 'cash_entries', 'investments', 'fuel_log', 'payments', 'batches', 'animals', 'livestock_events', 'vet_visits', 'stock_movements'];
 export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'broods', 'batch_moves', 'stock_movements', 'town_trips', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'vet_visits', 'crop_cycles', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments'];
 // What the server reads on a photo of the scale (src/scale.js): owner's control only.
 export const SCALE_READ_COLS = ['read_kg', 'read_status', 'read_at', 'read_tries'];
@@ -834,6 +836,21 @@ export const TABLES = {
     },
     { ...OWNER_ONLY, required: ['date', 'category_id', 'amount'], money: ['amount'], indexes: ['farm_id', 'fixed_charge_id', 'trip_id'], check: (r) => oneActivity(r) || notFuture(r.date) }
   ),
+
+  // A payment by the owner that the farm need not pay back (a gift, capital he puts in
+  // for good): left out of what the farm owes him (shared/money.js ownerAdvances).
+  // Ticking "to pay back" again deletes the row, with no reason asked.
+  owner_waivers: {
+    scope: 'farm_id',
+    parent: { tables: ADVANCE_TABLES, tableCol: 'source_table', col: 'source_id', cascade: true },
+    cols: { farm_id: R.id(), source_table: R.enum(ADVANCE_TABLES), source_id: R.id(), note: R.text(300) },
+    required: ['farm_id', 'source_table', 'source_id'],
+    immutableAfterCreate: ['farm_id', 'source_table', 'source_id'],
+    ...OWNER_ONLY,
+    keepDeleteReason: false,
+    indexes: ['farm_id', 'source_id'],
+    siblings: { col: 'source_id', check: (r, others) => (others.length ? { code: 'already_waived', message: 'This payment is already left out' } : null) },
+  },
 
   // Monthly charges (salaries, guard, the owner's Saturday travel, phone credit). Paid by
   // cash entries or owner expenses that point to them; a charge whose usual account is

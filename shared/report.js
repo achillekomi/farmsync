@@ -7,7 +7,7 @@
 
 import { addDays, daysBetween, headcount, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto, layingCheck, broodState, mortalityCheck, deathsWithoutPhoto, brokenCheck } from './livestock.js';
 import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit, eggItem, tripAlerts, LATE_ENTRY_DAYS } from './stock.js';
-import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold } from './money.js';
+import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold, ownerAdvances } from './money.js';
 import { cycleState, rainBetween, fuelStock, pumpings, fuelControl, labourByActivity } from './fieldwork.js';
 import { weatherAlerts, weatherText } from './weather.js';
 import { vetUses, visitSpecies, otherPayments, vetDoubles, visitsWithoutPhoto } from './vet.js';
@@ -368,6 +368,8 @@ export function weeklyReport(d, farm, day, t) {
   if (credits.length) money.push(t('report.credits', { n: fmtMoney(credits.reduce((n, r) => n + r.credit, 0)), list: credits.slice(0, 5).map((r) => `${r.customer.name} ${fmtMoney(r.credit)}`).join(', ') }));
   const debt = supplierDebt(d, farm.id, day);
   if (debt) money.push(t('report.debt', { n: fmtMoney(debt) }));
+  const advances = ownerAdvances(d, farm.id, day);
+  if (advances.owed) money.push(t('report.ownerOwed', { n: fmtMoney(advances.owed) }));
   const month = `${day.slice(0, 8)}01`;
   const leftMonth = rowsOf(d, 'fixed_charges', farm.id).map((c) => chargeState(d, c, day)).reduce((n, st) => n + Math.max(0, st.left), 0);
   if (leftMonth) money.push(t('report.chargesLeft', { n: fmtMoney(leftMonth), month: fmtDate(month).slice(3) }));

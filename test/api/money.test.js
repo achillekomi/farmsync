@@ -2,7 +2,7 @@
 // investments; and the shared calculations (shared/money.js).
 import { describe, it, expect } from 'vitest';
 import { admin, person, push, pullAll, mut, del, uuid, ofTable, farmTeam, speciesId, catalogId, batch, animal } from './helpers.js';
-import { saleAmount, receivables, balances, managerCash, supplierDebt, dueDates, chargeState, investmentShare } from '../../shared/money.js';
+import { saleAmount, receivables, balances, managerCash, supplierDebt, dueDates, chargeState, investmentShare, ownerAdvances } from '../../shared/money.js';
 import { headcount, animalStatus } from '../../shared/livestock.js';
 
 const codes = (r) => r.body.rejected.map((x) => x.code);
@@ -104,10 +104,46 @@ describe('cash, owner expenses, fixed charges, investments', () => {
   });
 });
 
+describe('what the farm owes the owner', () => {
+  it('the owner leaves a payment out; the manager and a viewer never see it; one per payment', async () => {
+    const a = await admin();
+    const { farm_id, owner, manager, fuel } = await moneySetup(a);
+    const viewer = await person(a, { farm_id, role: 'viewer' });
+    const paidBy = await catalogId('money_accounts', farm_id, 'Payé par le propriétaire');
+    const expense = uuid();
+    const entry = uuid();
+    expect(
+      (await push(owner, [
+        mut('owner_expenses', expense, { farm_id, date: '2026-11-28', category_id: fuel, amount: 20000 }),
+        mut('cash_entries', entry, { farm_id, date: '2026-11-28', account_id: paidBy, direction: 'out', category_id: fuel, amount: 10000 }),
+      ])).body.rejected
+    ).toEqual([]);
+    const waiver = uuid();
+    const r = await push(owner, [
+      mut('owner_waivers', waiver, { farm_id, source_table: 'owner_expenses', source_id: expense }),
+      mut('owner_waivers', uuid(), { farm_id, source_table: 'owner_expenses', source_id: expense }), // twice
+      mut('owner_waivers', uuid(), { farm_id, source_table: 'sales', source_id: entry }), // not a payment
+      mut('owner_waivers', uuid(), { farm_id, source_table: 'cash_entries', source_id: uuid() }), // no such row
+    ]);
+    expect(codes(r)).toEqual(['already_waived', 'invalid', 'no_parent']);
+    for (const who of [manager, viewer]) {
+      expect(ofTable((await pullAll(who)).rows, 'owner_waivers')).toEqual([]);
+      expect(codes(await push(who, [mut('owner_waivers', uuid(), { farm_id, source_table: 'cash_entries', source_id: entry })]))).toEqual(['forbidden']);
+    }
+    // Ticking "to pay back" again deletes it, no reason asked; deleting the payment takes it away too.
+    expect((await push(owner, [del('owner_waivers', waiver)])).body.rejected).toEqual([]);
+    const again = uuid();
+    expect((await push(owner, [mut('owner_waivers', again, { farm_id, source_table: 'cash_entries', source_id: entry })])).body.rejected).toEqual([]);
+    expect((await push(owner, [del('cash_entries', entry, 'saisie en double')])).body.rejected).toEqual([]);
+    const left = ofTable((await pullAll(owner)).rows, 'owner_waivers');
+    expect(left.filter((w) => !w.deleted)).toEqual([]);
+  });
+});
+
 // ---------- calculations ----------
 
 function farmData(rows) {
-  const all = { money_accounts: [], customers: [], sales: [], repayments: [], cash_entries: [], owner_expenses: [], fixed_charges: [], investments: [], batches: [], animals: [], livestock_events: [], ...rows };
+  const all = { money_accounts: [], customers: [], sales: [], repayments: [], cash_entries: [], owner_expenses: [], fixed_charges: [], investments: [], batches: [], animals: [], livestock_events: [], categories: [], owner_waivers: [], ...rows };
   return { rows: all, byId: Object.fromEntries(Object.entries(all).map(([k, v]) => [k, new Map(v.map((r) => [r.id, r]))])) };
 }
 const F = 'F';
@@ -136,6 +172,37 @@ describe('money calculations', () => {
     expect(managerCash(d, F)).toBe(33000);
     expect(managerCash(d, F, '2026-11-21')).toBe(54000);
     expect(supplierDebt(d, F)).toBe(50000);
+  });
+
+  it('what the farm owes the owner: his payments and money brought in, less withdrawals, less what he leaves out', () => {
+    const d = farmData({
+      money_accounts: accounts,
+      categories: [
+        { id: 'apport', farm_id: F, name: 'Apport du propriétaire', direction: 'in' },
+        { id: 'retrait', farm_id: F, name: 'Retrait du propriétaire', direction: 'out' },
+        { id: 'feed', farm_id: F, name: 'Aliment bétail', direction: 'out' },
+      ],
+      owner_expenses: [{ id: 'o1', farm_id: F, date: '2026-11-02', category_id: 'feed', amount: 20000 }],
+      cash_entries: [
+        { id: 'c1', farm_id: F, date: '2026-11-03', account_id: 'owner', direction: 'out', category_id: 'feed', amount: 37000 },
+        { id: 'c2', farm_id: F, date: '2026-11-04', account_id: 'cash', direction: 'in', category_id: 'apport', amount: 50000 },
+        { id: 'c3', farm_id: F, date: '2026-11-05', account_id: 'cash', direction: 'out', category_id: 'feed', amount: 9000 }, // the farm's own spending
+        { id: 'c4', farm_id: F, date: '2026-11-20', account_id: 'cash', direction: 'out', category_id: 'retrait', amount: 40000 },
+      ],
+      investments: [{ id: 'i', farm_id: F, date: '2026-11-01', amount: 30000, account_id: 'owner', type: 'tools' }],
+      animals: [
+        { id: 'a1', farm_id: F, tag: 'C26-04', origin: 'bought', purchase_date: '2026-11-01', purchase_cost: 50000, account_id: 'owner' },
+        { id: 'a2', farm_id: F, tag: 'C26-05', origin: 'bought', purchase_date: '2026-11-01', purchase_cost: 80000, account_id: 'cash' },
+      ],
+      owner_waivers: [{ id: 'w', farm_id: F, source_table: 'investments', source_id: 'i' }],
+    });
+    const a = ownerAdvances(d, F);
+    expect(a.lines.map((l) => [l.row.id, l.waived])).toEqual([['c2', false], ['c1', false], ['o1', false], ['i', true], ['a1', false]]);
+    expect(a).toMatchObject({ advanced: 157000, waived: 30000, refunded: 40000, owed: 117000, beyond: 0 });
+    expect(ownerAdvances(d, F, '2026-11-03')).toMatchObject({ advanced: 107000, refunded: 0, owed: 107000 });
+    // Taking more than he advanced: the rest is profit.
+    d.rows.cash_entries.push({ id: 'c5', farm_id: F, date: '2026-11-25', account_id: 'flooz', direction: 'out', category_id: 'retrait', amount: 150000 });
+    expect(ownerAdvances(d, F)).toMatchObject({ owed: 0, beyond: 33000 });
   });
 
   it('customer credits: opening + credit sales − repayments; an alert after 30 days', () => {
