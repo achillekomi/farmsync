@@ -155,6 +155,12 @@ export const fr = {
   'receipt.print': 'Imprimer ou enregistrer en PDF',
   'receipt.badPhone': 'Le numéro du client semble incomplet : choisissez le contact dans WhatsApp.',
   'receipt.none': 'Pas de reçu pour cette vente',
+
+  'money.forBatch': 'Pour un lot',
+  'money.forAnimal': 'Pour un animal',
+  'money.forTargetHint': 'La dépense compte dans le coût de ce lot ou de cet animal. Un soin ou une visite du vétérinaire se note plutôt sur le lot, pas ici.',
+  'money.stockBought': 'Achat pour le stock',
+  'err.target_expense': 'Seule une dépense pour les animaux peut être pour un lot ou un animal',
 };
 
 export const en = {
@@ -309,4 +315,10 @@ export const en = {
   'receipt.print': 'Print or save as PDF',
   'receipt.badPhone': 'The customer\'s number looks incomplete: pick the contact in WhatsApp.',
   'receipt.none': 'No receipt for this sale',
+
+  'money.forBatch': 'For a batch',
+  'money.forAnimal': 'For an animal',
+  'money.forTargetHint': 'The expense counts in the cost of this batch or animal. A care or a vet visit is better recorded on the batch, not here.',
+  'money.stockBought': 'Bought for the stock',
+  'err.target_expense': 'Only an expense for the animals can be for a batch or an animal',
 };

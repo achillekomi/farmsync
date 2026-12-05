@@ -14,7 +14,7 @@ for (const [k, v] of Object.entries(DICTS.fr)) if (!v) errors.push(`fr ${k} is e
 // Labels built from the registry (forms and lists): every catalog column, choice and table.
 const { TABLES, CATALOG_TABLES, ENUMS, LANGS } = await import('../shared/tables.js');
 const has = (k) => k in DICTS.fr;
-const RECORDS = ['batches', 'animals', 'livestock_events', 'control_weighings', 'matings', 'couple_checks', 'egg_collections', 'broods', 'batch_moves', 'stock_movements', 'town_trips', 'feed_batches_made', 'feed_bags', 'sales', 'repayments', 'cash_entries', 'owner_expenses', 'fixed_charges', 'investments', 'crop_cycles', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments'];
+const RECORDS = ['batches', 'animals', 'livestock_events', 'control_weighings', 'matings', 'couple_checks', 'egg_collections', 'broods', 'batch_moves', 'stock_movements', 'town_trips', 'feed_batches_made', 'feed_bags', 'sales', 'repayments', 'cash_entries', 'vet_visits', 'owner_expenses', 'fixed_charges', 'investments', 'crop_cycles', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments'];
 for (const table of [...CATALOG_TABLES, 'farms', ...RECORDS]) {
   for (const col of Object.keys(TABLES[table].cols))
     if (col !== 'farm_id' && col !== 'timezone' && !has(`col.${table}.${col}`) && !has(`col.${col}`)) errors.push(`no label for ${table}.${col} (col.${col})`);
@@ -22,7 +22,7 @@ for (const table of [...CATALOG_TABLES, 'farms', ...RECORDS]) {
 }
 for (const v of [...Object.values(ENUMS).flat(), ...LANGS]) if (!has(`enum.${v}`)) errors.push(`missing enum.${v}`);
 // Every problem code a registry rule or the family check can return has a message.
-const sources = ['shared/tables.js', 'shared/livestock.js', 'shared/stock.js', 'shared/money.js', 'shared/fieldwork.js', 'shared/report.js'].map((f) => readFileSync(f, 'utf8')).join('\n');
+const sources = ['shared/tables.js', 'shared/livestock.js', 'shared/stock.js', 'shared/money.js', 'shared/fieldwork.js', 'shared/report.js', 'shared/vet.js'].map((f) => readFileSync(f, 'utf8')).join('\n');
 for (const m of sources.matchAll(/code: '([a-z_]+)'/g)) if (!has(`err.${m[1]}`) && !has(`family.${m[1]}`) && !has(`fc.${m[1]}`)) errors.push(`missing err.${m[1]}`);
 
 const files = [];

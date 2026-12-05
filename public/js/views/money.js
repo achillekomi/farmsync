@@ -21,6 +21,8 @@ import { deleteSheet, historyHtml } from './history.js';
 import { reportsBlockHtml, wireReports } from './reports.js';
 import { ui } from './animals.js';
 import { paymentSheet } from './staff.js';
+import { visitDetail } from './vet.js';
+import { otherPayments, targetOf } from '../../shared/vet.js';
 
 const shownFarms = (d) => (ui.farm && d.farms.some((f) => f.id === ui.farm) ? d.farms.filter((f) => f.id === ui.farm) : d.farms);
 const farmsWhere = (d, table) => d.farms.filter((f) => can(table, roleOn(f.id), 'create'));
@@ -31,7 +33,11 @@ const realAccount = (a) => a.kind !== 'owner_paid';
 const cashAccount = (a) => !OUTSIDE_CASH.includes(a.kind);
 // The manager's own money: not the owner's, not a debt, not the bank or the tontine.
 const managerAccount = (a) => !!a && cashAccount(a) && !OWNER_ACCOUNT_KINDS.includes(a.kind);
-const cashFirst = (d, farmId) => d.rows.money_accounts.filter((a) => a.farm_id === farmId && a.kind === 'cash')[0]?.id || null;
+export const cashFirst = (d, farmId) => d.rows.money_accounts.filter((a) => a.farm_id === farmId && a.kind === 'cash')[0]?.id || null;
+
+// Accounts a care, a visit or a stock purchase can be paid from: the owner, any; the
+// manager, his cash and the debts to suppliers.
+export const payAccount = (farmId) => (a) => (isOwner(farmId) ? true : cashAccount(a) || a.kind === 'supplier_debt');
 
 // Tiles of the "Record" block, by who may record what.
 const TILES = [
@@ -81,6 +87,8 @@ export function moneyView(d, content) {
     }
     const tile = e.target.closest('[data-tile]');
     if (tile) return startForm(d, tile.dataset.tile);
+    const visit = e.target.closest('[data-visit]');
+    if (visit) return visitDetail(d, d.byId.vet_visits.get(visit.dataset.visit));
     const rec = e.target.closest('[data-rec]');
     if (rec) {
       const [table, id] = rec.dataset.rec.split(':');
@@ -109,6 +117,8 @@ function farmMoney(d, farm, day, many) {
     ...d.rows.fuel_log.filter((r) => r.farm_id === farm.id && r.operation === 'fuel_purchase').map((r) => ['fuel_log', r]),
     // The manager sees what left his cash (never the owner's bank or tontine); the owner sees every purchase.
     ...animalPurchases(d, farm.id).filter((p) => p.date && (owner || managerAccount(d.byId.money_accounts.get(p.account_id)))).map((p) => ['purchase', { ...p, created_at: p.row.created_at }]),
+    // Cares, visits of the vet and stock paid from an account (same rule).
+    ...otherPayments(d, farm.id).filter((p) => owner || managerAccount(d.byId.money_accounts.get(p.account_id))).map((p) => ['paid', { ...p, created_at: p.row.created_at }]),
   ]
     .sort((a, b) => b[1].date.localeCompare(a[1].date) || b[1].created_at - a[1].created_at)
     .slice(0, 15);
@@ -150,6 +160,20 @@ function recentRow(d, table, r) {
     const paid = r.account_id ? ` · ${name('money_accounts', r.account_id)}` : '';
     return `<a class="row" href="#/${animal ? 'animal' : 'batch'}/${esc(r.row.id)}"><span class="label">${esc(label)}<small>${esc(formatDate(r.date))}${esc(paid)}</small></span>
     <span class="value">− ${esc(formatMoney(r.amount))}</span>${d.pending.has(r.row.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}</a>`;
+  }
+  // A care, a visit of the vet, stock bought: opens the batch, the visit, the product.
+  if (table === 'paid') {
+    const target = targetOf(d, r.row);
+    const what =
+      r.kind === 'stock'
+        ? `${t('money.stockBought')} · ${name('items', r.row.item_id)}`
+        : r.kind === 'vet'
+          ? `${t('vet.visit')} · ${r.row.vet_name}`
+          : `${t(`enum.${r.row.type}`)}${target ? ` · ${target.code || target.tag}` : ''}`;
+    const href = r.kind === 'stock' ? `#/item/${r.row.item_id}` : r.kind === 'vet' ? null : target ? `#/${r.row.batch_id ? 'batch' : 'animal'}/${target.id}` : null;
+    const inner = `<span class="label">${esc(what)}<small>${esc(formatDate(r.date))} · ${esc(name('money_accounts', r.account_id))}</small></span>
+    <span class="value">− ${esc(formatMoney(r.amount))}</span>${d.pending.has(r.row.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}`;
+    return href ? `<a class="row" href="${esc(href)}">${inner}</a>` : `<button class="row" data-visit="${esc(r.row.id)}">${inner}</button>`;
   }
   let what;
   let amount;
@@ -365,12 +389,24 @@ export function cashSheet(d, farmId, direction, values = {}, { fixed = {}, title
       ['account_id', { value: cashFirst(d, farmId), filter: (a) => (owner ? realAccount(a) : cashAccount(a) || a.kind === 'supplier_debt') }],
       ['species_id', { label: t('money.activitySpecies') }],
       ['crop_id', { label: t('money.activityCrop'), hint: t('money.activityHint') }],
+      // An expense for one batch or one animal counts in its cost (and its species').
+      ...(direction === 'out'
+        ? [
+            ['batch_id', { label: t('money.forBatch'), filter: (b) => b.status === 'active' || b.id === values.batch_id }],
+            ['animal_id', { label: t('money.forAnimal'), hint: t('money.forTargetHint'), filter: (a) => !a.status || a.status === 'present' || a.id === values.animal_id }],
+          ]
+        : []),
       ...(owner && direction === 'out' ? [['fixed_charge_id']] : []),
       ['reference', { hint: t('money.referenceHint') }],
       ['note'],
     ],
     fixed: { ...fixed, direction },
     values,
+    prepare: (f, row) => {
+      // The species follows the batch or the animal.
+      const target = row.batch_id ? d.byId.batches.get(row.batch_id) : row.animal_id ? d.byId.animals.get(row.animal_id) : null;
+      if (target) row.species_id = target.species_id;
+    },
     extra: receipt.html,
     saved: t('money.entrySaved'),
     mount: receipt.mount,

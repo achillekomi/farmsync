@@ -48,7 +48,7 @@ export function stockUnit(d, item) {
   return k !== null ? { kg: true, usualId: usual, perUsual: k } : { kg: false, usualId: usual, perUsual: 1 };
 }
 // A movement's quantity in the item's stock unit (null if it can't be converted).
-function inStockUnit(d, su, m) {
+export function inStockUnit(d, su, m) {
   if (su.kg) return toKg(d, m.unit_id, m.quantity);
   return (m.unit_id || null) === su.usualId ? m.quantity : null;
 }

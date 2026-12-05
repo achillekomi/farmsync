@@ -234,6 +234,16 @@ export const fr = {
   'acc.s11': 'nov.',
   'acc.s12': 'déc.',
   'err.mail_no_accountant': 'Aucun e-mail de comptable pour cette ferme',
+
+  'acc.care': 'Vaccins et soins',
+  'acc.vet': 'Vétérinaire',
+  'acc.stock': 'Achats pour le stock',
+  'report.a.visitNoPhoto': '{n} visite(s) du vétérinaire avec honoraires, sans photo de la facture',
+  'report.a.vetDouble': 'Peut-être noté deux fois : {n} le {date} dans la Caisse, et {what} du {other}',
+  'report.a.vetNext': 'Le vétérinaire {name} revient le {date}',
+  'report.vetOther.livestock_events': 'un soin',
+  'report.vetOther.vet_visits': 'une visite du vétérinaire',
+  'report.vetOther.stock_movements': 'un achat pour le stock',
 };
 
 export const en = {
@@ -468,4 +478,14 @@ export const en = {
   'acc.s11': 'Nov',
   'acc.s12': 'Dec',
   'err.mail_no_accountant': 'No accountant e-mail for this farm',
+
+  'acc.care': 'Vaccines and care',
+  'acc.vet': 'Vet',
+  'acc.stock': 'Bought for the stock',
+  'report.a.visitNoPhoto': '{n} vet visit(s) with a fee and no photo of the bill',
+  'report.a.vetDouble': 'Maybe recorded twice: {n} on {date} in the cash book, and {what} of {other}',
+  'report.a.vetNext': 'The vet {name} comes back on {date}',
+  'report.vetOther.livestock_events': 'a care',
+  'report.vetOther.vet_visits': 'a vet visit',
+  'report.vetOther.stock_movements': 'a purchase for the stock',
 };
