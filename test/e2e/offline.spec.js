@@ -778,6 +778,32 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(c.locator('.item', { hasText: 'Maïs grain' })).toContainText('kg');
   await synced(c);
 
+  // ---------- a mix ground in the farm's machine: products bought + plants of the farm ----------
+  await fab(c);
+  await sheet(c).getByRole('button', { name: 'Broyer un mélange' }).click();
+  await sheet(c).locator('select[name=feed_id]').selectOption({ label: 'Aliment porc croissance' });
+  await sheet(c).locator('[data-line="0"] [data-item]').selectOption({ label: 'Tourteau de palmiste' });
+  await sheet(c).locator('[data-line="0"] [data-kg]').fill('30');
+  await sheet(c).getByRole('button', { name: 'Ajouter un produit' }).click();
+  await sheet(c).locator('[data-line="1"] [data-item]').selectOption({ label: 'Sel' });
+  await sheet(c).getByRole('button', { name: 'Retirer cette ligne' }).nth(1).click();
+  await expect(sheet(c).locator('[data-line]')).toHaveCount(1);
+  await sheet(c).locator('input[name=farm_plants_kg]').fill('50');
+  await expect(sheet(c).locator('[data-sum]')).toContainText('Total mis dans la machine80 kg');
+  await sheet(c).locator('input[name=quantity_kg]').fill('78');
+  // 30 kg of palm kernel cake at its usual price (5 000 F a 50 kg bag), over the 78 kg of mix.
+  await expect(sheet(c).locator('[data-sum]')).toContainText('Coût des produits achetés3 000 F');
+  await expect(sheet(c).locator('[data-sum]')).toContainText('Prix du kilo de mélange38 F');
+  await shot(c, '22b-owner-ground-mix');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('#toast')).toContainText('Mélange enregistré');
+  await expect(c.locator('.item', { hasText: 'Aliment porc croissance' })).toContainText('178 kg');
+  await c.locator('.item', { hasText: 'Aliment porc croissance' }).click();
+  await c.locator('[data-move]', { hasText: '78 kg' }).click();
+  await expect(sheet(c)).toContainText('Dont 50 kg de plantes de la ferme.');
+  await c.keyboard.press('Escape');
+  await synced(c);
+
   // ---------- money: the manager sells part of the batch, partly on credit ----------
   const firstOfMonth = `${todayIso.slice(0, 8)}01`;
   await syncNow(b);

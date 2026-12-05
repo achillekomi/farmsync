@@ -183,16 +183,21 @@ export function stockLevel(d, item, day = null) {
 
 // Average cost of one stock unit (kg or usual unit), from the entries with a cost;
 // otherwise the item's reference price. null when nothing is known.
-export function averageCost(d, item) {
+export function averageCost(d, item, seen = new Set()) {
   const su = stockUnit(d, item);
+  seen = new Set(seen).add(item.id);
   let qty = 0;
   let cost = 0;
   for (const m of movementsOf(d, item.id)) {
-    if (!ADD.includes(m.type) || !m.total_cost) continue;
+    if (!ADD.includes(m.type)) continue;
+    // Feed made on the farm costs what went into it, at today's average prices: right on
+    // every phone, even when the manager saved it without seeing the owner's prices.
+    const c = m.feed_batch_id ? madeCost(d, m.feed_batch_id, seen) ?? m.total_cost : m.total_cost;
+    if (!c) continue;
     const q = inStockUnit(d, su, m);
     if (!q) continue;
     qty += q;
-    cost += m.total_cost;
+    cost += c;
   }
   if (qty > 0) return cost / qty;
   if (item.reference_price != null) return item.reference_price / (su.perUsual || 1);
@@ -200,6 +205,25 @@ export function averageCost(d, item) {
 }
 
 // ---------- feed made on the farm ----------
+
+// What a feed made on the farm cost: its ingredients out of the stock at their average
+// cost (plants of the farm put in without going through the stock are free). null when
+// nothing in it has a known price.
+export function madeCost(d, madeId, seen = new Set()) {
+  let cost = 0;
+  let known = false;
+  for (const m of d.rows.stock_movements) {
+    if (m.feed_batch_id !== madeId || m.type !== 'exit') continue;
+    const item = d.byId.items.get(m.item_id);
+    if (!item || seen.has(item.id)) continue;
+    const per = averageCost(d, item, seen);
+    const q = inStockUnit(d, stockUnit(d, item), m);
+    if (per === null || q === null) continue;
+    cost += q * per;
+    known = true;
+  }
+  return known ? Math.round(cost) : null;
+}
 
 // What making `kg` of feed with a formula takes out of stock: one line per ingredient,
 // with the item that is that ingredient on the farm (or null) and its cost.

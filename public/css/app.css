@@ -306,6 +306,9 @@ h2.section:first-of-type { margin-top: 8px; }
 .status svg.i { width: 13px; height: 13px; vertical-align: -2px; margin-right: 3px; stroke-width: 3; }
 small.warn { color: var(--sun-ink); font-weight: 600; }
 .photo-pair { grid-template-columns: 1fr 1fr; }
+/* A line of the ground mix: product, kilos, remove. */
+.grind-line { display: grid; grid-template-columns: 1fr 5.5rem auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+.grind-line .btn { padding-inline: 10px; }
 .photo-slot span { position: relative; }
 .photo-slot svg.i { position: relative; }
 .photo-slot.done { border-style: solid; color: #fff; }

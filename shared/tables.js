@@ -623,13 +623,17 @@ export const TABLES = {
   ),
 
   // Feed made on the farm. The phone saves it with its movements: the feed made comes
-  // into stock, the ingredients of the formula go out (feed_batch_id points here).
+  // into stock, the ingredients of the formula go out (feed_batch_id points here). With
+  // no formula it is a mix ground in the farm's machine: the products put in go out of
+  // the stock, the plants grown on the farm go in free (farm_plants_kg), and the mix
+  // comes in at the weight it came out of the machine.
   feed_batches_made: record(
     {
       date: R.date(),
       feed_id: ref('items'),
       formula_id: ref('feed_formulas'),
       quantity_kg: R.num(0.1, 1000000),
+      farm_plants_kg: R.num(0, 1000000),
       total_cost: R.money(),
       note: R.text(500),
     },
