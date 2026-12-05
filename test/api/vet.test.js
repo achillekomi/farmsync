@@ -6,7 +6,7 @@ import { margins, recordMoney, alertsOf } from '../../shared/report.js';
 import { monthlyAccounts } from '../../shared/accounting.js';
 import { balances } from '../../shared/money.js';
 import { stockLevel } from '../../shared/stock.js';
-import { vetDoubles } from '../../shared/vet.js';
+import { vetDoubles, doseChecks, lotsInStock, expiryAlerts, expiredUses, onlyExpired } from '../../shared/vet.js';
 import { translator } from '../../src/cron.js';
 
 const t = translator('fr');
@@ -115,6 +115,66 @@ describe('vaccines, care and the vet: counted once', () => {
   });
 });
 
+describe('vaccine controls: the right dose, the expiry date, the opened vial', () => {
+  const rows = () => {
+    const r = base();
+    r.items[0].doses_per_vial = 100;
+    r.items.push({ id: 'ivo', farm_id: F, name: 'Ivermectine', type: 'vet_product', usual_unit_id: 'ml', dose_per_head: 2 });
+    r.units.push({ id: 'ml', farm_id: F, name: 'ml', kg_equivalent: null });
+    r.stock_movements = [
+      { id: 'lotA', farm_id: F, date: '2026-10-01', type: 'entry', item_id: 'nd', quantity: 500, unit_id: 'dose', lot_number: 'A1', expiry_date: '2026-11-20' },
+      { id: 'lotB', farm_id: F, date: '2026-11-01', type: 'entry', item_id: 'nd', quantity: 500, unit_id: 'dose', lot_number: 'B2', expiry_date: '2027-01-10' },
+      { id: 'ivoIn', farm_id: F, date: '2026-11-01', type: 'entry', item_id: 'ivo', quantity: 100, unit_id: 'ml' },
+      // 97 hens vaccinated from one vial of 100: 3 doses lost with the opened vial.
+      { id: 'x1', farm_id: F, date: '2026-11-25', type: 'exit', item_id: 'nd', quantity: 100, unit_id: 'dose', batch_id: 'b', event_id: 'e1' },
+      // 40 hens, three vials taken: one more than needed.
+      { id: 'x2', farm_id: F, date: '2026-11-26', type: 'exit', item_id: 'nd', quantity: 200, unit_id: 'dose', batch_id: 'b', event_id: 'e2' },
+      // The goat needs 2 ml: 1 ml given.
+      { id: 'x3', farm_id: F, date: '2026-11-27', type: 'exit', item_id: 'ivo', quantity: 1, unit_id: 'ml', animal_id: 'g', event_id: 'e3' },
+    ];
+    r.livestock_events = [
+      { id: 'e1', farm_id: F, date: '2026-11-25', type: 'vaccine', batch_id: 'b', product_id: 'nd', count: 97 },
+      { id: 'e2', farm_id: F, date: '2026-11-26', type: 'vaccine', batch_id: 'b', product_id: 'nd', count: 40 },
+      { id: 'e3', farm_id: F, date: '2026-11-27', type: 'deworming', animal_id: 'g', product_id: 'ivo' },
+      { id: 'e4', farm_id: F, date: '2026-11-28', type: 'vaccine', batch_id: 'b', product_id: 'nd', count: 50 }, // nothing taken from the stock
+    ];
+    r.vet_visits = [];
+    r.cash_entries = [];
+    return r;
+  };
+
+  it('doses given against heads treated, and the rest of the opened vials', () => {
+    const d = farmData(rows());
+    const c = doseChecks(d, F, '2026-11-23', '2026-11-29').map((x) => [x.date, x.kind, x.expected, x.used, x.lost]);
+    expect(c).toEqual([
+      ['2026-11-28', 'none', 50, 0, 0],
+      ['2026-11-27', 'low', 2, 1, 0],
+      ['2026-11-26', 'high', 40, 200, 60],
+      ['2026-11-25', 'ok', 97, 100, 3],
+    ]);
+    const alerts = alertsOf(d, farm, '2026-11-29', t).map((a) => a.text);
+    expect(alerts).toContain('Ivermectine le 27/11/2026 : 1 ml donnés pour 2 prévus (dose insuffisante ?)');
+    expect(alerts).toContain('Vaccin Newcastle le 26/11/2026 : 200 dose sortis pour 40 prévus (plus que les flacons nécessaires)');
+    expect(alerts).toContain('Vaccin Newcastle le 28/11/2026 : vaccin noté sans sortie du stock (50 dose prévus)');
+  });
+
+  it('lots in stock by expiry, an expired lot still in stock, a dose given from it', () => {
+    const d = farmData(rows());
+    const nd = d.byId.items.get('nd');
+    // 1 000 in, 300 out: 700 left, the latest expiry first to stay (B2 500, then A1 200).
+    expect(lotsInStock(d, nd, '2026-11-29').map((l) => [l.lot, l.left])).toEqual([['A1', 200], ['B2', 500]]);
+    expect(expiryAlerts(d, F, '2026-11-29').map((x) => [x.lot, x.kind, x.left])).toEqual([['A1', 'expired', 200]]);
+    expect(expiryAlerts(d, F, '2026-12-15').map((x) => [x.lot, x.kind])).toEqual([['A1', 'expired'], ['B2', 'soon']]);
+    // The exits of the 25th and 26th took from A1, past its date on the 20th.
+    expect(expiredUses(d, F, '2026-11-23', '2026-11-29').map((x) => [x.movement.id, x.lot])).toEqual([['x1', 'A1'], ['x2', 'A1']]);
+    expect(onlyExpired(d, nd, '2026-11-29')).toBeNull(); // B2 is still good
+    expect(onlyExpired(d, nd, '2027-02-01')).not.toBeNull();
+    const alerts = alertsOf(d, farm, '2026-11-29', t).map((a) => a.text);
+    expect(alerts).toContain('Vaccin Newcastle lot A1 périmé depuis le 20/11/2026 : 200 dose encore en stock, à sortir en perte');
+    expect(alerts).toContain('Vaccin Newcastle donné le 25/11/2026 alors que le lot A1 était périmé (20/11/2026)');
+  });
+});
+
 describe('vet visits and paid cares on the server', () => {
   async function setup() {
     const a = await admin();
@@ -189,6 +249,9 @@ describe('vet visits and paid cares on the server', () => {
       sm({ type: 'exit', quantity: 50, batch_id: b, event_id: ev }),
     ]);
     expect(codes(r)).toEqual(['paid_entry_only', 'paid_entry_only']);
+    // The lot and the expiry date go with an entry.
+    r = await push(manager, [sm({ type: 'entry', lot_number: 'NC-24', expiry_date: '2027-03-01' }), sm({ type: 'exit', batch_id: b, expiry_date: '2027-03-01' })]);
+    expect(codes(r)).toEqual(['expiry_entry_only']);
     const ce = (f) => mut('cash_entries', uuid(), { farm_id, date: '2026-11-22', account_id: cash, category_id: vet, amount: 3000, direction: 'out', ...f });
     r = await push(manager, [
       ce({ batch_id: b, animal_id: uuid() }),

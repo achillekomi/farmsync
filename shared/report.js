@@ -10,7 +10,7 @@ import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit, eggItem,
 import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold } from './money.js';
 import { cycleState, rainBetween, fuelStock, pumpings, fuelControl, labourByActivity } from './fieldwork.js';
 import { weatherAlerts, weatherText } from './weather.js';
-import { vetUses, visitSpecies, otherPayments, vetDoubles, visitsWithoutPhoto } from './vet.js';
+import { vetUses, visitSpecies, otherPayments, vetDoubles, visitsWithoutPhoto, doseChecks, expiryAlerts, expiredUses } from './vet.js';
 import { wateringAfterRain } from './crop-advice.js';
 
 const rowsOf = (d, table, farmId) => (d.rows[table] || []).filter((r) => r.farm_id === farmId);
@@ -271,6 +271,14 @@ export function alertsOf(d, farm, day, t) {
   // The same health spending maybe noted twice (a care or a visit, and the cash book).
   for (const x of vetDoubles(d, farm.id, addDays(day, -13), day))
     add(t('report.a.vetDouble', { n: fmtMoney(x.entry.amount), date: fmtDate(x.entry.date), what: t(`report.vetOther.${x.other.table}`), other: fmtDate(x.other.row.date) }), null, 'warn');
+  // Vaccines: the dose given against the heads treated, the lots expired or expiring.
+  const unitOf = (item) => (item.usual_unit_id ? d.byId.units?.get(item.usual_unit_id)?.name || '' : 'kg');
+  for (const c of doseChecks(d, farm.id, addDays(day, -6), day).filter((x) => x.kind !== 'ok'))
+    add(t(`report.a.dose_${c.kind}`, { item: c.item.name, date: fmtDate(c.date), used: fmtNumber(c.used), expected: fmtNumber(c.expected), unit: unitOf(c.item) }), null, c.kind === 'low' ? 'bad' : 'warn');
+  for (const x of expiryAlerts(d, farm.id, day))
+    add(t(x.kind === 'expired' ? 'report.a.vetExpired' : 'report.a.vetExpiring', { item: x.item.name, lot: x.lot || '—', date: fmtDate(x.expiry), n: fmtNumber(x.left), unit: unitOf(x.item) }), `#/item/${x.item.id}`, x.kind === 'expired' ? 'bad' : 'warn');
+  for (const x of expiredUses(d, farm.id, addDays(day, -6), day))
+    add(t('report.a.vetExpiredUse', { item: x.item.name, lot: x.lot || '—', expiry: fmtDate(x.expiry), date: fmtDate(x.movement.date) }), null);
   for (const v of rowsOf(d, 'vet_visits', farm.id).filter((x) => x.next_visit && x.next_visit >= day && x.next_visit <= addDays(day, 1)))
     add(t('report.a.vetNext', { name: v.vet_name, date: fmtDate(v.next_visit) }), '#/vet', 'info');
   const deadNoPhoto = deathsWithoutPhoto(d, farm.id, addDays(day, -6), day);
@@ -382,7 +390,10 @@ export function weeklyReport(d, farm, day, t) {
   const late = caresDoneLate(d, farm.id, from, day).map((c) =>
     t('report.careLate', { name: c.target === 'batches' ? c.row.code : c.row.tag, care: c.plan.intervention, n: c.late, date: fmtDate(c.event.date) })
   );
-  S(t('report.s.herd'), [...herd, ...ready, ...late]);
+  // The rest of the opened vials, lost (already out of the stock).
+  const vials = doseChecks(d, farm.id, from, day).filter((c) => c.lost > 0);
+  const vialLines = vials.length ? [t('report.vialsLost', { n: vials.length, list: vials.map((c) => `${c.item.name} ${fmtNumber(c.lost)}`).join(', ') })] : [];
+  S(t('report.s.herd'), [...herd, ...ready, ...late, ...vialLines]);
 
   // Feed control
   const fc = feedControl(d, farm.id, from, day);

@@ -27,7 +27,7 @@ import { saleSheet, moneyDetail, payAccount, cashFirst } from './money.js';
 import { visitSheet, visitsHtml, wireVisits } from './vet.js';
 import { saleAmount, ownersSale } from '../../shared/money.js';
 import { recordMoney } from '../../shared/report.js';
-import { vetUseCost } from '../../shared/vet.js';
+import { vetUseCost, expectedDose, wholeVials, inUsual, onlyExpired } from '../../shared/vet.js';
 import { stockUnit } from '../../shared/stock.js';
 
 const KEY = { batches: 'batch_id', animals: 'animal_id' };
@@ -341,7 +341,7 @@ export function eventSheet(d, target, row, type, values = {}) {
   // and its average price counts in the cost of the batch or the animal).
   const care = ['illness', 'vaccine', 'deworming', 'care'].includes(type) && can('stock_movements', roleOn(row.farm_id), 'create');
   const stockHtml = care
-    ? `<label class="field"><span data-stock-label>${esc(t('event.fromStock'))}</span><input class="input" type="number" inputmode="decimal" min="0" step="any" data-stock-qty></label><p class="hint" data-stock-hint style="margin:-6px 4px 14px">${esc(t('event.fromStockHint'))}</p>`
+    ? `<label class="field"><span data-stock-label>${esc(t('event.fromStock'))}</span><input class="input" type="number" inputmode="decimal" min="0" step="any" data-stock-qty></label><p class="hint" data-dose style="margin:-6px 4px 8px"></p><p class="hint" data-stock-hint style="margin:0 4px 14px">${esc(t('event.fromStockHint'))}</p>`
     : '';
   newRecord(d, {
     table: 'livestock_events',
@@ -357,13 +357,28 @@ export function eventSheet(d, target, row, type, values = {}) {
       const product = $('[name=product_id]', sh);
       const qty = $('[data-stock-qty]', sh);
       if (product && qty) {
-        // The unit of the product chosen, and what is left of it.
+        // The unit of the product chosen, the dose expected for the heads treated (whole
+        // vials proposed), and how long an opened vial keeps.
+        let proposed = null;
         const showUnit = () => {
           const item = d.byId.items.get(product.value);
           const unit = item?.usual_unit_id ? rowName(d, 'units', d.byId.units.get(item.usual_unit_id)) : '';
           $('[data-stock-label]', sh).textContent = unit ? t('event.fromStockUnit', { unit }) : t('event.fromStock');
+          const ev = { product_id: product.value || null, health_plan_id: $('[name=health_plan_id]', sh)?.value || null, count: Number($('[name=count]', sh)?.value) || null, [KEY[target]]: row.id };
+          const expected = item ? expectedDose(d, ev) : null;
+          const vials = expected && item.doses_per_vial ? wholeVials(item, expected) : null;
+          const bits = [];
+          if (expected) bits.push(t('event.doseExpected', { n: formatNumber(expected), unit }));
+          if (vials) bits.push(t('event.doseVials', { vials: vials / item.doses_per_vial, n: formatNumber(vials), lost: formatNumber(Math.round((vials - expected) * 100) / 100) }));
+          if (item?.use_within_hours) bits.push(t('event.vialHours', { h: item.use_within_hours }));
+          $('[data-dose]', sh).textContent = bits.join(' ');
+          // Propose the whole vials (or the dose) until the person types their own.
+          const want = vials || expected;
+          if (want && (!qty.value || qty.value === proposed)) qty.value = proposed = String(want);
         };
         product.addEventListener('change', showUnit);
+        $('[name=count]', sh)?.addEventListener('input', showUnit);
+        $('[name=health_plan_id]', sh)?.addEventListener('change', showUnit);
         showUnit();
       }
       const inp = $('[data-proof]', sh);
@@ -384,6 +399,9 @@ export function eventSheet(d, target, row, type, values = {}) {
       const qty = raw ? Number(raw) : 0;
       if (raw && !(qty > 0)) throw Object.assign(new Error('qty'), { code: 'quantity_required' });
       if (qty && !ev.product_id) throw Object.assign(new Error('product'), { code: 'stock_product_required' });
+      // An expired product is not given: it goes out of the stock as a loss.
+      const expired = qty && onlyExpired(d, d.byId.items.get(ev.product_id), ev.date || today());
+      if (expired) throw Object.assign(new Error('expired'), { code: 'product_expired', lot: expired[0].lot || '—', date: formatDate(expired[0].expiry) });
       return { files: held.files, qty };
     },
     saved: t('event.saved'),
@@ -436,7 +454,14 @@ export function eventDetail(d, e) {
 // The products a care took from the stock, and what they cost (the owner's eyes only).
 function stockUsedHtml(d, e) {
   const owner = can('owner_expenses', roleOn(e.farm_id), 'read');
-  return d.rows.stock_movements
+  const item = e.product_id ? d.byId.items.get(e.product_id) : null;
+  const expected = item ? expectedDose(d, e) : null;
+  const used = d.rows.stock_movements.filter((m) => m.event_id === e.id).reduce((n, m) => n + (inUsual(d, item, m) || 0), 0);
+  const unit = item?.usual_unit_id ? rowName(d, 'units', d.byId.units.get(item.usual_unit_id)) : '';
+  const dose = expected
+    ? `<div class="row"><span class="label">${esc(t('event.doseCheck'))}</span><span class="value${used < expected * 0.95 ? ' neg' : ''}">${esc(t('event.doseUsed', { used: formatNumber(used), expected: formatNumber(expected), unit }))}</span></div>`
+    : '';
+  return dose + d.rows.stock_movements
     .filter((m) => m.event_id === e.id)
     .map((m) => {
       const item = d.byId.items.get(m.item_id);
