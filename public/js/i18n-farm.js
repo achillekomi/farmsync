@@ -324,6 +324,7 @@ export const fr = {
   'history.title': 'Historique des corrections',
   'history.changed': '{field} : {from} → {to}',
   'history.deleted': 'Supprimé.',
+  'history.photoDeleted': 'Photo supprimée.',
   'history.reason': 'Motif : {reason}',
 
   'delete.title': 'Supprimer « {name} » ?',
@@ -697,6 +698,7 @@ export const en = {
   'history.title': 'Correction history',
   'history.changed': '{field}: {from} → {to}',
   'history.deleted': 'Deleted.',
+  'history.photoDeleted': 'Photo deleted.',
   'history.reason': 'Reason: {reason}',
 
   'delete.title': 'Delete “{name}”?',

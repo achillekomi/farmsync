@@ -11,6 +11,7 @@ import { mutate, uuid } from '../sync.js';
 import { prepareFile, storeBlob, localUrl, downloadFile, evictCache } from '../files.js';
 import { isOnline } from '../api.js';
 import { can } from '../../shared/tables.js';
+import { deleteSheet } from '../views/history.js';
 
 export function photosHtml(d, table, id, farmId) {
   const atts = d.attachments.filter((a) => a.parent_table === table && a.parent_id === id).sort(byCreated);
@@ -36,7 +37,7 @@ export function photosHtml(d, table, id, farmId) {
 
 export function wirePhotos(d, el, table, record) {
   $$('[data-upload]', el).forEach((inp) => (inp.onchange = () => addPhotos(table, record, [...inp.files], inp)));
-  $$('[data-att]', el).forEach((b) => (b.onclick = () => openAttachment(d.attachments.find((a) => a.id === b.dataset.att))));
+  $$('[data-att]', el).forEach((b) => (b.onclick = () => openAttachment(d.attachments.find((a) => a.id === b.dataset.att), table, record)));
   hydrateTiles(d, el);
 }
 
@@ -84,28 +85,60 @@ async function hydrateTiles(d, el) {
   }
 }
 
-async function openAttachment(att) {
+// The owner and the admin can remove a wrong photo, or put a new one in its place,
+// without touching the record itself (the server keeps the reason in the history).
+async function openAttachment(att, table, record) {
   if (!att) return;
+  const owner = can('attachments', roleOn(att.farm_id), 'delete');
   let url = await localUrl(att.id);
+  let missing = '';
   if (!url) {
-    if (!att.uploaded) return toast(t('photos.notSentYet'));
-    if (!isOnline()) return toast(t('photos.connect'));
-    toast(t('photos.downloading'));
-    url = await downloadFile(att).catch((e) => (toast(errorText(e)), null));
-    if (!url) return;
+    if (!att.uploaded) missing = t('photos.notSentYet');
+    else if (!isOnline()) missing = t('photos.connect');
+    else {
+      toast(t('photos.downloading'));
+      url = await downloadFile(att).catch((e) => ((missing = errorText(e)), null));
+    }
+    if (!url && !owner) return toast(missing);
   }
-  if (att.mime.startsWith('image/')) {
-    const v = document.createElement('div');
-    v.className = 'viewer';
-    v.innerHTML = `<img alt="${esc(att.name)}" src="${url}"><button class="icon-btn" aria-label="${esc(t('common.close'))}">${icon('x')}</button>`;
-    v.onclick = () => v.remove();
-    document.body.append(v);
-  } else {
+  if (url && !att.mime.startsWith('image/')) {
     const a = document.createElement('a');
     a.href = url;
     a.download = att.name;
     a.click();
+    if (!owner) return;
   }
+  const image = url && att.mime.startsWith('image/');
+  const v = document.createElement('div');
+  v.className = 'viewer';
+  v.innerHTML = `${image ? `<img alt="${esc(att.name)}" src="${url}">` : `<p class="viewer-note">${icon(url ? 'file' : 'cloudOff')}<span>${esc(url ? att.name : missing)}</span></p>`}
+    <button class="icon-btn" aria-label="${esc(t('common.close'))}">${icon('x')}</button>
+    ${
+      owner
+        ? `<div class="viewer-actions">
+            <label class="btn quiet">${icon('camera')}${esc(t('photos.replace'))}<input type="file" accept="image/*" class="hidden" data-replace></label>
+            <button class="btn danger" data-remove>${esc(t('photos.remove'))}</button>
+          </div>`
+        : ''
+    }`;
+  v.onclick = (e) => !e.target.closest('.viewer-actions') && v.remove();
+  document.body.append(v);
+  if (!owner) return;
+  v.querySelector('[data-remove]').onclick = () => {
+    v.remove();
+    deleteSheet('attachments', att.id, '', () => toast(t('photos.removed')), t('photos.removeTitle'));
+  };
+  const inp = v.querySelector('[data-replace]');
+  inp.onchange = async () => {
+    const file = inp.files[0];
+    if (!file) return;
+    v.remove();
+    // The new photo first: if it can't be read, the old one stays.
+    const n = await addPhotos(table, record, [file], inp, att.kind ? { kind: att.kind } : {});
+    if (!n) return;
+    await mutate('attachments', att.id, { deleted: 1 }, { reason: t('photos.replacedReason') });
+    toast(t('photos.replaced'));
+  };
 }
 
 // One proof photo taken in a form before the record exists (a loss, broken eggs): the

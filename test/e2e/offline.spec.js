@@ -289,6 +289,11 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await b.locator('.item', { hasText: 'PC-2026-01' }).click();
   await expect(b.locator('.detail-title')).toContainText('Poulailler 1');
   await expect(b.locator('.tile[data-att] .badge')).toHaveCount(0);
+  // The manager opens a photo but can't delete or replace it.
+  await b.locator('.tile[data-att]').first().click();
+  await expect(b.locator('.viewer img')).toBeVisible();
+  await expect(b.locator('.viewer [data-remove]')).toHaveCount(0);
+  await b.locator('.viewer').click();
 
   await syncNow(a);
   await expect(a.locator('[data-heads]')).toHaveText('197');
@@ -296,6 +301,29 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(a.locator('.content')).toContainText('0,3 kg en moyenne');
   await expect(a.locator('.tile[data-att] img')).toBeVisible(); // downloaded when the batch was opened
   await shot(a, '07-admin-sees-all');
+
+  // A wrong photo: the admin replaces it, then deletes it, and the batch stays.
+  await a.locator('.tile[data-att]').click();
+  await expect(a.locator('.viewer img')).toBeVisible();
+  await shot(a, '07b-owner-photo-actions');
+  await a.locator('.viewer input[data-replace]').setInputFiles(bigImage(800, 600, 'bonne-photo.bmp'));
+  await expect(a.locator('.viewer')).toHaveCount(0);
+  await expect(a.locator('.tile[data-att]')).toHaveCount(1);
+  await expect(a.locator('.tile[data-att] .fname')).toContainText('bonne-photo');
+  await syncNow(a); // sent: deleting it now leaves a trace in the history
+  await a.locator('.tile[data-att]').click();
+  await a.locator('.viewer [data-remove]').click();
+  await expect(sheet(a)).toContainText('Supprimer cette photo ?');
+  await sheet(a).getByRole('button', { name: 'Supprimer' }).click();
+  await expect(sheet(a).locator('.form-error')).toBeVisible(); // a reason is needed
+  await sheet(a).locator('textarea[name=reason]').fill('Photo d’un autre lot');
+  await sheet(a).getByRole('button', { name: 'Supprimer' }).click();
+  await expect(a.locator('.tile[data-att]')).toHaveCount(0);
+  await expect(a.locator('[data-heads]')).toHaveText('197');
+  await syncNow(a);
+  await expect(a.locator('.content')).toContainText('Photo supprimée. Motif : Photo d’un autre lot');
+  await expect(a.locator('.content')).toContainText('Photo supprimée. Motif : Photo remplacée');
+  await shot(a, '07c-owner-photo-deleted');
 
   // ---------- offline sign-in on the manager's phone ----------
   await tab(b, 'Compte');
