@@ -25,6 +25,7 @@ const SHELL = [
   '/js/ui/dom.js',
   '/js/ui/fields.js',
   '/js/ui/photos.js',
+  '/js/ui/animal-pick.js',
   '/js/ui/record.js',
   '/js/ui/sheet.js',
   '/js/ui/shell.js',

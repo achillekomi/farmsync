@@ -10,6 +10,7 @@ import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
 import { can } from '../../shared/tables.js';
 import { familyProblem, matingState, animalStatus, lineColour, ageOn, addDays } from '../../shared/livestock.js';
+import { animalPicker } from '../ui/animal-pick.js';
 import { newRecord } from '../ui/record.js';
 import { rowName } from '../ui/fields.js';
 
@@ -101,7 +102,9 @@ function coupleSheet(d, farmId) {
     verdict.className = `verdict ${c.ok ? 'ok' : 'bad'}`;
     verdict.innerHTML = `${icon(c.ok ? 'check' : 'x')}<span>${esc(c.text)}</span>`;
   };
-  f.onchange = m.onchange = show;
+  pickCouple(d, f, m);
+  f.addEventListener('change', show);
+  m.addEventListener('change', show);
   save.onclick = async () => {
     const female = d.byId.animals.get(f.value);
     const male = d.byId.animals.get(m.value);
@@ -140,8 +143,18 @@ export function matingSheet(d, farmId, values = {}) {
     verdict.className = `verdict ${c.ok ? 'ok' : 'bad'}`;
     verdict.innerHTML = `${icon(c.ok ? 'check' : 'x')}<span>${esc(c.text)}</span>`;
   };
+  pickCouple(d, f, m);
   f.addEventListener('change', show);
   m.addEventListener('change', show);
   show();
 }
 
+// The female and the male chosen by their photo; once one is chosen, the other list
+// keeps only animals of her (or his) species.
+function pickCouple(d, f, m) {
+  const sp = (sel) => d.byId.animals.get(sel.value)?.species_id || null;
+  const pf = animalPicker(d, f, { species: () => sp(m) });
+  const pm = animalPicker(d, m, { species: () => sp(f) });
+  f.addEventListener('change', () => pm?.refresh());
+  m.addEventListener('change', () => pf?.refresh());
+}

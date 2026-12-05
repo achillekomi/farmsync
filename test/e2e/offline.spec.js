@@ -440,6 +440,9 @@ test('phones offline and online: nothing is lost, errors get reported and correc
     await expect(c.locator('#title')).toHaveText(`Animal ${tag}`);
   };
   await newAnimal('P24-01', 'female');
+  // Her photo: later, she is chosen by it instead of by her number.
+  await c.locator('input[data-upload=camera]').setInputFiles(bigImage(800, 600, 'truie.bmp'));
+  await expect(c.locator('.tile[data-att] img')).toHaveCount(1);
   await newAnimal('P24-02', 'male', async (s) => {
     await s.locator('select[name=line_colour_id]').selectOption({ label: 'Rouge' });
     // Bought: when, how much, who paid. The fields go away for an animal born here.
@@ -466,9 +469,18 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await tab(c, 'Animaux');
   await c.getByRole('link', { name: /^Reproduction/ }).click();
   await c.getByRole('button', { name: 'Vérifier un couple' }).click();
-  await sheet(c).locator('select[name=female_id]').selectOption({ label: 'P24-01' });
-  await sheet(c).locator('select[name=male_id]').selectOption({ label: 'P24-02' });
+  // Each animal shows as a card with its photo, number, collar colour and age.
+  const sow = sheet(c).locator('.pick', { hasText: 'P24-01' });
+  await expect(sow.locator('img')).toHaveCount(1);
+  await sow.click();
+  await expect(sheet(c).locator('select[name=female_id]')).toHaveValue(/.+/);
+  await expect(sow).toHaveAttribute('aria-pressed', 'true');
+  const boar = sheet(c).locator('.pick', { hasText: 'P24-02' });
+  await expect(boar).toContainText('Rouge');
+  await expect(boar).toContainText('Pas de photo');
+  await boar.click();
   await expect(sheet(c).locator('.verdict')).toHaveText('Pas de lien de famille : couple autorisé');
+  await shot(c, '12d-owner-couple-photos');
   await sheet(c).getByRole('button', { name: 'Garder cette vérification' }).click();
   // Allowed: the mating form opens with the pair.
   await expect(sheet(c).locator('h3')).toHaveText('Nouvel accouplement');
@@ -487,6 +499,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(sheet(c).locator('input[name=tag0]')).toHaveValue(`P${yy}-01`);
   await expect(sheet(c).locator('input[name=tag2]')).toHaveValue(`P${yy}-03`);
   await expect(sheet(c).locator('select[name=father_id]')).toHaveValue(/.+/);
+  await expect(sheet(c).locator('.pick.on')).toContainText('P24-02'); // the father's card is chosen
   await expect(sheet(c)).toContainText('Couleur de lignée des petits : Rouge');
   await sheet(c).locator('select[name=sex0]').selectOption('male');
   await shot(c, '12-owner-birth');

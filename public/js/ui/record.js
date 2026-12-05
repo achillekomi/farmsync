@@ -66,7 +66,7 @@ export function newRecord(d, opts) {
 // The owner corrects one or a few fields of a saved record (kept in its history).
 export function editRecord(d, table, row, fields, title) {
   const cols = fields.map(([c]) => c);
-  formSheet(
+  return formSheet(
     title || colLabel(table, cols[0]),
     fields.map(([c, o = {}]) => fieldHtml(d, table, c, row[c], row.farm_id, o)).join(''),
     t('common.save'),
