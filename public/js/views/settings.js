@@ -16,6 +16,7 @@ import { formatNumber } from '../format.js';
 const SECTIONS = [
   ['general', ['name', 'location', 'area_ha', 'owner_name', 'manager_name', 'default_language']],
   ['weather', ['latitude', 'longitude']],
+  ['cropAdvice', ['sowing1_from', 'sowing1_to', 'sowing2_from', 'sowing2_to', 'sowing_rain_mm', 'dry_spell_days']],
   ['water', ['water_source', 'pump_type', 'tank_count', 'tank_capacity_l', 'livestock_water_share']],
   ['generator', ['generator_model', 'generator_fuel', 'generator_kva', 'pump_power_kw', 'generator_l_per_hour', 'pump_flow_m3_per_hour', 'hour_meter', 'fuel_gap_alert_ratio']],
   ['alerts', ['cash_alert_threshold', 'fuel_alert_threshold_l', 'usage_alert_ratio', 'laying_alert_threshold', 'egg_weight_kg']],
@@ -38,7 +39,7 @@ const CATALOGS = [
   ['suppliers', ['phone']],
   ['workers', ['role', 'pay_type', 'daily_rate']],
   ['plots', ['kind', 'area_m2']],
-  ['crops', ['days_to_first_harvest', 'irrigated']],
+  ['crops', ['crop_type', 'days_to_first_harvest', 'irrigated']],
   ['diseases', ['alert']],
   ['collar_colours', []],
 ];
@@ -97,6 +98,7 @@ export function settingsView(d, farmId, table, content) {
         const sh = formSheet(
           t(`settings.section.${b.dataset.section}`),
           cols.map((c) => fieldHtml(d, 'farms', c, farm[c], farmId)).join('') +
+            (b.dataset.section === 'cropAdvice' ? `<p class="hint" style="margin:0 4px 14px">${esc(t('cropAdvice.hint'))}</p>` : '') +
             (weather ? `<button class="btn quiet block" type="button" style="margin:0 0 10px" data-here>${icon('pin')}${esc(t('weather.here'))}</button><p class="hint" style="margin:0 4px 14px">${esc(t('weather.hint'))}</p>` : ''),
           t('common.save'),
           async (f) => {

@@ -10,6 +10,7 @@ import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit, eggItem,
 import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold } from './money.js';
 import { cycleState, rainBetween, fuelStock, pumpings, fuelControl, labourByActivity } from './fieldwork.js';
 import { weatherAlerts, weatherText } from './weather.js';
+import { wateringAfterRain } from './crop-advice.js';
 
 const rowsOf = (d, table, farmId) => (d.rows[table] || []).filter((r) => r.farm_id === farmId);
 const round = (n, p = 100) => Math.round(n * p) / p;
@@ -270,6 +271,9 @@ export function alertsOf(d, farm, day, t) {
     add(t(g.kind === 'back' ? 'report.a.meterBack' : 'report.a.meterGap', { date: fmtDate(g.row.date), n: fmtNumber(g.hours) }), '#/water', 'warn');
   for (const p of fuelCtl?.periods.filter((x) => x.alert && recent(x.to)) || [])
     add(t('report.a.countGap', { date: fmtDate(p.to.date), used: fmtNumber(p.used), expected: fmtNumber(p.expected), pct: p.gapPct }), '#/water', 'warn');
+  // A plot watered with the pump the day it rained, or the day after: fuel to question.
+  for (const w of wateringAfterRain(d, farm, addDays(day, -6), day))
+    add(t('report.a.wateredAfterRain', { date: fmtDate(w.row.date), plot: d.byId.plots?.get(w.row.plot_id)?.name || '', n: fmtNumber(Math.round(w.mm)) }), '#/water', 'warn');
   for (const c of rowsOf(d, 'crop_cycles', farm.id).filter((x) => x.status === 'in_progress'))
     if (cycleState(d, c, day).late) add(t('report.a.harvest', { name: c.code }), `#/cycle/${c.id}`, 'warn');
   // Animals and products sold well under their reference price this week (the eggs
