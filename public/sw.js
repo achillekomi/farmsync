@@ -1,6 +1,6 @@
 // Service worker: makes the app open with zero network.
 // Bump VERSION whenever you deploy changed files so phones pick up the update.
-const VERSION = 'farmsync-v41';
+const VERSION = 'farmsync-v42';
 const SHELL = [
   '/', // not /index.html: Cloudflare redirects it to /, and a redirected response can't answer a navigation
   '/manifest.webmanifest',
@@ -25,6 +25,7 @@ const SHELL = [
   '/js/ui/dom.js',
   '/js/ui/fields.js',
   '/js/ui/photos.js',
+  '/js/ui/animal-pick.js',
   '/js/ui/record.js',
   '/js/ui/sheet.js',
   '/js/ui/shell.js',

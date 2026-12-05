@@ -10,6 +10,7 @@ import { can, ENUMS } from '../../shared/tables.js';
 import {
   headcount, animalStatus, stageAt, careDue, birthsToRegister, isActiveBatch, nextTag, lineColour, deathsSince, outsideFathers,
 } from '../../shared/livestock.js';
+import { animalPicker } from '../ui/animal-pick.js';
 import { newRecord } from '../ui/record.js';
 import { rowName } from '../ui/fields.js';
 import { hasOpenReport } from './reports.js';
@@ -264,6 +265,7 @@ export function animalSheet(d, farmId, values = {}) {
     },
     saved: t('herd.animalAdded'),
     after: (id) => go(`#/animal/${id}`)(),
+    mount: (s) => parentPickers(d, s),
   });
   // The purchase fields show only for a bought animal.
   const originSel = sh.querySelector('[name=origin]');
@@ -283,4 +285,12 @@ export function animalSheet(d, farmId, values = {}) {
   };
   spSel.addEventListener('change', propose);
   born.addEventListener('change', propose);
+}
+
+// Mother and father are chosen by their photo, among the animals of the chosen species
+// (also when the form comes back after "Correct").
+function parentPickers(d, sh) {
+  const spSel = sh.querySelector('[name=species_id]');
+  const parents = ['mother_id', 'father_id'].map((c) => animalPicker(d, sh.querySelector(`[name=${c}]`), { species: () => spSel.value }));
+  spSel.addEventListener('change', () => parents.forEach((p) => p?.refresh()));
 }
