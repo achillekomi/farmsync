@@ -16,9 +16,10 @@ import { today } from '../format.js';
 // row, sheet)` may complete the row or refuse it (throw) before the summary; what it
 // returns is passed to `before(row, prepared)` (rows the record needs, written first)
 // and `after(id, row, prepared)`. `mount(sheet)` runs each time the form is shown (also
-// after "Correct").
+// after "Correct"). `summary(row, prepared)` adds [label, value] rows to the manager's
+// summary.
 export function newRecord(d, opts) {
-  const { table, farmId, title, intro = '', fields, fixed = {}, values = {}, submit, saved, after, before, extra = '', prepare, mount } = opts;
+  const { table, farmId, title, intro = '', fields, fixed = {}, values = {}, submit, saved, after, before, extra = '', prepare, mount, summary } = opts;
   const cols = fields.map(([c]) => c);
   const required = fields.filter(([, o]) => o?.required).map(([c]) => c);
   const confirm = !can(table, roleOn(farmId), 'update') || !!fillsLater(table, roleOn(farmId));
@@ -48,7 +49,7 @@ export function newRecord(d, opts) {
          <div class="card rows">${cols
            .filter((c) => row[c] !== undefined && row[c] !== null)
            .map((c) => `<div class="row"><span class="label">${esc(fields.find(([x]) => x === c)[1]?.label || colLabel(table, c))}</span><span class="value">${esc(displayValue(d, table, c, row[c]))}</span></div>`)
-           .join('')}</div>
+           .join('')}${(summary?.(row, prepared) || []).map(([l, v]) => `<div class="row"><span class="label">${esc(l)}</span><span class="value">${esc(v)}</span></div>`).join('')}</div>
          <button class="btn primary block" style="margin-top:14px" data-ok>${esc(t('record.confirm'))}</button>
          <button class="btn quiet block" style="margin-top:8px" data-back>${esc(t('record.fix'))}</button>`,
         (c) => {

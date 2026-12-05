@@ -2,7 +2,7 @@
 // photos of a feed exit; and the shared calculations (shared/stock.js).
 import { describe, it, expect } from 'vitest';
 import { env, admin, person, push, pullAll, mut, del, uuid, ofTable, farmTeam, speciesId, catalogId, batch, animal } from './helpers.js';
-import { stockLevel, averageCost, bagState, openBags, handoverPlan, formulaNeeds, feedControl, feedingToday, nextBagNumber, rationWeek, rationGaps } from '../../shared/stock.js';
+import { stockLevel, averageCost, madeCost, bagState, openBags, handoverPlan, formulaNeeds, feedControl, feedingToday, nextBagNumber, rationWeek, rationGaps } from '../../shared/stock.js';
 import { addDays } from '../../shared/livestock.js';
 
 const codes = (r) => r.body.rejected.map((x) => x.code);
@@ -83,6 +83,23 @@ describe('stock movements', () => {
     // Every phone learns they are gone.
     const pulled = ofTable((await pullAll(manager, 1)).rows, 'stock_movements').filter((m) => m.feed_batch_id === made);
     expect(pulled.map((m) => m.deleted)).toEqual([1, 1]);
+  });
+
+  it('a mix ground on the farm: no formula, plants of the farm written on it, never below 0', async () => {
+    const a = await admin();
+    const { farm_id, manager, feed, bran, kg } = await feedSetup(a);
+    const made = uuid();
+    const r = await push(manager, [
+      mut('feed_batches_made', made, { farm_id, date: '2026-11-20', feed_id: feed, quantity_kg: 78, farm_plants_kg: 50 }),
+      mut('stock_movements', uuid(), { farm_id, date: '2026-11-20', type: 'entry', item_id: feed, quantity: 78, feed_batch_id: made }),
+      mut('stock_movements', uuid(), { farm_id, date: '2026-11-20', type: 'exit', item_id: bran, unit_id: kg, quantity: 30, feed_batch_id: made }),
+      mut('feed_batches_made', uuid(), { farm_id, date: '2026-11-20', feed_id: feed, quantity_kg: 10, farm_plants_kg: -1 }),
+    ]);
+    expect(codes(r)).toEqual(['invalid']);
+    const row = await env.DB.prepare('SELECT farm_plants_kg, formula_id FROM feed_batches_made WHERE id = ?').bind(made).first();
+    expect(row).toEqual({ farm_plants_kg: 50, formula_id: null });
+    const pulled = ofTable((await pullAll(manager, 0)).rows, 'feed_batches_made').find((x) => x.id === made);
+    expect(pulled.farm_plants_kg).toBe(50);
   });
 
   it('the two photos of a feed exit say which is which, and never change', async () => {
@@ -178,6 +195,28 @@ describe('stock calculations', () => {
     const d = farmData({ items: [{ ...starter, reference_price: 15000 }], stock_movements: [mv('entry', 100), mv('count', 97)] });
     expect(stockLevel(d, d.rows.items[0]).counts[0].alert).toBe(false);
     expect(averageCost(d, d.rows.items[0])).toBe(300);
+  });
+
+  it('a feed made costs what went into it at today\'s prices, whoever saved it; plants of the farm are free', () => {
+    const bran = { id: 'i1', farm_id: 'F', name: 'Son', type: 'feed_ingredient', usual_unit_id: 'bag' };
+    const mix = { id: 'mx', farm_id: 'F', name: 'Mélange broyé', type: 'feed', usual_unit_id: 'kg' };
+    const d = farmData({
+      items: [bran, mix],
+      feed_batches_made: [{ id: 'g1', farm_id: 'F', date: '2026-11-20', feed_id: 'mx', quantity_kg: 80, farm_plants_kg: 50 }],
+      stock_movements: [
+        mv('entry', 2, { item_id: 'i1', unit_id: 'bag', total_cost: 20000 }), // 200 F a kilo
+        // Saved by the manager, who did not see the owner's price: no cost on the entry.
+        mv('entry', 80, { item_id: 'mx', unit_id: null, feed_batch_id: 'g1' }),
+        mv('exit', 30, { item_id: 'i1', unit_id: null, feed_batch_id: 'g1' }),
+      ],
+    });
+    expect(madeCost(d, 'g1')).toBe(6000);
+    expect(averageCost(d, mix)).toBe(75); // 6 000 F over the 80 kg that came out
+    expect(stockLevel(d, bran).level).toBe(70);
+    expect(stockLevel(d, mix).level).toBe(80);
+    // Nothing with a price in it: the cost written on the entry stays.
+    const free = farmData({ items: [mix], stock_movements: [mv('entry', 10, { item_id: 'mx', feed_batch_id: 'g2', total_cost: 500 })] });
+    expect(averageCost(free, mix)).toBe(50);
   });
 
   it('bags: opened, taken out, left, and what is wrong', () => {
