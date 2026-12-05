@@ -610,7 +610,11 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await b.locator('.item', { hasText: 'PC-2026-01' }).click();
   await b.getByRole('button', { name: 'Ajouter un événement' }).click();
   await sheet(b).getByRole('button', { name: 'Vaccin', exact: true }).click();
+  await sheet(b).locator('select[name=product_id]').selectOption({ label: 'Vaccin Newcastle' });
   await sheet(b).locator('input[name=count]').fill('197');
+  // The dose expected for the heads treated, proposed as the quantity taken from the stock.
+  await expect(sheet(b).locator('[data-dose]')).toHaveText('Dose prévue : 197 dose.');
+  await expect(sheet(b).locator('[data-stock-qty]')).toHaveValue('197');
   await sheet(b).getByRole('button', { name: 'Continuer' }).click();
   await expect(sheet(b).locator('.form-error')).toHaveText('Prenez la photo du flacon ou de la boîte du produit');
   await sheet(b).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'flacon.bmp'));
