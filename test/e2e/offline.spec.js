@@ -880,13 +880,27 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await synced(c);
   await shot(c, '25-owner-money');
 
+  // What the farm owes the owner: his money brought in, the boar he paid; he leaves the boar out.
+  const francs = async (l) => Number((await l.textContent()).replace(/\D/g, ''));
+  await c.locator('[data-advances]').click();
+  await expect(c.locator('#title')).toHaveText('Ce que la ferme doit au propriétaire');
+  await expect(c.locator('.content')).toContainText('Apport du propriétaire');
+  const owedBefore = await francs(c.locator('[data-owed]'));
+  expect(owedBefore).toBeGreaterThanOrEqual(135000);
+  await c.locator('[data-line]', { hasText: 'P24-02' }).locator('input[data-refund]').uncheck();
+  await expect(c.locator('[data-owed]')).toHaveText(`${String(owedBefore - 85000).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} F`);
+  await expect(c.locator('.content')).toContainText('85 000 F ne sont pas à rembourser.');
+  await synced(c);
+  await shot(c, '25b-owner-advances');
+  await tab(c, 'Argent');
+
   // The manager never receives the owner's tables.
   await syncNow(b);
   const ownerRows = await local(b, async () => {
     const { openDb, getAll } = await import('/js/db.js');
     await openDb();
     const accounts = (await getAll('money_accounts')).filter((a) => ['bank', 'savings_group'].includes(a.kind));
-    return (await Promise.all(['fixed_charges', 'investments', 'owner_expenses'].map((t) => getAll(t)))).flat().length + accounts.length;
+    return (await Promise.all(['fixed_charges', 'investments', 'owner_expenses', 'owner_waivers'].map((t) => getAll(t)))).flat().length + accounts.length;
   });
   expect(ownerRows).toBe(0);
   // Nor the owner's bank and tontine: only the daily cash.

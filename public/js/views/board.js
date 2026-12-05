@@ -13,6 +13,7 @@ import { roleOn } from '../auth.js';
 import { can } from '../../shared/tables.js';
 import { headcount, isActiveBatch } from '../../shared/livestock.js';
 import { receivables, managerCash, supplierDebt, saleAmount } from '../../shared/money.js';
+import { advancesCard } from './money.js';
 import { cycleState } from '../../shared/fieldwork.js';
 import { alertsOf, margins, activityName, herdSummary, batchMoney, readyToSell, weeklyReport } from '../../shared/report.js';
 import { toolReturn } from '../../shared/roi.js';
@@ -87,6 +88,7 @@ function farmBoard(d, farm, day, report, many) {
       <div class="card"><b>${esc(formatMoney(salesMonth))}</b><small>${esc(t('board.salesMonth'))}</small></div></div>
     <div class="stat"><div class="card"><b>${esc(formatMoney(credits))}</b><small>${esc(t('board.credits'))}</small></div>
       <div class="card"><b>${esc(formatMoney(debt))}</b><small>${esc(t('board.debt'))}</small></div></div>
+    ${advancesCard(d, farm)}
 
     <div class="group-title">${esc(t('board.herd'))}</div>
     ${herd.length ? `<div class="card rows">${herd.map((h) => `<div class="row"><span class="label">${esc(h.species.name)}<small>${esc(t(`enum.${h.group}`))}</small></span><span class="value"><b>${esc(formatNumber(h.heads))}</b></span></div>`).join('')}</div>` : ''}

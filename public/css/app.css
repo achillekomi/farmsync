@@ -424,3 +424,8 @@ small.warn { color: var(--sun-ink); font-weight: 600; }
 .week-strip .wday.wet { background: var(--sky-soft); }
 .week-strip .wday.wet small { color: var(--sky); font-weight: 600; }
 .week-strip .wday span { white-space: nowrap; font-size: 12px; }
+
+/* ---------- what the farm owes the owner ---------- */
+label.row { cursor: pointer; }
+label.row input[type='checkbox'] { width: 24px; height: 24px; flex: none; accent-color: var(--primary); }
+.row .value.muted { opacity: .6; }
