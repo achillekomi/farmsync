@@ -10,6 +10,11 @@ export const fr = {
   'age.months': '{n} mois',
   'age.years': '{n} ans',
 
+  'pick.noPhoto': 'Pas de photo',
+  'pick.photoOnline': 'Photo avec réseau',
+  'pick.photoOtherPhone': 'Photo pas encore envoyée',
+  'pick.empty': 'Aucun animal de cette espèce',
+
   'photos.title': 'Photos',
   'photos.take': 'Prendre une photo',
   'photos.add': 'Ajouter un fichier',
@@ -441,6 +446,11 @@ export const en = {
   'age.days': '{n} d',
   'age.months': '{n} mo',
   'age.years': '{n} yr',
+
+  'pick.noPhoto': 'No photo',
+  'pick.photoOnline': 'Photo when online',
+  'pick.photoOtherPhone': 'Photo not sent yet',
+  'pick.empty': 'No animal of this species',
 
   'photos.title': 'Photos',
   'photos.take': 'Take photo',

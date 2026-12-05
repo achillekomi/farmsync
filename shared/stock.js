@@ -183,16 +183,21 @@ export function stockLevel(d, item, day = null) {
 
 // Average cost of one stock unit (kg or usual unit), from the entries with a cost;
 // otherwise the item's reference price. null when nothing is known.
-export function averageCost(d, item) {
+export function averageCost(d, item, seen = new Set()) {
   const su = stockUnit(d, item);
+  seen = new Set(seen).add(item.id);
   let qty = 0;
   let cost = 0;
   for (const m of movementsOf(d, item.id)) {
-    if (!ADD.includes(m.type) || !m.total_cost) continue;
+    if (!ADD.includes(m.type)) continue;
+    // Feed made on the farm costs what went into it, at today's average prices: right on
+    // every phone, even when the manager saved it without seeing the owner's prices.
+    const c = m.feed_batch_id ? madeCost(d, m.feed_batch_id, seen) ?? m.total_cost : m.total_cost;
+    if (!c) continue;
     const q = inStockUnit(d, su, m);
     if (!q) continue;
     qty += q;
-    cost += m.total_cost;
+    cost += c;
   }
   if (qty > 0) return cost / qty;
   if (item.reference_price != null) return item.reference_price / (su.perUsual || 1);
@@ -200,6 +205,25 @@ export function averageCost(d, item) {
 }
 
 // ---------- feed made on the farm ----------
+
+// What a feed made on the farm cost: its ingredients out of the stock at their average
+// cost (plants of the farm put in without going through the stock are free). null when
+// nothing in it has a known price.
+export function madeCost(d, madeId, seen = new Set()) {
+  let cost = 0;
+  let known = false;
+  for (const m of d.rows.stock_movements) {
+    if (m.feed_batch_id !== madeId || m.type !== 'exit') continue;
+    const item = d.byId.items.get(m.item_id);
+    if (!item || seen.has(item.id)) continue;
+    const per = averageCost(d, item, seen);
+    const q = inStockUnit(d, stockUnit(d, item), m);
+    if (per === null || q === null) continue;
+    cost += q * per;
+    known = true;
+  }
+  return known ? Math.round(cost) : null;
+}
 
 // What making `kg` of feed with a formula takes out of stock: one line per ingredient,
 // with the item that is that ingredient on the farm (or null) and its cost.
@@ -219,11 +243,53 @@ export function formulaNeeds(d, farmId, formula, kg) {
 
 // ---------- feed given ----------
 
+// Who eats from a shared feed: each batch present, and the animals followed one by one
+// grouped by species (one line, shared between them). Each line lists its members
+// { target, row, ration (today's kg, null without one), heads }.
+export function feedGroups(d, farmId, day) {
+  const lines = [];
+  const ration = (target, row, heads) => rationToday(d, target, row, day, heads)?.kg || null;
+  for (const b of d.rows.batches.filter((x) => x.farm_id === farmId && isActiveBatch(x)).sort((a, b) => a.code.localeCompare(b.code))) {
+    const heads = headcount(d, b);
+    if (heads > 0) lines.push({ key: `batches:${b.id}`, name: b.code, members: [{ target: 'batches', row: b, ration: ration('batches', b, heads), heads }] });
+  }
+  const bySpecies = new Map();
+  for (const a of d.rows.animals.filter((x) => x.farm_id === farmId && isPresent(d, x))) {
+    if (!bySpecies.has(a.species_id)) bySpecies.set(a.species_id, []);
+    bySpecies.get(a.species_id).push({ target: 'animals', row: a, ration: ration('animals', a, 1), heads: 1 });
+  }
+  for (const [sp, members] of bySpecies)
+    lines.push({ key: `species:${sp}`, name: d.byId.species.get(sp)?.name || '?', members: members.sort((x, y) => x.row.tag.localeCompare(y.row.tag)) });
+  return lines;
+}
+// Shares `kg` between batches and animals: by today's ration when every one has a ration,
+// otherwise by heads. Rounded to 10 g; the last one takes what rounding left.
+export function shareFeed(members, kg) {
+  const byRation = members.length > 0 && members.every((m) => m.ration > 0);
+  const weights = members.map((m) => (byRation ? m.ration : m.heads));
+  const total = weights.reduce((n, w) => n + w, 0);
+  let left = Math.round(kg * 100);
+  return members.map((m, i) => {
+    const part = i === members.length - 1 ? left : Math.round((Math.round(kg * 100) * weights[i]) / total);
+    left -= part;
+    return { ...m, kg: part / 100 };
+  });
+}
+
 export const isFeed = (item) => item?.type === 'feed';
 // Feed exits towards a batch or an animal: the ones the control is about.
 export const feedExits = (d, farmId) =>
   d.rows.stock_movements.filter((m) => m.farm_id === farmId && m.type === 'exit' && (m.batch_id || m.animal_id) && isFeed(d.byId.items.get(m.item_id)));
-export const photosOf = (d, movementId) => d.rows.attachments.filter((a) => a.parent_table === 'stock_movements' && a.parent_id === movementId);
+// The photos of a feed exit; feed given to several batches at once shares the photos
+// taken once (on any exit of its group).
+export function photosOf(d, movementId) {
+  const g = d.byId.stock_movements?.get(movementId)?.group_id;
+  const ids = g ? new Set(d.rows.stock_movements.filter((m) => m.group_id === g).map((m) => m.id)) : new Set([movementId]);
+  ids.add(movementId);
+  return d.rows.attachments.filter((a) => a.parent_table === 'stock_movements' && ids.has(a.parent_id));
+}
+// The exits of feed given at once to several batches and animals.
+export const groupOf = (d, m) => (m?.group_id ? d.rows.stock_movements.filter((x) => x.group_id === m.group_id) : []);
 
 // The feed of the day for every batch and animal present on a farm, and what was given
 // to each today: { target, row, ration, given (kg) }.

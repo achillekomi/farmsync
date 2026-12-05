@@ -597,6 +597,9 @@ export const TABLES = {
       feed_batch_id: ref('feed_batches_made'),
       account_id: ref('money_accounts'),
       event_id: ref('livestock_events'),
+      // Feed given to several batches and animals at once: every exit of it carries the
+      // same id, and the two photos taken once are on the first one (shared/stock.js).
+      group_id: R.id(),
       bag_number: R.int(1, 1000000),
       captured_at: R.int(0, 9999999999999),
       gps_lat: R.num(-90, 90),
@@ -608,10 +611,10 @@ export const TABLES = {
       required: ['date', 'type', 'item_id', 'quantity'],
       money: ['total_cost'],
       serverCols: ['received_at'],
-      immutableAfterCreate: ['farm_id', 'feed_batch_id', 'captured_at', 'gps_lat', 'gps_lng', 'gps_accuracy'],
+      immutableAfterCreate: ['farm_id', 'feed_batch_id', 'group_id', 'captured_at', 'gps_lat', 'gps_lng', 'gps_accuracy'],
       // Movements made by "feed made on the farm" go with it when it is deleted.
       parent: { table: 'feed_batches_made', col: 'feed_batch_id', cascade: true, optional: true },
-      indexes: ['farm_id', 'item_id', 'batch_id', 'animal_id', 'feed_batch_id', 'event_id'],
+      indexes: ['farm_id', 'item_id', 'batch_id', 'animal_id', 'feed_batch_id', 'event_id', 'group_id'],
       // Bought with the owner's bank or tontine: a manager sees the stock, not the money.
       onOwnerAccount: { col: 'account_id', mask: ['total_cost', 'account_id'] },
       check: (r) => {
@@ -625,13 +628,17 @@ export const TABLES = {
   ),
 
   // Feed made on the farm. The phone saves it with its movements: the feed made comes
-  // into stock, the ingredients of the formula go out (feed_batch_id points here).
+  // into stock, the ingredients of the formula go out (feed_batch_id points here). With
+  // no formula it is a mix ground in the farm's machine: the products put in go out of
+  // the stock, the plants grown on the farm go in free (farm_plants_kg), and the mix
+  // comes in at the weight it came out of the machine.
   feed_batches_made: record(
     {
       date: R.date(),
       feed_id: ref('items'),
       formula_id: ref('feed_formulas'),
       quantity_kg: R.num(0.1, 1000000),
+      farm_plants_kg: R.num(0, 1000000),
       total_cost: R.money(),
       note: R.text(500),
     },

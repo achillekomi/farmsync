@@ -14,6 +14,7 @@ import {
   headcount, animalStatus, stageAt, rationToday, careDue, growthCheck, CARE_PHOTO_TYPES, scaleCheck, withdrawalUntil, lastWeighing, compareControl, birthsToRegister, eventsOf, nextTag,
   likelyFather, lineColour, eggStats, matingState, outsideFathers, broodsOf, plotOf, brokenNeedsPhoto, headcountGap, BROKEN_PHOTO_FROM,
 } from '../../shared/livestock.js';
+import { animalPicker } from '../ui/animal-pick.js';
 import { newRecord, editRecord, detailRows } from '../ui/record.js';
 import { displayValue, rowName } from '../ui/fields.js';
 import { photosHtml, wirePhotos, addPhotos, proofHtml, wireProof } from '../ui/photos.js';
@@ -139,7 +140,15 @@ export function herdView(d, target, id, content) {
     <p class="hint" style="text-align:center;margin-top:16px">${esc(t('herd.createdBy', { who: userName(d, row.created_by), when: relTime(row.created_at) }))}${d.pending.has(id) ? ` ${esc(t('herd.notSent'))}` : ''}</p>`;
 
   content.onclick = null;
-  $$('[data-edit]', content).forEach((b) => (b.onclick = () => editRecord(d, target, row, [[b.dataset.edit, editOptions(target, b.dataset.edit)]])));
+  $$('[data-edit]', content).forEach(
+    (b) =>
+      (b.onclick = () => {
+        const col = b.dataset.edit;
+        const sh = editRecord(d, target, row, [[col, editOptions(target, col)]]);
+        // A parent is chosen by its photo, among the animals of the same species.
+        if (col === 'mother_id' || col === 'father_id') animalPicker(d, $(`[name=${col}]`, sh), { species: () => row.species_id });
+      })
+  );
   const on = (sel, fn) => $(sel, content) && ($(sel, content).onclick = fn);
   on('[data-event]', () => eventChooser(d, target, row));
   on('[data-give]', () => feedSheet(d, target, row));
@@ -495,6 +504,7 @@ export function registerYoung(d, mother, birth) {
      </form>`
   );
   const form = $('form', sh);
+  animalPicker(d, form.father_id);
   form.father_id.onchange = () => ($('[data-colour]', sh).textContent = t('herd.lineOfYoung', { colour: form.father_id.value ? colour(form.father_id.value) : t('herd.noLine') }));
   form.onsubmit = async (ev) => {
     ev.preventDefault();

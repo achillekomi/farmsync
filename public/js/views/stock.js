@@ -11,12 +11,12 @@ import { userName } from '../data.js';
 import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
 import { can, ENUMS } from '../../shared/tables.js';
-import { stockLevel, stockUnit, formulaNeeds, photosOf, feedControl, movementsOf, eggItem, isSideExit, isWatched } from '../../shared/stock.js';
+import { stockLevel, stockUnit, averageCost, formulaNeeds, photosOf, groupOf, feedControl, movementsOf, eggItem, isSideExit, isWatched } from '../../shared/stock.js';
 import { moneyDetail, payAccount } from './money.js';
 import { harvestDetail } from './crops.js';
 import { addDays, EGGS_PER_TRAY } from '../../shared/livestock.js';
 import { newRecord, editRecord, detailRows } from '../ui/record.js';
-import { rowName } from '../ui/fields.js';
+import { rowName, fieldHtml } from '../ui/fields.js';
 import { photosHtml, wirePhotos, addPhotos, proofHtml, wireProof } from '../ui/photos.js';
 import { deleteSheet, historyHtml } from './history.js';
 import { reportsBlockHtml, wireReports } from './reports.js';
@@ -101,11 +101,13 @@ export function stockView(d, content, rerender) {
 function addChooser(d, itemId = null, farmId = null) {
   const options = TYPES.map((ty) => [ty, t(`stock.type.${ty}`)]);
   const madeFarms = farmsWhere(d, 'feed_batches_made', 'create').filter((f) => d.rows.feed_formulas.some((x) => x.farm_id === f.id && x.made_or_bought === 'made'));
+  const grindFarms = farmsWhere(d, 'feed_batches_made', 'create');
   if (!itemId && madeFarms.length) options.push(['made', t('made.new')]);
+  if (!itemId && grindFarms.length) options.push(['grind', t('grind.new')]);
   pickSheet(t('stock.add'), options, null, (type) => {
-    const open = (fid) => (type === 'made' ? madeSheet(d, fid) : movementSheet(d, fid, type, itemId));
+    const open = (fid) => (type === 'made' ? madeSheet(d, fid) : type === 'grind' ? grindSheet(d, fid) : movementSheet(d, fid, type, itemId));
     if (farmId) return open(farmId);
-    const list = type === 'made' ? madeFarms : farmsWhere(d, 'stock_movements', 'create');
+    const list = type === 'made' ? madeFarms : type === 'grind' ? grindFarms : farmsWhere(d, 'stock_movements', 'create');
     const chosen = list.find((f) => f.id === ui.farm) || (list.length === 1 && list[0]);
     if (chosen) return open(chosen.id);
     pickSheet(t('herd.whichFarm'), list.map((f) => [f.id, f.name]), null, open);
@@ -226,6 +228,131 @@ export function madeSheet(d, farmId) {
   });
 }
 
+// A mix ground in the farm's machine: products bought for feed (and harvests) go out of
+// the stock, plants grown on the farm go in free, and the mix comes in at the weight it
+// came out of the machine. Its price per kg is what was bought, spread over that weight.
+const GRIND_TYPES = ['feed_ingredient', 'feed', 'harvest'];
+export function grindSheet(d, farmId) {
+  const products = d.rows.items
+    .filter((i) => i.farm_id === farmId && GRIND_TYPES.includes(i.type) && stockUnit(d, i).kg)
+    .sort((a, b) => GRIND_TYPES.indexOf(a.type) - GRIND_TYPES.indexOf(b.type) || a.name.localeCompare(b.name));
+  const mixes = d.rows.items.filter((i) => i.farm_id === farmId && i.type === 'feed');
+  const usual = mixes.find((i) => /m[ée]lange|broy/i.test(i.name)) || (mixes.length === 1 ? mixes[0] : null);
+  const seesCost = can('stock_movements', roleOn(farmId), 'update');
+  const lines = [{ item_id: '', kg: '' }];
+  // What was typed below the lines, kept when the manager goes back to correct.
+  const typed = { farm_plants_kg: '', quantity_kg: '', note: '' };
+  const num = (v) => Number(String(v ?? '').replace(',', '.').replace(/\s/g, ''));
+  const filled = () => lines.filter((l) => l.item_id && num(l.kg) > 0).map((l) => ({ item: d.byId.items.get(l.item_id), kg: num(l.kg) }));
+  const lineHtml = (l, i) =>
+    `<div class="grind-line" data-line="${i}"><select class="input" data-item aria-label="${esc(t('grind.product'))}"><option value="">${esc(t('grind.choose'))}</option>${products
+      .map((p) => `<option value="${esc(p.id)}" ${p.id === l.item_id ? 'selected' : ''}>${esc(p.name)}</option>`)
+      .join('')}</select><input class="input" data-kg inputmode="decimal" placeholder="kg" aria-label="${esc(t('grind.kg'))}" value="${esc(l.kg)}">${
+      lines.length > 1 ? `<button type="button" class="btn quiet" data-remove aria-label="${esc(t('grind.remove'))}">${icon('x')}</button>` : ''
+    }</div>`;
+  const render = (sh) => {
+    $('[data-lines]', sh).innerHTML = lines.map(lineHtml).join('');
+    preview(sh);
+  };
+  const preview = (sh) => {
+    const ins = filled();
+    const plants = num($('[name=farm_plants_kg]', sh).value) || 0;
+    const weight = num($('[name=quantity_kg]', sh).value) || 0;
+    const putIn = ins.reduce((n, l) => n + l.kg, 0) + plants;
+    const rows = ins.map((l) => {
+      const lv = stockLevel(d, l.item).level;
+      const warn = lv !== null && lv < l.kg ? `<small class="warn">${esc(lv <= 0 ? t('made.noStock') : t('made.short', { kg: formatNumber(lv) }))}</small>` : '';
+      return `<div class="row"><span class="label">${esc(l.item.name)}${warn}</span><span class="value">${esc(t('stock.kg', { n: formatNumber(l.kg) }))}</span></div>`;
+    });
+    if (plants) rows.push(`<div class="row"><span class="label">${esc(t('grind.plants'))}<small>${esc(t('grind.free'))}</small></span><span class="value">${esc(t('stock.kg', { n: formatNumber(plants) }))}</span></div>`);
+    if (putIn) rows.push(`<div class="row"><span class="label">${esc(t('grind.putIn'))}</span><span class="value"><b>${esc(t('stock.kg', { n: formatNumber(putIn) }))}</b></span></div>`);
+    const known = ins.map((l) => ({ l, per: averageCost(d, l.item) })).filter((x) => x.per !== null);
+    const cost = known.length ? Math.round(known.reduce((n, x) => n + x.l.kg * x.per, 0)) : null;
+    const out = weight || putIn;
+    if (seesCost && cost !== null) {
+      rows.push(`<div class="row"><span class="label">${esc(t('grind.cost'))}</span><span class="value"><b>${esc(formatMoney(cost))}</b></span></div>`);
+      if (out) rows.push(`<div class="row"><span class="label">${esc(t('grind.perKg'))}</span><span class="value">${esc(formatMoney(Math.round(cost / out)))}</span></div>`);
+    }
+    $('[data-sum]', sh).innerHTML = rows.length ? `<div class="card rows">${rows.join('')}</div>` : '';
+  };
+  newRecord(d, {
+    table: 'feed_batches_made',
+    farmId,
+    title: t('grind.new'),
+    intro: `<p class="hint" style="margin-top:-8px">${esc(t('grind.explain'))}</p>`,
+    fields: [
+      ['date', { value: today() }],
+      ['feed_id', { required: true, label: t('grind.mix'), hint: t(mixes.length ? 'grind.mixHint' : 'grind.noMix'), value: usual?.id || null, filter: (i) => i.type === 'feed' }],
+    ],
+    extra: `<div class="group-title" style="margin-top:0">${esc(t('grind.inMachine'))}</div><div data-lines></div>
+      <button type="button" class="btn quiet block" data-add style="margin:4px 0 14px">${icon('plus')} ${esc(t('grind.add'))}</button>
+      ${fieldHtml(d, 'feed_batches_made', 'farm_plants_kg', null, farmId, { label: t('grind.plantsKg'), hint: t('grind.plantsHint') })}
+      ${fieldHtml(d, 'feed_batches_made', 'quantity_kg', null, farmId, { label: t('grind.weight'), hint: t('grind.weightHint'), required: false })}
+      ${fieldHtml(d, 'feed_batches_made', 'note', null, farmId)}
+      <div data-sum style="margin-bottom:14px"></div>`,
+    saved: t('grind.saved'),
+    mount: (sh) => {
+      const box = $('[data-lines]', sh);
+      box.addEventListener('change', (e) => {
+        const i = Number(e.target.closest('[data-line]')?.dataset.line);
+        if (e.target.matches('[data-item]')) lines[i].item_id = e.target.value;
+        preview(sh);
+      });
+      box.addEventListener('input', (e) => {
+        if (!e.target.matches('[data-kg]')) return;
+        lines[Number(e.target.closest('[data-line]').dataset.line)].kg = e.target.value;
+        preview(sh);
+      });
+      box.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-remove]');
+        if (!b) return;
+        lines.splice(Number(b.closest('[data-line]').dataset.line), 1);
+        render(sh);
+      });
+      $('[data-add]', sh).onclick = () => {
+        lines.push({ item_id: '', kg: '' });
+        render(sh);
+        $(`[data-line="${lines.length - 1}"] [data-item]`, sh)?.focus();
+      };
+      for (const n of Object.keys(typed)) {
+        const input = $(`[name=${n}]`, sh);
+        input.value = typed[n];
+        input.addEventListener('input', () => {
+          typed[n] = input.value;
+          preview(sh);
+        });
+      }
+      render(sh);
+    },
+    prepare: (f, row) => {
+      const ins = filled();
+      const plants = num(f.farm_plants_kg) || 0;
+      if (!ins.length && !plants) throw Object.assign(new Error('empty'), { code: 'grind_empty' });
+      if (f.farm_plants_kg) row.farm_plants_kg = plants;
+      const weight = num(f.quantity_kg);
+      if (String(f.quantity_kg || '').trim() && !(weight > 0)) throw Object.assign(new Error('weight'), { code: 'invalid' });
+      row.quantity_kg = weight > 0 ? weight : Math.round((ins.reduce((n, l) => n + l.kg, 0) + plants) * 1000) / 1000;
+      if (f.note) row.note = String(f.note).trim().slice(0, 500) || undefined;
+      const known = ins.map((l) => ({ l, per: averageCost(d, l.item) })).filter((x) => x.per !== null);
+      row.total_cost = known.length ? Math.round(known.reduce((n, x) => n + x.l.kg * x.per, 0)) : null;
+      return ins;
+    },
+    // The manager's summary before saving: what goes in the machine and what comes out.
+    summary: (row, ins) =>
+      [
+        ...ins.map((l) => [l.item.name, t('stock.kg', { n: formatNumber(l.kg) })]),
+        ...(row.farm_plants_kg ? [[t('grind.plants'), t('stock.kg', { n: formatNumber(row.farm_plants_kg) })]] : []),
+        [t('grind.weight'), t('stock.kg', { n: formatNumber(row.quantity_kg) })],
+      ],
+    // The mix comes into stock and what was put in the machine goes out, linked to it.
+    after: async (id, row, ins) => {
+      const base = { farm_id: farmId, date: row.date, feed_batch_id: id, unit_id: null };
+      await mutate('stock_movements', uuid(), { ...base, type: 'entry', item_id: row.feed_id, quantity: row.quantity_kg, total_cost: row.total_cost });
+      for (const l of ins) await mutate('stock_movements', uuid(), { ...base, type: 'exit', item_id: l.item.id, quantity: l.kg });
+    },
+  });
+}
+
 // One product: its level, its movements (newest first), adding one.
 export function itemView(d, id, content) {
   const item = d.rows.items.find((i) => i.id === id);
@@ -302,6 +429,9 @@ export function movementDetail(d, m) {
   if (!m) return;
   const role = roleOn(m.farm_id);
   const made = m.feed_batch_id ? d.byId.feed_batches_made.get(m.feed_batch_id) : null;
+  // Feed given to several batches at once: its photos are on one exit of the group.
+  const group = groupOf(d, m);
+  const photoRow = group.find((x) => d.rows.attachments.some((a) => a.parent_table === 'stock_movements' && a.parent_id === x.id)) || m;
   const cols = ['date', 'type', 'item_id', 'quantity', 'unit_id', 'total_cost', 'account_id', 'supplier_id', 'batch_id', 'animal_id', 'bag_number', 'note'].filter(
     (c) => m[c] !== null && m[c] !== undefined && m[c] !== ''
   );
@@ -311,12 +441,13 @@ export function movementDetail(d, m) {
   if (m.received_at) where.push(`<div class="row"><span class="label">${esc(t('stock.receivedAt'))}</span><span class="value">${esc(relTime(m.received_at))}</span></div>`);
   const sh = openSheet(
     `<h3>${esc(t(`enum.${m.type}`))}, ${esc(formatDate(m.date))}</h3>
-     ${made ? `<p class="hint" style="margin-top:-8px">${esc(t('made.partOf', { date: formatDate(made.date), kg: formatNumber(made.quantity_kg), feed: d.byId.items.get(made.feed_id)?.name || '' }))}</p>` : ''}
+     ${made ? `<p class="hint" style="margin-top:-8px">${esc(t('made.partOf', { date: formatDate(made.date), kg: formatNumber(made.quantity_kg), feed: d.byId.items.get(made.feed_id)?.name || '' }))}${made.farm_plants_kg ? ` ${esc(t('grind.plantsIn', { kg: formatNumber(made.farm_plants_kg) }))}` : ''}</p>` : ''}
      <div class="card rows">${detailRows(d, 'stock_movements', m, made ? cols.filter((c) => c === 'note') : cols, { labels: { item_id: t('col.item_id') } })}
        ${made ? cols.filter((c) => c !== 'note').map((c) => `<div class="row"><span class="label">${esc(t(`col.${c}`))}</span><span class="value">${esc(c === 'type' ? t(`enum.${m.type}`) : c === 'item_id' ? d.byId.items.get(m.item_id)?.name || '' : c === 'unit_id' ? unitName(d, m.unit_id) : c === 'total_cost' ? formatMoney(m.total_cost) : c === 'date' ? formatDate(m.date) : formatNumber(m[c]))}</span></div>`).join('') : ''}
        ${where.join('')}</div>
      <p class="hint" style="margin:10px 4px 0">${esc(t('herd.createdBy', { who: userName(d, m.created_by), when: relTime(m.created_at) }))}</p>
-     ${photosHtml(d, 'stock_movements', m.id, m.farm_id)}
+     ${group.length > 1 ? `<p class="hint" style="margin:10px 4px 0">${esc(t('group.partOf', { n: group.length, kg: formatNumber(Math.round(group.reduce((n, x) => n + x.quantity, 0) * 100) / 100) }))}</p>` : ''}
+     ${photosHtml(d, 'stock_movements', photoRow.id, m.farm_id)}
      ${reportsBlockHtml(d, made ? 'feed_batches_made' : 'stock_movements', made ? made.id : m.id, m.farm_id)}
      ${historyHtml(d, 'stock_movements', m.id)}
      ${made && can('feed_batches_made', role, 'delete') ? `<button class="btn danger block" style="margin-top:16px" data-del-made>${esc(t('made.delete'))}</button>` : ''}
@@ -327,7 +458,7 @@ export function movementDetail(d, m) {
   if (del) del.onclick = () => deleteSheet('stock_movements', m.id, `${t(`enum.${m.type}`)}, ${formatDate(m.date)}`, () => toast(t('stock.deleted')));
   const delMade = $('[data-del-made]', sh);
   if (delMade) delMade.onclick = () => deleteSheet('feed_batches_made', made.id, `${t('made.title')}, ${formatDate(made.date)}`, () => toast(t('made.deleted')));
-  wirePhotos(d, sh, 'stock_movements', m);
+  wirePhotos(d, sh, 'stock_movements', photoRow);
   wireReports(d, sh, made ? 'feed_batches_made' : 'stock_movements', made || m);
 }
 

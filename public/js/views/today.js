@@ -7,8 +7,10 @@ import { today, formatNumber, formatDate, formatDay } from '../format.js';
 import { roleOn, isAdmin } from '../auth.js';
 import { can } from '../../shared/tables.js';
 import { careDue, birthsToRegister, isActiveBatch, isPresent, addDays, growthCheck } from '../../shared/livestock.js';
-import { feedingToday, openBags, bagState, feedControl } from '../../shared/stock.js';
+import { feedingToday, openBags, bagState, feedControl, feedGroups, shareFeed } from '../../shared/stock.js';
 import { newRecord } from '../ui/record.js';
+import { fieldHtml } from '../ui/fields.js';
+import { mutate, uuid } from '../sync.js';
 import { addPhotos } from '../ui/photos.js';
 import { ui } from './animals.js';
 import { controlFarms } from './stock.js';
@@ -160,6 +162,7 @@ export function todayView(d, content) {
       ${control !== null ? `<a class="card row" href="#/control" style="margin:8px 0 4px">${icon('check')}<span class="label"><b style="font-weight:650">${esc(t('control.screen'))}</b><small>${esc(t('control.screenHint'))}</small></span>${control ? `<span class="status refused">${esc(t('control.alerts', { n: control }))}</span>` : ''}${icon('chev')}</a>` : ''}
       <div class="group-title">${esc(t('today.feed'))}</div>
       ${feedRows.length ? `<div class="card rows feed-list">${feedRows.join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('today.noFeed'))}</p>`}
+      ${canFeed && feedGroups(d, farm.id, day).length > 1 ? `<button class="btn block" data-group-feed="${esc(farm.id)}" style="margin-top:8px">${icon('box')} ${esc(t('group.open'))}</button>` : ''}
       ${todo.length ? `<div class="group-title">${esc(t('herd.toDo'))}</div><div class="card rows">${todo.join('')}</div>` : ''}
       ${farmWorkHtml(d, farm, day)}`;
   });
@@ -182,6 +185,7 @@ export function todayView(d, content) {
         else harvestSheet(d, farmId);
       })
   );
+  $$('[data-group-feed]', content).forEach((b) => (b.onclick = () => groupFeedSheet(d, b.dataset.groupFeed)));
   $$('[data-feed]', content).forEach(
     (b) =>
       (b.onclick = () => {
@@ -191,30 +195,21 @@ export function todayView(d, content) {
   );
 }
 
-// Giving feed: the product, the kilos (the rest of today's ration), the number of the
-// bag it comes from, the photo of the bag on the scale and the photo of the feeders.
-// The time and, when the phone allows it, the position are kept with it.
-export function feedSheet(d, target, row) {
-  const day = today();
-  const farmId = row.farm_id;
-  const f = feedingToday(d, farmId, day).find((x) => x.row.id === row.id);
-  const left = f ? Math.max(0, Math.round((f.ration.kg - f.given) * 100) / 100) : null;
-  const bags = openBags(d, farmId, day).sort((a, b) => (b.feed_id === f?.ration.feedId) - (a.feed_id === f?.ration.feedId) || a.bag_number - b.bag_number);
-  const held = { scale: null, feeders: null };
-  let position = null;
-  navigator.geolocation?.getCurrentPosition(
-    (p) => (position = p.coords),
-    () => {},
-    { enableHighAccuracy: true, timeout: 15000, maximumAge: 300000 }
-  );
-  const bagSelect = bags.length
+// The numbered bags open on a farm, and the photo pair of a feed exit: the bag (or the
+// bucket) on the scale and the feeders. Shared by giving feed to one batch and to several.
+function bagSelectHtml(d, bags) {
+  return bags.length
     ? `<label class="field"><span>${esc(t('feed.bag'))}</span><select class="input" name="bag_number"><option value="">${esc(t('feed.chooseBag'))}</option>${bags
         .map((b) => `<option value="${b.bag_number}">${esc(t('feed.bagOption', { n: b.bag_number, feed: d.byId.items.get(b.feed_id)?.name || '', left: formatNumber(bagState(d, b).left) }))}</option>`)
         .join('')}</select><small class="hint">${esc(t('feed.bagHint'))}</small></label>`
     : `<div class="callout" style="margin-bottom:14px">${esc(t('feed.noBags'))}</div>`;
-  const tile = (kind) =>
-    `<label class="tile add photo-slot" data-kind="${kind}">${icon('camera')}<span>${esc(t(`feed.photo.${kind}`))}</span><input type="file" accept="image/*" capture="environment" class="hidden" data-photo="${kind}"></label>`;
-  const showHeld = (sh) => {
+}
+const photoTile = (kind) =>
+  `<label class="tile add photo-slot" data-kind="${kind}">${icon('camera')}<span>${esc(t(`feed.photo.${kind}`))}</span><input type="file" accept="image/*" capture="environment" class="hidden" data-photo="${kind}"></label>`;
+const photoPairHtml = (hint) =>
+  `<div class="group-title" style="margin-top:0">${esc(t('feed.photos'))}</div><div class="files photo-pair">${photoTile('scale')}${photoTile('feeders')}</div><p class="hint" style="margin:6px 4px 14px">${esc(hint)}</p>`;
+function wirePhotoPair(sh, held) {
+  const show = () => {
     for (const kind of Object.keys(held)) {
       const slot = $(`[data-kind=${kind}]`, sh);
       slot.classList.toggle('done', !!held[kind]);
@@ -227,43 +222,151 @@ export function feedSheet(d, target, row) {
       }
     }
   };
+  $$('[data-photo]', sh).forEach(
+    (inp) =>
+      (inp.onchange = () => {
+        held[inp.dataset.photo] = inp.files[0] || held[inp.dataset.photo];
+        inp.value = '';
+        $('.form-error', sh)?.classList.add('hidden');
+        show();
+      })
+  );
+  show();
+}
+// Where the phone is, when it allows it (asked when the sheet opens).
+function watchPosition() {
+  const at = { coords: null };
+  navigator.geolocation?.getCurrentPosition(
+    (p) => (at.coords = p.coords),
+    () => {},
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 300000 }
+  );
+  return at;
+}
+// The proof of a feed exit: a bag when a numbered bag of that feed is open, both photos,
+// the time on the phone and the place.
+function feedProof(form, r, bags, held, at) {
+  if (bags.some((b) => b.feed_id === r.item_id) && !form.bag_number) throw Object.assign(new Error('bag'), { code: 'bag_required' });
+  if (!held.scale || !held.feeders) throw Object.assign(new Error('photos'), { code: 'photos_required' });
+  r.bag_number = form.bag_number ? Number(form.bag_number) : null;
+  r.captured_at = Date.now();
+  if (at.coords) Object.assign(r, { gps_lat: at.coords.latitude, gps_lng: at.coords.longitude, gps_accuracy: at.coords.accuracy ?? null });
+}
+async function addPhotoPair(id, farmId, held) {
+  const rec = { id, farm_id: farmId };
+  await addPhotos('stock_movements', rec, [held.scale], null, { kind: 'scale' });
+  await addPhotos('stock_movements', rec, [held.feeders], null, { kind: 'feeders' });
+}
+
+// Giving feed: the product, the kilos (the rest of today's ration), the number of the
+// bag it comes from, the photo of the bag on the scale and the photo of the feeders.
+// The time and, when the phone allows it, the position are kept with it.
+export function feedSheet(d, target, row) {
+  const day = today();
+  const farmId = row.farm_id;
+  const f = feedingToday(d, farmId, day).find((x) => x.row.id === row.id);
+  const left = f ? Math.max(0, Math.round((f.ration.kg - f.given) * 100) / 100) : null;
+  const bags = openBags(d, farmId, day).sort((a, b) => (b.feed_id === f?.ration.feedId) - (a.feed_id === f?.ration.feedId) || a.bag_number - b.bag_number);
+  const held = { scale: null, feeders: null };
+  const at = watchPosition();
   newRecord(d, {
     table: 'stock_movements',
     farmId,
     title: t('feed.title', { name: nameOf(target, row) }),
-    intro: `${f ? `<p class="hint" style="margin-top:-8px">${esc(t('feed.ration', { kg: formatNumber(f.ration.kg), given: formatNumber(f.given) }))}</p>` : ''}${bagSelect}`,
+    intro: `${f ? `<p class="hint" style="margin-top:-8px">${esc(t('feed.ration', { kg: formatNumber(f.ration.kg), given: formatNumber(f.given) }))}</p>` : ''}${bagSelectHtml(d, bags)}`,
     fields: [
       ['item_id', { required: true, label: t('feed.product'), value: f?.ration.feedId || bags[0]?.feed_id || null, filter: (i) => i.type === 'feed' }],
       ['quantity', { label: t('feed.kilos'), value: left || null }],
       ['note'],
     ],
     fixed: { type: 'exit', date: day, unit_id: null, [target === 'batches' ? 'batch_id' : 'animal_id']: row.id },
-    extra: `<div class="group-title" style="margin-top:0">${esc(t('feed.photos'))}</div><div class="files photo-pair">${tile('scale')}${tile('feeders')}</div><p class="hint" style="margin:6px 4px 14px">${esc(t('feed.photosHint'))}</p>`,
+    extra: photoPairHtml(t('feed.photosHint')),
     saved: t('feed.saved'),
+    mount: (sh) => wirePhotoPair(sh, held),
+    prepare: (form, r) => {
+      feedProof(form, r, bags, held, at);
+      return held;
+    },
+    after: (id, r, photos) => addPhotoPair(id, farmId, photos),
+  });
+}
+
+// Feed (a ground mix, often) given at once to several batches and animals: the kilos
+// weighed once, the lines that ate from it, the two photos once. One exit per batch or
+// animal, sharing a group id, so rations, costs and margins stay right for each.
+export function groupFeedSheet(d, farmId) {
+  const day = today();
+  const groups = feedGroups(d, farmId, day);
+  const bags = openBags(d, farmId, day).sort((a, b) => a.bag_number - b.bag_number);
+  const feeds = d.rows.items.filter((i) => i.farm_id === farmId && i.type === 'feed');
+  const usual = feeds.find((i) => /m[ée]lange|broy/i.test(i.name)) || null;
+  const held = { scale: null, feeders: null };
+  const at = watchPosition();
+  const chosen = new Set();
+  const members = () => groups.filter((g) => chosen.has(g.key)).flatMap((g) => g.members);
+  const num = (v) => Number(String(v ?? '').replace(',', '.').replace(/\s/g, ''));
+  const preview = (sh) => {
+    const kg = num($('[name=quantity]', sh).value);
+    const shares = kg > 0 ? shareFeed(members(), kg) : [];
+    for (const g of groups) {
+      const part = shares.filter((x) => g.members.some((m) => m.row.id === x.row.id)).reduce((n, x) => n + x.kg, 0);
+      $(`[data-share="${g.key}"]`, sh).textContent = chosen.has(g.key) && kg > 0 ? t('stock.kg', { n: formatNumber(Math.round(part * 100) / 100) }) : '';
+    }
+    const byRation = members().length > 0 && members().every((m) => m.ration > 0);
+    $('[data-how]', sh).textContent = chosen.size ? t(byRation ? 'group.byRation' : 'group.byHeads') : '';
+  };
+  const line = (g) => {
+    const heads = g.members.reduce((n, m) => n + m.heads, 0);
+    const ration = g.members.every((m) => m.ration > 0) ? g.members.reduce((n, m) => n + m.ration, 0) : null;
+    const sub = [g.members[0].target === 'animals' ? t('group.animals', { n: heads }) : t('group.heads', { n: heads }), ration ? t('group.ration', { kg: formatNumber(Math.round(ration * 100) / 100) }) : t('group.noRation')];
+    return `<label class="row check-row"><input type="checkbox" data-pick="${esc(g.key)}"><span class="label">${esc(g.name)}<small>${esc(sub.join(' · '))}</small></span><span class="value" data-share="${esc(g.key)}"></span></label>`;
+  };
+  newRecord(d, {
+    table: 'stock_movements',
+    farmId,
+    title: t('group.title'),
+    intro: `<p class="hint" style="margin-top:-8px">${esc(t('group.explain'))}</p>${bagSelectHtml(d, bags)}`,
+    fields: [
+      ['item_id', { required: true, label: t('feed.product'), value: usual?.id || null, filter: (i) => i.type === 'feed' }],
+      ['quantity', { label: t('group.kilos'), hint: t('group.kilosHint') }],
+    ],
+    fixed: { type: 'exit', date: day, unit_id: null },
+    extra: `<div class="group-title" style="margin-top:0">${esc(t('group.who'))}</div>
+      ${groups.length ? `<div class="card rows" data-picks>${groups.map(line).join('')}</div>` : `<p class="hint">${esc(t('group.nobody'))}</p>`}
+      <p class="hint" data-how style="margin:6px 4px 14px"></p>
+      ${photoPairHtml(t('group.photosHint'))}
+      ${fieldHtml(d, 'stock_movements', 'note', null, farmId)}`,
+    saved: t('group.saved'),
     mount: (sh) => {
-      $$('[data-photo]', sh).forEach(
-        (inp) =>
-          (inp.onchange = () => {
-            held[inp.dataset.photo] = inp.files[0] || held[inp.dataset.photo];
-            inp.value = '';
-            $('.form-error', sh)?.classList.add('hidden');
-            showHeld(sh);
-          })
-      );
-      showHeld(sh);
+      wirePhotoPair(sh, held);
+      $$('[data-pick]', sh).forEach((c) => {
+        c.checked = chosen.has(c.dataset.pick);
+        c.onchange = () => {
+          c.checked ? chosen.add(c.dataset.pick) : chosen.delete(c.dataset.pick);
+          preview(sh);
+        };
+      });
+      $('[name=quantity]', sh).addEventListener('input', () => preview(sh));
+      preview(sh);
     },
     prepare: (form, r) => {
-      if (bags.length && !form.bag_number) throw Object.assign(new Error('bag'), { code: 'bag_required' });
-      if (!held.scale || !held.feeders) throw Object.assign(new Error('photos'), { code: 'photos_required' });
-      r.bag_number = form.bag_number ? Number(form.bag_number) : null;
-      r.captured_at = Date.now();
-      if (position) Object.assign(r, { gps_lat: position.latitude, gps_lng: position.longitude, gps_accuracy: position.accuracy ?? null });
-      return { ...held };
+      if (!chosen.size) throw Object.assign(new Error('nobody'), { code: 'group_nobody' });
+      feedProof(form, r, bags, held, at);
+      if (String(form.note || '').trim()) r.note = String(form.note).trim().slice(0, 500);
+      r.group_id = uuid();
+      return { held, shares: shareFeed(members(), r.quantity).filter((x) => x.kg > 0) };
     },
-    after: async (id, r, photos) => {
-      const rec = { id, farm_id: farmId };
-      await addPhotos('stock_movements', rec, [photos.scale], null, { kind: 'scale' });
-      await addPhotos('stock_movements', rec, [photos.feeders], null, { kind: 'feeders' });
+    summary: (r, p) => p.shares.map((x) => [nameOf(x.target, x.row), t('stock.kg', { n: formatNumber(x.kg) })]),
+    // The first share is the row saved by the sheet (with the photos), the others follow.
+    before: (r, p) => {
+      const [first] = p.shares;
+      r.quantity = first.kg;
+      r[first.target === 'batches' ? 'batch_id' : 'animal_id'] = first.row.id;
+    },
+    after: async (id, r, p) => {
+      await addPhotoPair(id, farmId, p.held);
+      const { batch_id, animal_id, quantity, ...base } = r;
+      for (const x of p.shares.slice(1)) await mutate('stock_movements', uuid(), { ...base, quantity: x.kg, [x.target === 'batches' ? 'batch_id' : 'animal_id']: x.row.id });
     },
   });
 }
