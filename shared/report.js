@@ -5,7 +5,7 @@
 //
 // `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
 
-import { addDays, daysBetween, headcount, housingOf, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto, layingCheck, broodState, mortalityCheck, deathsWithoutPhoto, brokenCheck } from './livestock.js';
+import { addDays, daysBetween, headcount, housingOf, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto, layingCheck, broodState, mortalityCheck, deathsWithoutPhoto, brokenCheck, entryChecks } from './livestock.js';
 import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit, eggItem, tripAlerts, LATE_ENTRY_DAYS } from './stock.js';
 import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold, ownerAdvances, dueDates } from './money.js';
 import { cycleState, rainBetween, fuelStock, pumpings, fuelControl, labourByActivity, workerState } from './fieldwork.js';
@@ -299,6 +299,28 @@ export function herdSummary(d, farmId, from, to) {
 // ---------- the alerts ----------
 
 // Everything that needs the owner's eye, as { level, text, href } lines.
+// Animal records to check, as alert lines: one line per animal, except the long lists
+// (no birth date, no purchase price or date) grouped in one line each.
+export function entryAlerts(d, farm, t) {
+  const out = [];
+  const checks = entryChecks(d, farm.id);
+  const href = (a) => `#/animal/${a.id}`;
+  for (const c of checks) {
+    const name = c.animal.tag;
+    if (c.kind === 'origin_mother') out.push({ level: 'warn', href: href(c.animal), text: t('report.a.entry.originMother', { name, mother: c.mother.tag }) });
+    else if (c.kind === 'twins_origin') out.push({ level: 'warn', href: href(c.animal), text: t('report.a.entry.twinsOrigin', { name, others: c.others.map((a) => a.tag).join(', ') }) });
+    else if (c.kind === 'before_mother') out.push({ level: 'warn', href: href(c.animal), text: t('report.a.entry.beforeMother', { name, mother: c.mother.tag, date: fmtDate(c.animal.birth_date), arrived: fmtDate(c.date) }) });
+    else if (c.kind === 'mother_young') out.push({ level: 'warn', href: href(c.animal), text: t('report.a.entry.motherYoung', { name, mother: c.mother.tag, age: c.age }) });
+  }
+  const group = (kind, key) => {
+    const list = checks.filter((c) => c.kind === kind).map((c) => c.animal);
+    if (list.length) out.push({ level: 'warn', href: list.length === 1 ? href(list[0]) : '#/animals', text: t(key, { n: list.length, names: list.map((a) => a.tag).join(', ') }) });
+  };
+  group('no_birth_date', 'report.a.entry.noBirthDate');
+  group('no_purchase', 'report.a.entry.noPurchase');
+  return out;
+}
+
 export function alertsOf(d, farm, day, t) {
   const out = [];
   const add = (text, href = null, level = 'bad') => out.push({ level, text, href });
@@ -344,6 +366,8 @@ export function alertsOf(d, farm, day, t) {
   }
   // A housing holding more heads than its capacity (heat, pecking, disease spread).
   for (const o of overCapacity(d, farm.id)) add(t('report.a.overCapacity', { name: o.plot.name, n: fmtNumber(o.heads), max: fmtNumber(o.plot.capacity_heads) }), '#/sites', 'warn');
+  // Animal records that look wrong (origin, birth date, purchase): the owner corrects them.
+  for (const a of entryAlerts(d, farm, t)) out.push(a);
   if (toWeigh.length) add(t('report.a.toWeigh', { n: toWeigh.length, names: toWeigh.join(', ') }), '#/animals', 'warn');
   for (const e of rowsOf(d, 'livestock_events', farm.id).filter((x) => x.date > addDays(day, -7) && x.disease_id && d.byId.diseases?.get(x.disease_id)?.alert))
     add(t('report.a.disease', { name: d.byId.diseases.get(e.disease_id).name, date: fmtDate(e.date) }), null);

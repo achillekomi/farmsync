@@ -145,6 +145,7 @@ export const fr = {
   'control.ownerOnly': 'Réservé au propriétaire',
   'control.toCheck': 'À vérifier (4 dernières semaines)',
   'control.nothing': 'Rien d’anormal.',
+  'control.entries': 'Saisies à vérifier',
   'control.count': 'Compter le stock',
 
   'bags.title': 'Sacs numérotés',
@@ -474,6 +475,7 @@ export const en = {
   'control.ownerOnly': 'For the owner only',
   'control.toCheck': 'To check (last 4 weeks)',
   'control.nothing': 'Nothing unusual.',
+  'control.entries': 'Records to check',
   'control.count': 'Count the stock',
 
   'bags.title': 'Numbered bags',

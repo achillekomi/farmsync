@@ -586,3 +586,53 @@ export const lastHeadcount = (d, batch) =>
   eventsOf(d, 'batches', batch.id)
     .filter((e) => e.type === 'headcount')
     .sort((a, b) => b.date.localeCompare(a.date))[0] || null;
+
+// ---------- entries to check ----------
+
+// The day an animal came to the farm, when the record says it: its birth for one born
+// here, its purchase date for one bought. Null when unknown.
+const arrivedOn = (a) => (a.origin === 'born_here' ? a.birth_date || null : a.origin === 'bought' ? a.purchase_date || null : null);
+
+// Animal records that look wrong and skew the alerts or the margins, for the owner:
+// - origin_mother: bought or a gift, but its mother is on the farm and it was born
+//   after she arrived (so born here; a bought animal's earlier care counts as done);
+// - twins_origin: young of the same mother born the same day, with different origins;
+// - no_birth_date: no birth date, so no care of the health plan can be planned;
+// - no_purchase: bought with no price or no purchase date (the margins miss it);
+// - before_mother: born here before its mother arrived on the farm;
+// - mother_young: its mother was too young (or not born) when it was born.
+// Returns [{ kind, animal, ... }] for the animals present on the farm, sorted by tag.
+export function entryChecks(d, farmId) {
+  const animals = d.rows.animals.filter((a) => a.farm_id === farmId && isPresent(d, a)).sort((a, b) => a.tag.localeCompare(b.tag));
+  const out = [];
+  const flagged = new Set();
+  for (const a of animals) {
+    const mother = a.mother_id ? d.byId.animals.get(a.mother_id) : null;
+    const motherIn = mother && mother.farm_id === farmId ? arrivedOn(mother) : null;
+    if (mother && mother.farm_id === farmId && a.origin !== 'born_here' && !(a.birth_date && motherIn && a.birth_date < motherIn)) {
+      out.push({ kind: 'origin_mother', animal: a, mother });
+      flagged.add(a.id);
+    }
+    if (!a.birth_date) out.push({ kind: 'no_birth_date', animal: a });
+    if (a.origin === 'bought' && (!a.purchase_cost || !a.purchase_date)) out.push({ kind: 'no_purchase', animal: a });
+    if (mother && a.birth_date) {
+      if (a.origin === 'born_here' && motherIn && a.birth_date < motherIn) out.push({ kind: 'before_mother', animal: a, mother, date: motherIn });
+      const sp = d.byId.species?.get(a.species_id);
+      const min = Math.max(sp?.breeding_age_days || 0, sp?.gestation_days || 0);
+      const age = mother.birth_date ? daysBetween(mother.birth_date, a.birth_date) : null;
+      if (age !== null && age < min) out.push({ kind: 'mother_young', animal: a, mother, age });
+    }
+  }
+  // Twins with different origins, once per litter, unless already flagged above.
+  const litters = new Map();
+  for (const a of animals.filter((x) => x.mother_id && x.birth_date)) {
+    const k = `${a.mother_id}|${a.birth_date}`;
+    litters.set(k, [...(litters.get(k) || []), a]);
+  }
+  for (const young of litters.values()) {
+    if (new Set(young.map((a) => a.origin)).size < 2 || young.some((a) => flagged.has(a.id))) continue;
+    const odd = young.find((a) => a.origin !== 'born_here') || young[0];
+    out.push({ kind: 'twins_origin', animal: odd, others: young.filter((a) => a !== odd) });
+  }
+  return out;
+}

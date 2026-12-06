@@ -16,9 +16,18 @@ import { feedControl, bagsOf, bagState, handoverPlan, nextBagNumber, BAG_KG } fr
 import { controlFarms, movementSheet, movementDetail, qtyText } from './stock.js';
 import { controlSheet, eventDetail, eggDetail } from './herd.js';
 import { ui } from './animals.js';
+import { entryAlerts } from '../../shared/report.js';
 
 // Four weeks back: last Saturday's control and anything left from the ones before.
 const SINCE_DAYS = 28;
+
+// Animal records that look wrong (origin, birth date, purchase), each opening the record.
+function entriesBlock(d, farm) {
+  const list = entryAlerts(d, farm, t);
+  if (!list.length) return '';
+  return `<div class="group-title">${esc(t('control.entries'))}</div>
+    <div class="card rows" data-entries>${list.map((a) => `<a class="row" href="${esc(a.href)}"><span class="label">${icon('alert')} ${esc(a.text)}</span>${icon('chev')}</a>`).join('')}</div>`;
+}
 
 export function controlView(d, content) {
   setChrome({ title: t('control.screen'), back: true });
@@ -41,6 +50,7 @@ export function controlView(d, content) {
         </div>
         <div class="group-title">${esc(t('control.toCheck'))}</div>
         ${alerts.length ? `<div class="card rows">${alerts.map((a, i) => alertRow(d, a, `${farm.id}:${i}`)).join('')}</div>` : `<div class="callout">${esc(t('control.nothing'))}</div>`}
+        ${entriesBlock(d, farm)}
         <div class="group-title">${esc(t('bags.title'))}</div>
         ${bags.length ? `<div class="card rows">${bags.map((b) => bagRow(d, b)).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('bags.none'))}</p>`}`;
     })
