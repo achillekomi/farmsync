@@ -290,6 +290,7 @@ fieldset[disabled] .input { opacity: .75; }
 /* ---------- livestock ---------- */
 h2.section { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--primary); margin: 22px 4px 0; font-weight: 750; }
 h2.section:first-of-type { margin-top: 8px; }
+h2.section small.sub { text-transform: none; letter-spacing: 0; color: var(--ink-2); font-weight: 600; margin-left: 6px; }
 .stat b.small { font-size: 16px; line-height: 1.25; overflow-wrap: anywhere; }
 .row .value small { display: block; font-size: 12px; }
 .row .value small.late, .row .label small.late, small.late { color: var(--danger); font-weight: 600; }

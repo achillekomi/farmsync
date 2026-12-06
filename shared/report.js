@@ -5,7 +5,7 @@
 //
 // `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
 
-import { addDays, daysBetween, headcount, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto, layingCheck, broodState, mortalityCheck, deathsWithoutPhoto, brokenCheck } from './livestock.js';
+import { addDays, daysBetween, headcount, housingOf, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto, layingCheck, broodState, mortalityCheck, deathsWithoutPhoto, brokenCheck } from './livestock.js';
 import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit, eggItem, tripAlerts, LATE_ENTRY_DAYS } from './stock.js';
 import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold, ownerAdvances } from './money.js';
 import { cycleState, rainBetween, fuelStock, pumpings, fuelControl, labourByActivity } from './fieldwork.js';
@@ -177,6 +177,31 @@ export function recordMoney(d, target, row, day) {
   return { purchase, feed: Math.round(feed), care, other, cost, perHead: heads ? Math.round(cost / heads) : null, sold, headsSold: sales.reduce((n, s) => n + headsSold(s), 0), result: sold - cost };
 }
 export const batchMoney = (d, batch, day) => recordMoney(d, 'batches', batch, day);
+
+// Site by site, between `from` and `to`: what the batches and animals cost (purchase,
+// feed, care, other spending for them) and brought in (sales), put on the site of the
+// housing they were in on `to`. Shared costs (water, wages, fixed charges) are not split.
+// [{ site (null: no site), purchase, feed, care, other, cost, sold, result }], main site first.
+export function siteMoney(d, farmId, from, to) {
+  const before = addDays(from, -1);
+  const sites = rowsOf(d, 'sites', farmId);
+  const out = new Map([...sites.map((s) => [s.id, { site: s }]), ['', { site: null }]]);
+  for (const v of out.values()) Object.assign(v, { purchase: 0, feed: 0, care: 0, other: 0, cost: 0, sold: 0 });
+  for (const target of ['batches', 'animals'])
+    for (const r of rowsOf(d, target, farmId)) {
+      const a = recordMoney(d, target, r, to);
+      const b = recordMoney(d, target, r, before);
+      if (a.cost === b.cost && a.sold === b.sold) continue;
+      const siteId = d.byId.plots?.get(housingOf(d, target, r, to))?.site_id;
+      const s = out.get(out.has(siteId) ? siteId : '');
+      for (const k of ['purchase', 'feed', 'care', 'other', 'cost', 'sold']) s[k] += a[k] - b[k];
+    }
+  const main = (x) => (x.site?.id.startsWith('site-main-') ? 1 : 0);
+  return [...out.values()]
+    .filter((x) => x.site || x.cost || x.sold)
+    .map((x) => ({ ...x, result: x.sold - x.cost }))
+    .sort((a, b) => !a.site - !b.site || main(b) - main(a) || (a.site?.name || '').localeCompare(b.site?.name || ''));
+}
 
 // "Ready to sell": the target age is reached, or keeping the animals one more day costs
 // more feed than the weight they gain is worth (gain per day × price per kg live).

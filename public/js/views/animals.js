@@ -9,7 +9,7 @@ import { isAdmin, roleOn } from '../auth.js';
 import { can, ENUMS, isHousing } from '../../shared/tables.js';
 import { siteOf } from '../../shared/sites.js';
 import {
-  headcount, animalStatus, stageAt, careDue, birthsToRegister, isActiveBatch, nextTag, lineColour, deathsSince, outsideFathers,
+  headcount, animalStatus, stageAt, careDue, birthsToRegister, isActiveBatch, nextTag, lineColour, deathsSince, outsideFathers, housingOf,
 } from '../../shared/livestock.js';
 import { animalPicker } from '../ui/animal-pick.js';
 import { newRecord } from '../ui/record.js';
@@ -19,6 +19,8 @@ import { matingSheet } from './breeding.js';
 import { broodFarms } from './broods.js';
 import { vetFarms } from './vet.js';
 import { canScan, scanSheet } from './labels.js';
+
+const isMain = (site) => (site.id.startsWith('site-main-') ? 1 : 0);
 
 export const ui = { all: false, farm: null, site: null, fromList: false };
 
@@ -64,7 +66,8 @@ export function animalsView(d, content, rerender) {
   const day = today();
   const farmIds = new Set(farms.map((f) => f.id));
   // Sites of the farms shown: a chip each when there are several, to see one site only.
-  const sites = d.rows.sites.filter((x) => farmIds.has(x.farm_id)).sort((a, b) => a.name.localeCompare(b.name));
+  // The main site first (the one every farm got), then the others by name.
+  const sites = d.rows.sites.filter((x) => farmIds.has(x.farm_id)).sort((a, b) => isMain(b) - isMain(a) || a.name.localeCompare(b.name));
   if (ui.site && !sites.some((x) => x.id === ui.site)) ui.site = null;
   const onSite = (target, r) => !ui.site || siteOf(d, target, r) === ui.site;
   const batches = d.rows.batches.filter((b) => farmIds.has(b.farm_id) && (ui.all || isActiveBatch(b)) && onSite('batches', b));
@@ -112,6 +115,8 @@ export function animalsView(d, content, rerender) {
       if (colour) meta.push(`<span>${esc(t('herd.line', { colour: rowName(d, 'collar_colours', d.byId.collar_colours.get(colour)) }))}</span>`);
       if (status !== 'present') meta.push(`<span class="late">${esc(t(`enum.${status}`))}</span>`);
     }
+    const housing = d.byId.plots.get(housingOf(d, target, row));
+    if (housing) meta.push(`<span>${esc(housing.name)}</span>`);
     if (many) meta.push(`<span>${icon('farm')}${esc(d.farmMap.get(row.farm_id)?.name || '')}</span>`);
     for (const a of att) meta.push(`<span class="${a.level === 'bad' ? 'late' : 'warn'}">${icon('alert')}${esc(a.text)}</span>`);
     const title = target === 'batches' ? row.code : row.tag;
@@ -120,30 +125,42 @@ export function animalsView(d, content, rerender) {
       ${d.pending.has(row.id) ? `<span class="unsent" title="${esc(t('common.notSent'))}"></span>` : ''}${icon('chev')}</a>`;
   };
 
-  // Group → species → batches then animals.
-  const species = new Map();
-  for (const r of [...batches.map((b) => ['batches', b]), ...animals.map((a) => ['animals', a])]) {
-    const sp = d.byId.species.get(r[1].species_id);
-    const key = sp?.id || '?';
-    if (!species.has(key)) species.set(key, { sp, list: [] });
-    species.get(key).list.push(r);
-  }
-  const groups = ENUMS.species_group
-    .map((g) => [g, [...species.values()].filter((s) => (s.sp?.group_name || 'other') === g).sort((a, b) => (a.sp?.name || '').localeCompare(b.sp?.name || ''))])
-    .filter(([, list]) => list.length);
+  const all = [...batches.map((b) => ['batches', b]), ...animals.map((a) => ['animals', a])];
   const sortKey = ([target, r]) => (target === 'batches' ? `0${r.arrival_date}` : `1${r.tag}`);
-  const body = groups.length
-    ? groups
-        .map(
-          ([g, list]) => `<h2 class="section">${esc(t(`enum.${g}`))}</h2>${list
-            .map(
-              ({ sp, list: rows }) => `<div class="group-title">${esc(sp?.name || '?')} · ${esc(t('herd.count', { n: rows.length }))}</div>
-              <div class="list">${rows.sort((a, b) => sortKey(a).localeCompare(sortKey(b))).map(([target, r]) => item(target, r)).join('')}</div>`
-            )
-            .join('')}`
-        )
-        .join('')
-    : `<div class="empty">${icon('paw')}<strong>${esc(ui.all ? t('herd.noneAllTitle') : t('herd.noneTitle'))}</strong>${esc(canBatch || canAnimal ? t('herd.noneText') : '')}</div>`;
+  // Species of a list, by group then name, each with its batches then animals.
+  const bySpecies = (list) => {
+    const species = new Map();
+    for (const r of list) {
+      const sp = d.byId.species.get(r[1].species_id);
+      const key = sp?.id || '?';
+      if (!species.has(key)) species.set(key, { sp, list: [] });
+      species.get(key).list.push(r);
+    }
+    const order = (x) => ENUMS.species_group.indexOf(x.sp?.group_name || 'other');
+    return [...species.values()].sort((a, b) => order(a) - order(b) || (a.sp?.name || '').localeCompare(b.sp?.name || ''));
+  };
+  const speciesHtml = ({ sp, list: rows }) => `<div class="group-title">${esc(sp?.name || '?')} · ${esc(t('herd.count', { n: rows.length }))}</div>
+    <div class="list">${rows.sort((a, b) => sortKey(a).localeCompare(sortKey(b))).map(([target, r]) => item(target, r)).join('')}</div>`;
+  const heads = (list) => list.reduce((n, [target, r]) => n + (target === 'batches' ? Math.max(0, headcount(d, r)) : 1), 0);
+  let body;
+  if (!all.length) body = `<div class="empty">${icon('paw')}<strong>${esc(ui.all ? t('herd.noneAllTitle') : t('herd.noneTitle'))}</strong>${esc(canBatch || canAnimal ? t('herd.noneText') : '')}</div>`;
+  else if (sites.length > 1) {
+    // Several sites: site by site (the main one first), then species; those in no
+    // housing last.
+    const ofSite = new Map(sites.map((x) => [x.id, []]));
+    const loose = [];
+    for (const r of all) (ofSite.get(siteOf(d, r[0], r[1])) || loose).push(r);
+    const block = (title, list) => `<h2 class="section">${esc(title)} <small class="sub">${esc(t('sites.heads', { n: formatNumber(heads(list)) }))}</small></h2>${bySpecies(list).map(speciesHtml).join('')}`;
+    body = [...sites.filter((x) => ofSite.get(x.id).length).map((x) => block(x.name, ofSite.get(x.id))), loose.length ? block(t('sites.loose'), loose) : ''].join('');
+  } else {
+    // One site: group (poultry, pigs…) → species.
+    const species = bySpecies(all);
+    body = ENUMS.species_group
+      .map((g) => [g, species.filter((x) => (x.sp?.group_name || 'other') === g)])
+      .filter(([, list]) => list.length)
+      .map(([g, list]) => `<h2 class="section">${esc(t(`enum.${g}`))}</h2>${list.map(speciesHtml).join('')}`)
+      .join('');
+  }
   // Labels with QR codes to print for the collars.
   const labels = animals.length || batches.length
     ? `<a class="card row" href="#/labels" data-labels style="margin-bottom:12px">${icon('tag')}<span class="label"><b style="font-weight:650">${esc(t('qr.labels'))}</b><small>${esc(t('qr.labelsShort'))}</small></span>${icon('chev')}</a>`

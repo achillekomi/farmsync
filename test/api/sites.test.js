@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { env, admin, person, push, mut, uuid, farmTeam, speciesId, batch, animal } from './helpers.js';
 import { housingOf } from '../../shared/livestock.js';
 import { housingReport, overCapacity, siteOf } from '../../shared/sites.js';
-import { alertsOf } from '../../shared/report.js';
+import { alertsOf, siteMoney } from '../../shared/report.js';
 import { translator } from '../../src/cron.js';
 import { SYNCED_TABLES } from '../../shared/tables.js';
 
@@ -114,5 +114,29 @@ describe('sites and housings', () => {
     const farm = { id: 'F', name: 'Ferme', laying_alert_threshold: 0.6 };
     const alerts = alertsOf(d, farm, '2026-11-30', translator('fr'));
     expect(alerts.some((x) => x.text.includes('Enclos : 3 têtes pour 2 places'))).toBe(true);
+  });
+
+  it('the month site by site: what each site’s livestock cost and brought in', () => {
+    const rows = Object.fromEntries(SYNCED_TABLES.map((x) => [x, []]));
+    rows.sites = [
+      { id: 'site-main-F', farm_id: 'F', name: 'Site principal' },
+      { id: 'N', farm_id: 'F', name: 'Site nord' },
+    ];
+    rows.plots = [
+      { id: 'P1', farm_id: 'F', name: 'Poulailler 1', kind: 'henhouse', site_id: 'site-main-F' },
+      { id: 'E1', farm_id: 'F', name: 'Enclos', kind: 'pen', site_id: 'N' },
+    ];
+    rows.batches = [
+      { id: 'L', farm_id: 'F', code: 'PO-1', species_id: 'sp', arrival_date: '2026-12-02', initial_headcount: 100, purchase_cost: 50000, plot_id: 'P1', status: 'active' },
+      { id: 'OLD', farm_id: 'F', code: 'PO-0', species_id: 'sp', arrival_date: '2026-10-01', initial_headcount: 50, purchase_cost: 20000, plot_id: 'P1', status: 'active' },
+    ];
+    rows.animals = [{ id: 'A1', farm_id: 'F', tag: 'C26-01', species_id: 'g', sex: 'female', status: 'present', origin: 'born_here', plot_id: 'E1' }];
+    rows.sales = [{ id: 's1', farm_id: 'F', animal_id: 'A1', date: '2026-12-04', item_id: 'i', quantity: 1, unit_price: 35000, paid_now: 35000 }];
+    const d = { rows, byId: Object.fromEntries(Object.entries(rows).map(([k, v]) => [k, new Map(v.map((r) => [r.id, r]))])) };
+    const list = siteMoney(d, 'F', '2026-12-01', '2026-12-06');
+    expect(list.map((x) => x.site.name)).toEqual(['Site principal', 'Site nord']);
+    // The batch bought in October counts in October, not in this month.
+    expect(list[0]).toMatchObject({ purchase: 50000, cost: 50000, sold: 0, result: -50000 });
+    expect(list[1]).toMatchObject({ cost: 0, sold: 35000, result: 35000 });
   });
 });

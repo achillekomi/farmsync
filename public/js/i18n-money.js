@@ -4,7 +4,7 @@
 // machine-translated).
 
 export const fr = {
-  'nav.money': 'Argent',
+  'nav.money': 'Finances',
   'account.farms': 'Fermes et réglages',
   'account.farmsHint': 'Les fermes, les catalogues, les personnes',
 
@@ -179,10 +179,15 @@ export const fr = {
   'adv.investment': 'Investissement',
   'err.already_waived': 'Ce paiement est déjà marqué « pas à rembourser »',
   'err.target_expense': 'Seule une dépense pour les animaux peut être pour un lot ou un animal',
+  // Money site by site (06/12/2026)
+  'money.bySite': 'Par site, ce mois-ci',
+  'money.bySiteHint': 'Élevage de chaque site : achats, aliment, soins et autres dépenses, contre les ventes. L’eau, les salaires et les charges fixes restent pour toute la ferme.',
+  'money.siteLine': 'Dépenses {cost} · Ventes {sold}',
+  'nav.crops': 'Cultures',
 };
 
 export const en = {
-  'nav.money': 'Money',
+  'nav.money': 'Finances',
   'account.farms': 'Farms and settings',
   'account.farmsHint': 'Farms, catalogs, people',
 
@@ -357,4 +362,9 @@ export const en = {
   'adv.investment': 'Investment',
   'err.already_waived': 'This payment is already marked "not to pay back"',
   'err.target_expense': 'Only an expense for the animals can be for a batch or an animal',
+  // Money site by site (06/12/2026)
+  'money.bySite': 'By site, this month',
+  'money.bySiteHint': 'Livestock of each site: purchases, feed, care and other spending, against sales. Water, wages and fixed charges stay with the whole farm.',
+  'money.siteLine': 'Spent {cost} · Sales {sold}',
+  'nav.crops': 'Crops',
 };
