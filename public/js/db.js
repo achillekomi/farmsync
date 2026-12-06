@@ -100,6 +100,7 @@ export function resetData() {
   return tx([...DATA_STORES, 'blobs', 'meta'], 'readwrite', async (t) => {
     for (const s of [...DATA_STORES, 'blobs']) t.objectStore(s).clear();
     t.objectStore('meta').delete('cursor');
+    t.objectStore('meta').delete('skipped');
     t.objectStore('meta').delete('lastSync');
   });
 }
@@ -111,6 +112,7 @@ export function discardLocal() {
   return tx([...DATA_STORES, 'blobs', 'outbox', 'meta'], 'readwrite', (t) => {
     for (const s of [...DATA_STORES, 'blobs', 'outbox']) t.objectStore(s).clear();
     t.objectStore('meta').delete('cursor');
+    t.objectStore('meta').delete('skipped');
     t.objectStore('meta').delete('lastSync');
   });
 }
