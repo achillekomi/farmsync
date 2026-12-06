@@ -114,6 +114,40 @@ export function housingReport(d, farmId, from, to) {
   return { sites: out, loose: any ? loose : null };
 }
 
+// Water the animals need each day (litres): heads present × the species' litres per
+// head, by housing ('' : in no housing) and by site ('' : no site). An estimate: no meter.
+export function waterNeeds(d, farmId) {
+  const byHousing = new Map();
+  const add = (id, l) => byHousing.set(id || '', (byHousing.get(id || '') || 0) + l);
+  const per = (r) => d.byId.species?.get(r.species_id)?.water_l_per_head ?? 1;
+  for (const b of rowsOf(d, 'batches', farmId).filter(isActiveBatch)) add(housingOf(d, 'batches', b), Math.max(0, headcount(d, b)) * per(b));
+  for (const a of rowsOf(d, 'animals', farmId).filter((x) => isPresent(d, x))) add(housingOf(d, 'animals', a), per(a));
+  const bySite = new Map();
+  for (const [id, l] of byHousing) {
+    const site = d.byId.plots?.get(id)?.site_id || '';
+    bySite.set(site, (bySite.get(site) || 0) + l);
+  }
+  return { byHousing, bySite };
+}
+
+// How a cost shared by the whole farm is split between its sites: { siteId: part }
+// summing to 1. The staff: the owner's parts when he set some, else the water the
+// animals of each site need (more animals, more work); nothing to go by: equal parts.
+export function siteShares(d, farmId, { owner = true } = {}) {
+  const sites = rowsOf(d, 'sites', farmId);
+  if (!sites.length) return new Map();
+  const set = owner ? sites.filter((s) => s.labour_share > 0) : [];
+  let weights;
+  if (set.length) weights = sites.map((s) => [s.id, s.labour_share || 0]);
+  else {
+    const { bySite } = waterNeeds(d, farmId);
+    weights = sites.map((s) => [s.id, bySite.get(s.id) || 0]);
+    if (!weights.some(([, w]) => w > 0)) weights = sites.map((s) => [s.id, 1]);
+  }
+  const total = weights.reduce((n, [, w]) => n + w, 0);
+  return new Map(weights.map(([id, w]) => [id, w / total]));
+}
+
 // The site a batch or an animal is on today (null: no housing, or a housing with no site).
 export function siteOf(d, target, row) {
   const plot = d.byId.plots?.get(housingOf(d, target, row));

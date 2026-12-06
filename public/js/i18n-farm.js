@@ -395,6 +395,8 @@ export const fr = {
   'settings.plotsBySiteHint': 'Chaque site de la ferme avec ses logements et ses parcelles. Touchez le nom d’un site pour le renommer, le bouton + pour ajouter un site.',
   'settings.housingNotEmpty': 'Ce logement a encore {n} tête(s) : changez-les de logement avant de le supprimer',
   'settings.siteNotEmpty': 'Ce site a encore {n} parcelle(s) ou logement(s) : supprimez-les ou rangez-les dans un autre site d’abord',
+  'col.labour_share': 'Part du personnel (%)',
+  'hint.sites.labour_share': 'Vide : le coût du personnel est réparti selon les besoins des animaux de chaque site. Remplissez-le pour chaque site pour fixer vous-même les parts.',
 };
 
 export const en = {
@@ -787,4 +789,6 @@ export const en = {
   'settings.plotsBySiteHint': 'Each site of the farm with its housings and plots. Tap a site’s name to rename it, the + button to add a site.',
   'settings.housingNotEmpty': 'This housing still has {n} head(s): move them before deleting it',
   'settings.siteNotEmpty': 'This site still has {n} plot(s) or housing(s): delete them or put them in another site first',
+  'col.labour_share': 'Share of the staff (%)',
+  'hint.sites.labour_share': 'Empty: the staff’s cost is shared by the needs of each site’s animals. Fill it for each site to set the parts yourself.',
 };

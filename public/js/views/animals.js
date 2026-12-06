@@ -79,7 +79,7 @@ export function animalsView(d, content, rerender) {
     <button class="chip" data-find aria-label="${esc(t('herd.find'))}">${icon('search')}${esc(t('herd.findShort'))}</button>
     ${chip('present', t('herd.present'), !ui.all)}${chip('all', t('herd.all'), ui.all)}
     ${d.farms.length > 1 ? d.farms.map((f) => chip(`farm:${f.id}`, f.name, ui.farm === f.id)).join('') : ''}
-    ${sites.length > 1 ? sites.map((x) => chip(`site:${x.id}`, x.name, ui.site === x.id)).join('') : ''}</div>`;
+    ${sites.length > 1 ? chip('site:', t('sites.all'), !ui.site) + sites.map((x) => chip(`site:${x.id}`, x.name, ui.site === x.id)).join('') : ''}</div>`;
 
   // Sites and housings: heads, places and figures of each.
   const housings = d.rows.plots.some((p) => farmIds.has(p.farm_id) && isHousing(p))
@@ -180,7 +180,7 @@ export function animalsView(d, content, rerender) {
       else if (k === 'all') ui.all = true;
       else if (k.startsWith('site:')) {
         const id = k.slice(5);
-        ui.site = ui.site === id ? null : id;
+        ui.site = !id || ui.site === id ? null : id;
       } else {
         const id = k.slice(5);
         ui.farm = ui.farm === id ? null : id;

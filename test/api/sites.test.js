@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import { env, admin, person, push, mut, uuid, farmTeam, speciesId, batch, animal } from './helpers.js';
 import { housingOf } from '../../shared/livestock.js';
-import { housingReport, overCapacity, siteOf } from '../../shared/sites.js';
+import { housingReport, overCapacity, siteOf, waterNeeds, siteShares } from '../../shared/sites.js';
 import { alertsOf, siteMoney } from '../../shared/report.js';
 import { translator } from '../../src/cron.js';
 import { SYNCED_TABLES } from '../../shared/tables.js';
@@ -138,5 +138,54 @@ describe('sites and housings', () => {
     // The batch bought in October counts in October, not in this month.
     expect(list[0]).toMatchObject({ purchase: 50000, cost: 50000, sold: 0, result: -50000 });
     expect(list[1]).toMatchObject({ cost: 0, sold: 35000, result: 35000 });
+  });
+
+  it('the staff and the pumping fuel go to the sites, with nothing more entered', () => {
+    const rows = Object.fromEntries(SYNCED_TABLES.map((x) => [x, []]));
+    rows.farms = [{ id: 'F', name: 'Ferme', pump_type: 'generator', tank_capacity_l: 1000 }];
+    rows.species = [
+      { id: 'hen', farm_id: 'F', name: 'Pondeuse', water_l_per_head: 0.3 },
+      { id: 'goat', farm_id: 'F', name: 'Chèvre', water_l_per_head: 4 },
+    ];
+    rows.sites = [
+      { id: 'site-main-F', farm_id: 'F', name: 'Site principal' },
+      { id: 'N', farm_id: 'F', name: 'Site nord' },
+    ];
+    rows.plots = [
+      { id: 'P1', farm_id: 'F', name: 'Poulailler 1', kind: 'henhouse', site_id: 'site-main-F' },
+      { id: 'E1', farm_id: 'F', name: 'Enclos', kind: 'pen', site_id: 'N' },
+      { id: 'C', farm_id: 'F', name: 'Champ', kind: 'field', site_id: 'N' },
+    ];
+    rows.batches = [{ id: 'L', farm_id: 'F', code: 'PO-1', species_id: 'hen', arrival_date: '2026-10-01', initial_headcount: 100, plot_id: 'P1', status: 'active' }];
+    rows.animals = Array.from({ length: 5 }, (_, i) => ({ id: `A${i}`, farm_id: 'F', tag: `C26-0${i}`, species_id: 'goat', sex: 'female', status: 'present', origin: 'born_here', plot_id: 'E1' }));
+    rows.workers = [{ id: 'W', farm_id: 'F', name: 'Kodjo', role: 'worker', pay_type: 'daily', daily_rate: 2000 }];
+    rows.attendance = [1, 2, 3, 4, 5].map((n) => ({ id: `at${n}`, farm_id: 'F', worker_id: 'W', date: `2026-12-0${n}`, days: 1 }));
+    rows.items = [{ id: 'fuel', farm_id: 'F', name: 'Gasoil', type: 'fuel' }];
+    rows.fuel_log = [
+      { id: 'f0', farm_id: 'F', date: '2026-12-01', operation: 'fuel_purchase', litres: 20, purchase_cost: 20000 },
+      { id: 'f1', farm_id: 'F', date: '2026-12-02', operation: 'pumping', litres: 4, tanks_filled: 2 },
+      { id: 'f2', farm_id: 'F', date: '2026-12-03', operation: 'pumping', litres: 2, plot_id: 'C', start_time: '07:00', end_time: '08:00' },
+    ];
+    const d = { rows, byId: Object.fromEntries(Object.entries(rows).map(([k, v]) => [k, new Map(v.map((r) => [r.id, r]))])) };
+
+    // 100 hens × 0,3 L = 30 L a day on the main site, 5 goats × 4 L = 20 L on the north site.
+    const w = waterNeeds(d, 'F');
+    expect(w.byHousing.get('P1')).toBeCloseTo(30);
+    expect(w.bySite.get('N')).toBeCloseTo(20);
+    expect([...siteShares(d, 'F')].map(([id, x]) => [id, Math.round(x * 100)])).toEqual([['site-main-F', 60], ['N', 40]]);
+
+    let [main, north] = siteMoney(d, 'F', '2026-12-01', '2026-12-06');
+    // Staff: 5 days at 2 000 F = 10 000 F, 60 % / 40 %. Fuel at 1 000 F a litre: the field's
+    // 2 L to the north site, the tanks' 4 L by the animals' water (60 % / 40 %).
+    expect(main).toMatchObject({ labour: 6000, fuel: 2400 });
+    expect(north).toMatchObject({ labour: 4000, fuel: 3600 });
+    expect(main.cost).toBe(8400);
+
+    // The owner sets the parts himself.
+    rows.sites[0].labour_share = 0.25;
+    rows.sites[1].labour_share = 0.75;
+    [main, north] = siteMoney(d, 'F', '2026-12-01', '2026-12-06');
+    expect([main.labour, north.labour]).toEqual([2500, 7500]);
+    expect([main.fuel, north.fuel]).toEqual([2400, 3600]); // the fuel still follows the water
   });
 });

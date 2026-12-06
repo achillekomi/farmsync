@@ -466,6 +466,9 @@ export const fr = {
   'sites.emptyTitle': 'Pas encore de logement',
   'sites.emptyText': 'Ajoutez les sites et les logements (poulaillers, enclos…) dans Réglages.',
   'sites.setUp': 'Régler les sites et logements',
+  'sites.water': '≈ {n} L d’eau par jour',
+  'sites.waterSite': 'Eau ≈ {n} L par jour pour les animaux (estimée)',
+  'sites.irrigated': 'Arrosage {n} m³ (mesuré)',
 };
 
 export const en = {
@@ -931,4 +934,7 @@ export const en = {
   'sites.emptyTitle': 'No housing yet',
   'sites.emptyText': 'Add the sites and housings (henhouses, pens…) in Settings.',
   'sites.setUp': 'Set up sites and housings',
+  'sites.water': '≈ {n} L of water a day',
+  'sites.waterSite': 'Water ≈ {n} L a day for the animals (estimate)',
+  'sites.irrigated': 'Watering {n} m³ (measured)',
 };

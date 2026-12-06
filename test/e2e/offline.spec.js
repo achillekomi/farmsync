@@ -766,6 +766,8 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   // Two sites now: the Animals tab lists them site by site, the main site first.
   await expect(b.locator('h2.section').first()).toContainText('Site principal');
   await expect(b.locator('h2.section', { hasText: 'Sans logement' })).toHaveCount(1);
+  await expect(b.locator('[data-chip="site:"]')).toHaveText('Tous les sites');
+  await expect(b.locator('[data-chip="site:"]')).toHaveAttribute('aria-pressed', 'true');
   await shot(b, '39c-manager-animals-by-site');
 
   // ---------- Saturday: the owner counts, checks the bags and sees what does not add up ----------

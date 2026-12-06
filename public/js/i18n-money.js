@@ -181,8 +181,9 @@ export const fr = {
   'err.target_expense': 'Seule une dépense pour les animaux peut être pour un lot ou un animal',
   // Money site by site (06/12/2026)
   'money.bySite': 'Par site, ce mois-ci',
-  'money.bySiteHint': 'Élevage de chaque site : achats, aliment, soins et autres dépenses, contre les ventes. L’eau, les salaires et les charges fixes restent pour toute la ferme.',
+  'money.bySiteHint': 'Dépenses de chaque site : achats, aliment, soins, personnel (réparti selon les besoins des animaux, ou selon les parts du site dans Réglages) et carburant de pompage (parcelle arrosée, ou eau des animaux). Les autres charges fixes restent pour toute la ferme.',
   'money.siteLine': 'Dépenses {cost} · Ventes {sold}',
+  'money.siteDetail': 'dont personnel {labour}, carburant {fuel}',
   'nav.crops': 'Cultures',
 };
 
@@ -364,7 +365,8 @@ export const en = {
   'err.target_expense': 'Only an expense for the animals can be for a batch or an animal',
   // Money site by site (06/12/2026)
   'money.bySite': 'By site, this month',
-  'money.bySiteHint': 'Livestock of each site: purchases, feed, care and other spending, against sales. Water, wages and fixed charges stay with the whole farm.',
+  'money.bySiteHint': 'Spending of each site: purchases, feed, care, staff (shared by the animals’ needs, or by the site’s share in Settings) and pumping fuel (plot watered, or the animals’ water). Other fixed charges stay with the whole farm.',
   'money.siteLine': 'Spent {cost} · Sales {sold}',
+  'money.siteDetail': 'incl. staff {labour}, fuel {fuel}',
   'nav.crops': 'Crops',
 };
