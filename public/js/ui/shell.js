@@ -6,6 +6,10 @@ import { t } from '../i18n.js';
 import { relTime, formatDate, FARM_TZ } from '../format.js';
 import { syncState, syncNow, onChange, setOfflineSimulation } from '../sync.js';
 import { isSimulatedOffline, getClockSkew } from '../api.js';
+import { currentUser, isAdmin } from '../auth.js';
+
+// The manager's Finances tab is his cash (the farm's money is the owner's).
+const moneyTab = () => (isAdmin() || currentUser()?.farms?.some((f) => f.role === 'owner') ? 'nav.money' : 'nav.cash');
 
 export function mountShell({ onBack }) {
   $('#app').innerHTML = `
@@ -22,7 +26,7 @@ export function mountShell({ onBack }) {
       <a class="tab" href="#/animals" data-tab="animals"><span class="pill-bg">${icon('paw')}</span>${esc(t('nav.animals'))}</a>
       <a class="tab hidden" href="#/crops" data-tab="crops"><span class="pill-bg">${icon('farm')}</span>${esc(t('nav.crops'))}</a>
       <a class="tab" href="#/stock" data-tab="stock"><span class="pill-bg">${icon('box')}</span>${esc(t('nav.stock'))}</a>
-      <a class="tab" href="#/money" data-tab="money"><span class="pill-bg">${icon('coins')}</span>${esc(t('nav.money'))}</a>
+      <a class="tab" href="#/money" data-tab="money"><span class="pill-bg">${icon('coins')}</span>${esc(t(moneyTab()))}</a>
       <a class="tab" href="#/me" data-tab="me"><span class="pill-bg">${icon('user')}</span>${esc(t('nav.account'))}</a>
     </nav>`;
   $('#sync').onclick = openSyncSheet;

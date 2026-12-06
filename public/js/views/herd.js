@@ -556,7 +556,7 @@ export function controlSheet(d, target, row) {
 
 // A collection. More than BROKEN_PHOTO_FROM broken eggs: the manager photographs them
 // (a broken egg leaves the stock with no other trace); the owner may.
-function eggSheet(d, batch) {
+export function eggSheet(d, batch) {
   const mustProve = !can('egg_collections', roleOn(batch.farm_id), 'update');
   const held = { file: null };
   const label = t('eggs.brokenPhoto');

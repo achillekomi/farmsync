@@ -7,13 +7,14 @@ import { today, formatNumber, formatDate, formatDay } from '../format.js';
 import { roleOn, isAdmin } from '../auth.js';
 import { can } from '../../shared/tables.js';
 import { careDue, birthsToRegister, isActiveBatch, isPresent, addDays, growthCheck } from '../../shared/livestock.js';
-import { feedingToday, openBags, bagState, feedControl, feedGroups, shareFeed } from '../../shared/stock.js';
+import { feedingToday, openBags, bagState, feedControl, feedGroups, shareFeed, countsDue } from '../../shared/stock.js';
 import { newRecord } from '../ui/record.js';
 import { fieldHtml } from '../ui/fields.js';
 import { mutate, uuid } from '../sync.js';
 import { addPhotos } from '../ui/photos.js';
 import { ui } from './animals.js';
-import { controlFarms } from './stock.js';
+import { controlFarms, movementSheet } from './stock.js';
+import { eggSheet, eventSheet } from './herd.js';
 import { rainSheet, harvestSheet } from './crops.js';
 import { pumpingSheet, waterSummary } from './water.js';
 import { attendanceSheet } from './staff.js';
@@ -82,6 +83,17 @@ function cropAdviceHtml(d, farm, day) {
   return `<div class="card" data-crop-advice style="margin:8px 0 4px;padding:12px 14px"><b style="font-weight:650">${icon('basket')} ${esc(t('cropAdvice.title'))}</b>${lines
     .map((l) => `<p style="margin:6px 0 0"${card.state === 'advice' ? '' : ' class="hint"'}>${esc(l)}</p>`)
     .join('')}</div>`;
+}
+
+// Laying batches whose eggs are not recorded yet today: active batches with a
+// collection in the two weeks before.
+const LAYING_WINDOW_DAYS = 14;
+function layingToday(d, farmId, day) {
+  const from = addDays(day, -LAYING_WINDOW_DAYS);
+  const cols = d.rows.egg_collections.filter((e) => e.farm_id === farmId && e.date >= from && e.date <= day);
+  const done = new Set(cols.filter((e) => e.date === day).map((e) => e.batch_id));
+  const laying = new Set(cols.filter((e) => e.date < day).map((e) => e.batch_id));
+  return d.rows.batches.filter((b) => b.farm_id === farmId && isActiveBatch(b) && laying.has(b.id) && !done.has(b.id)).sort((a, b) => a.code.localeCompare(b.code));
 }
 
 const shownFarms = (d) => (ui.farm && d.farms.some((f) => f.id === ui.farm) ? d.farms.filter((f) => f.id === ui.farm) : d.farms);
@@ -155,7 +167,28 @@ export function todayView(d, content) {
           <span class="status pending">${esc(t('herd.toWeigh'))}</span>${icon('chev')}</a>`
       ),
     ];
-    const control = controlFarms(d).some((f) => f.id === farm.id) ? feedControl(d, farm.id, addDays(day, -28), day).length : null;
+    // The counts that are due (feed and eggs in stock every week, the heads of a batch
+    // every month) and the eggs of laying batches not recorded yet today: work the
+    // manager does anyway, one tap from Today.
+    const role = roleOn(farm.id);
+    const counts = countsDue(d, farm.id, day).filter((c) => (c.code === 'count_due' ? can('stock_movements', role, 'create') : can('livestock_events', role, 'create')));
+    const eggsToCollect = farm.module_layers && can('egg_collections', role, 'create') ? layingToday(d, farm.id, day) : [];
+    todo.push(
+      ...eggsToCollect.map(
+        (b) => `<button class="row" data-egg-batch="${esc(b.id)}"><span class="label">${esc(t('eggs.add'))}<small>${esc(b.code)}</small></span>
+          <span class="status pending">${esc(t('today.toRecord'))}</span>${icon('chev')}</button>`
+      ),
+      ...counts.map((c) =>
+        c.code === 'count_due'
+          ? `<button class="row" data-count-item="${esc(`${farm.id}:${c.item.id}`)}"><span class="label">${esc(t('today.countStock', { name: c.item.name }))}<small>${esc(c.last ? t('today.countedOn', { date: formatDate(c.last) }) : t('today.neverCounted'))}</small></span>
+          <span class="status pending">${esc(t('today.toCount'))}</span>${icon('chev')}</button>`
+          : `<button class="row" data-count-heads="${esc(c.row.id)}"><span class="label">${esc(t('today.countHeads'))}<small>${esc(c.row.code)}${c.last ? ` · ${esc(t('today.countedOn', { date: formatDate(c.last) }))}` : ''}</small></span>
+          <span class="status pending">${esc(t('today.toCount'))}</span>${icon('chev')}</button>`
+      )
+    );
+    // The owner's Saturday control is counted in the dashboard card; a card of its own
+    // only for who has the control without the dashboard.
+    const control = controlFarms(d).some((f) => f.id === farm.id) && !boardFarms(d).some((f) => f.id === farm.id) ? feedControl(d, farm.id, addDays(day, -28), day).length : null;
     return `${many ? `<h2 class="section">${esc(farm.name)}</h2>` : ''}
       ${weatherHtml(d, farm, day)}
       ${cropAdviceHtml(d, farm, day)}
@@ -183,6 +216,15 @@ export function todayView(d, content) {
         else if (k === 'pump') pumpingSheet(d, farm);
         else if (k === 'roll') attendanceSheet(d, farmId);
         else harvestSheet(d, farmId);
+      })
+  );
+  $$('[data-egg-batch]', content).forEach((b) => (b.onclick = () => eggSheet(d, d.byId.batches.get(b.dataset.eggBatch))));
+  $$('[data-count-heads]', content).forEach((b) => (b.onclick = () => eventSheet(d, 'batches', d.byId.batches.get(b.dataset.countHeads), 'headcount')));
+  $$('[data-count-item]', content).forEach(
+    (b) =>
+      (b.onclick = () => {
+        const [farmId, itemId] = b.dataset.countItem.split(':');
+        movementSheet(d, farmId, 'count', itemId);
       })
   );
   $$('[data-group-feed]', content).forEach((b) => (b.onclick = () => groupFeedSheet(d, b.dataset.groupFeed)));

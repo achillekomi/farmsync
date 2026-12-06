@@ -58,21 +58,28 @@ export function animalPurchases(d, farmId) {
 // Every account's balance on `day` (or today): opening + money in − money out. Sales
 // paid now and repayments come in; cash entries go in or out; an investment, fuel bought,
 // wages, animals bought, cares, the vet and stock bought from an account go out.
+// Every movement of money on a farm's accounts: { account_id, date, amount } (amount
+// below zero when money leaves the account).
+export function accountMoves(d, farmId) {
+  const out = [];
+  const add = (r, account_id, amount) => account_id && amount && out.push({ account_id, date: r.date, amount });
+  for (const s of rowsOf(d, 'sales', farmId)) add(s, s.account_id, s.paid_now || 0);
+  for (const r of rowsOf(d, 'repayments', farmId)) add(r, r.account_id, r.amount);
+  for (const c of rowsOf(d, 'cash_entries', farmId)) add(c, c.account_id, c.direction === 'in' ? c.amount : -c.amount);
+  for (const i of rowsOf(d, 'investments', farmId)) add(i, i.account_id, -i.amount);
+  for (const f of rowsOf(d, 'fuel_log', farmId)) if (f.operation === 'fuel_purchase') add(f, f.account_id, -(f.purchase_cost || 0));
+  for (const p of rowsOf(d, 'payments', farmId)) add(p, p.account_id, -p.amount);
+  for (const p of animalPurchases(d, farmId)) add(p, p.account_id, -p.amount);
+  // Cares, heads bought later, the vet's visits and products bought into the stock.
+  for (const p of otherPayments(d, farmId)) add(p, p.account_id, -p.amount);
+  return out;
+}
+
 export function balances(d, farmId, day = null) {
-  const upTo = (r) => !day || r.date <= day;
   // A debt account's opening balance is the amount owed on the first day (typed as a
   // positive amount), so it starts below zero.
   const bal = new Map(rowsOf(d, 'money_accounts', farmId).map((a) => [a.id, (a.kind === 'supplier_debt' ? -1 : 1) * (a.opening_balance || 0)]));
-  const add = (id, n) => id && bal.has(id) && bal.set(id, bal.get(id) + n);
-  for (const s of rowsOf(d, 'sales', farmId)) if (upTo(s)) add(s.account_id, s.paid_now || 0);
-  for (const r of rowsOf(d, 'repayments', farmId)) if (upTo(r)) add(r.account_id, r.amount);
-  for (const c of rowsOf(d, 'cash_entries', farmId)) if (upTo(c)) add(c.account_id, c.direction === 'in' ? c.amount : -c.amount);
-  for (const i of rowsOf(d, 'investments', farmId)) if (upTo(i)) add(i.account_id, -i.amount);
-  for (const f of rowsOf(d, 'fuel_log', farmId)) if (upTo(f) && f.operation === 'fuel_purchase') add(f.account_id, -(f.purchase_cost || 0));
-  for (const p of rowsOf(d, 'payments', farmId)) if (upTo(p)) add(p.account_id, -p.amount);
-  for (const p of animalPurchases(d, farmId)) if (upTo(p)) add(p.account_id, -p.amount);
-  // Cares, heads bought later, the vet's visits and products bought into the stock.
-  for (const p of otherPayments(d, farmId)) if (upTo(p)) add(p.account_id, -p.amount);
+  for (const m of accountMoves(d, farmId)) if ((!day || m.date <= day) && bal.has(m.account_id)) bal.set(m.account_id, bal.get(m.account_id) + m.amount);
   return rowsOf(d, 'money_accounts', farmId).map((account) => ({ account, balance: bal.get(account.id) }));
 }
 
@@ -80,6 +87,16 @@ export function balances(d, farmId, day = null) {
 // money; not what the owner pays, the debts, nor the owner's bank and tontine.
 export const managerCash = (d, farmId, day = null) =>
   balances(d, farmId, day).filter((b) => !OUTSIDE_CASH.includes(b.account.kind) && !OWNER_ACCOUNT_KINDS.includes(b.account.kind)).reduce((n, b) => n + b.balance, 0);
+// The manager's cash on one day: what he had in the morning, what came in and went
+// out that day, and what he has at the end of it.
+export function cashDay(d, farmId, day) {
+  const mine = new Set(rowsOf(d, 'money_accounts', farmId).filter((a) => !OUTSIDE_CASH.includes(a.kind) && !OWNER_ACCOUNT_KINDS.includes(a.kind)).map((a) => a.id));
+  let cameIn = 0;
+  let wentOut = 0;
+  for (const m of accountMoves(d, farmId)) if (m.date === day && mine.has(m.account_id)) m.amount > 0 ? (cameIn += m.amount) : (wentOut -= m.amount);
+  const now = managerCash(d, farmId, day);
+  return { start: now - cameIn + wentOut, in: cameIn, out: wentOut, now };
+}
 // What is owed to suppliers (a debt account goes below zero when buying on credit).
 export const supplierDebt = (d, farmId, day = null) =>
   balances(d, farmId, day).filter((b) => b.account.kind === 'supplier_debt').reduce((n, b) => n - b.balance, 0);

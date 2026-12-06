@@ -18,7 +18,7 @@ import { vetView } from './views/vet.js';
 import { todayView } from './views/today.js';
 import { stockView, itemView } from './views/stock.js';
 import { controlView } from './views/control.js';
-import { moneyView, customerView } from './views/money.js';
+import { moneyView, customerView, chargesView } from './views/money.js';
 import { cropsView, cycleView } from './views/crops.js';
 import { waterView } from './views/water.js';
 import { boardView } from './views/board.js';
@@ -35,13 +35,15 @@ import { advancesView } from './views/advances.js';
 
 let renderId = 0;
 let lastTab = '#/today'; // where "Back" goes from a screen opened from a tab
+let settingsFrom = '#/farms'; // where "Back" goes from a farm's settings (Account or Farms)
+let shownHash = null;
 
 // Back always stays inside the app: one level up from where the person is.
 function goBack() {
   const hash = location.hash;
   const st = hash.match(/^#\/settings\/([^/]+)\/\w+$/);
   if (st) location.hash = `#/settings/${st[1]}`;
-  else if (hash.startsWith('#/settings/')) location.hash = '#/farms';
+  else if (hash.startsWith('#/settings/')) location.hash = settingsFrom;
   else if (hash === '#/farms') location.hash = '#/me';
   else if (hash.startsWith('#/customer/')) location.hash = '#/money';
   else if (hash.startsWith('#/receipt/')) history.back();
@@ -91,8 +93,11 @@ async function render(navigated) {
   const accounts = hash.match(/^#\/accounts(?:\/(.+))?$/);
   const trip = hash.match(/^#\/trip\/(.+)$/);
   const advances = hash.match(/^#\/advances(?:\/(.+))?$/);
+  const charges = hash.match(/^#\/charges\/(.+)$/);
   const sub = ['#/water', '#/staff', '#/board', '#/labels'].includes(hash);
   if (['#/today', '#/animals', '#/crops', '#/stock', '#/money', '#/me'].includes(hash)) lastTab = hash;
+  if (navigated && hash.startsWith('#/settings/') && !shownHash?.startsWith('#/settings/')) settingsFrom = shownHash === '#/me' ? '#/me' : '#/farms';
+  shownHash = hash;
   // The Crops tab, only for farms with the crops module.
   document.querySelector('[data-tab=crops]')?.classList.toggle('hidden', !cropFarms(d).length);
   if (m) herdView(d, m[1] === 'batch' ? 'batches' : 'animals', m[2], content);
@@ -115,6 +120,7 @@ async function render(navigated) {
   else if (trip) tripView(d, trip[1], content);
   else if (accounts) accountsView(d, accounts[1], content, () => render(false));
   else if (advances) advancesView(d, advances[1], content, () => render(false));
+  else if (charges) chargesView(d, charges[1], content);
   else if (hash === '#/staff') staffView(d, content);
   else if (hash === '#/money') moneyView(d, content);
   else if (hash === '#/stock') stockView(d, content, () => render(false));
@@ -128,7 +134,7 @@ async function render(navigated) {
   if (navigated) {
     content.scrollTop = 0;
     content.classList.remove('slide-in');
-    if (m || st || item || cust || cycle || worker || receipt || accounts || advances || trip || sub || hash === '#/farms' || hash === '#/reports' || brood || hash === '#/broods' || hash === '#/sites' || hash === '#/vet' || hash === '#/breeding' || hash === '#/control') void content.offsetWidth, content.classList.add('slide-in');
+    if (m || st || item || cust || cycle || worker || receipt || accounts || advances || charges || trip || sub || hash === '#/farms' || hash === '#/reports' || brood || hash === '#/broods' || hash === '#/sites' || hash === '#/vet' || hash === '#/breeding' || hash === '#/control') void content.offsetWidth, content.classList.add('slide-in');
   } else content.scrollTop = scroll;
 }
 

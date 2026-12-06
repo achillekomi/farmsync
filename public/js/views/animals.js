@@ -53,7 +53,7 @@ export function animalsView(d, content, rerender) {
   const canBatch = farmsWhere(d, 'batches').length > 0;
   const canAnimal = farmsWhere(d, 'animals').length > 0;
   setChrome({
-    title: d.farms.length === 1 ? d.farms[0].name : t('nav.animals'),
+    title: t('nav.animals'),
     tab: 'animals',
     fab: canBatch || canAnimal ? { label: t('herd.add'), onClick: () => addChooser(d) } : null,
   });
@@ -80,21 +80,6 @@ export function animalsView(d, content, rerender) {
     ${chip('present', t('herd.present'), !ui.all)}${chip('all', t('herd.all'), ui.all)}
     ${d.farms.length > 1 ? d.farms.map((f) => chip(`farm:${f.id}`, f.name, ui.farm === f.id)).join('') : ''}
     ${sites.length > 1 ? chip('site:', t('sites.all'), !ui.site) + sites.map((x) => chip(`site:${x.id}`, x.name, ui.site === x.id)).join('') : ''}</div>`;
-
-  // Sites and housings: heads, places and figures of each.
-  const housings = d.rows.plots.some((p) => farmIds.has(p.farm_id) && isHousing(p))
-    ? `<a class="card row" href="#/sites" style="margin-bottom:12px">${icon('farm')}<span class="label"><b style="font-weight:650">${esc(t('sites.title'))}</b><small>${esc(t('sites.hint'))}</small></span>${icon('chev')}</a>`
-    : '';
-
-  // Breeding, for farms with animals followed one by one.
-  const breeding = d.rows.animals.some((a) => farmIds.has(a.farm_id)) && farms.some((f) => can('matings', roleOn(f.id), 'read'))
-    ? `<a class="card row" href="#/breeding" style="margin-bottom:12px">${icon('heart')}<span class="label"><b style="font-weight:650">${esc(t('breeding.title'))}</b><small>${esc(t('breeding.hint'))}</small></span>${icon('chev')}</a>`
-    : '';
-
-  // Broods (eggs set to hatch), for farms with poultry.
-  const broods = broodFarms(d).some((f) => farmIds.has(f.id))
-    ? `<a class="card row" href="#/broods" style="margin-bottom:12px">${icon('basket')}<span class="label"><b style="font-weight:650">${esc(t('brood.title'))}</b><small>${esc(t('brood.hint'))}</small></span>${icon('chev')}</a>`
-    : '';
 
   const item = (target, row) => {
     const sp = d.byId.species.get(row.species_id);
@@ -161,15 +146,19 @@ export function animalsView(d, content, rerender) {
       .map(([g, list]) => `<h2 class="section">${esc(t(`enum.${g}`))}</h2>${list.map(speciesHtml).join('')}`)
       .join('');
   }
-  // Labels with QR codes to print for the collars.
-  const labels = animals.length || batches.length
-    ? `<a class="card row" href="#/labels" data-labels style="margin-bottom:12px">${icon('tag')}<span class="label"><b style="font-weight:650">${esc(t('qr.labels'))}</b><small>${esc(t('qr.labelsShort'))}</small></span>${icon('chev')}</a>`
-    : '';
-  // The vet's visits.
-  const vet = vetFarms(d).some((f) => farmIds.has(f.id)) && (batches.length || animals.length || d.rows.vet_visits.some((v) => farmIds.has(v.farm_id)))
-    ? `<a class="card row" href="#/vet" style="margin-bottom:12px">${icon('paw')}<span class="label"><b style="font-weight:650">${esc(t('vet.title'))}</b><small>${esc(t('vet.hint'))}</small></span>${icon('chev')}</a>`
-    : '';
-  content.innerHTML = chips + housings + breeding + broods + vet + labels + body;
+  // The screens of the livestock, as small buttons above the list (sites and housings,
+  // breeding, broods, the vet, the water, the QR labels), each only where it is useful.
+  const tool = (href, ic, label, attr = '') => `<a class="card tile-btn" href="${href}"${attr}>${icon(ic)}<span>${esc(label)}</span></a>`;
+  const tools = [
+    d.rows.plots.some((p) => farmIds.has(p.farm_id) && isHousing(p)) && tool('#/sites', 'farm', t('tools.sites')),
+    d.rows.animals.some((a) => farmIds.has(a.farm_id)) && farms.some((f) => can('matings', roleOn(f.id), 'read')) && tool('#/breeding', 'heart', t('breeding.title')),
+    broodFarms(d).some((f) => farmIds.has(f.id)) && tool('#/broods', 'basket', t('brood.title')),
+    vetFarms(d).some((f) => farmIds.has(f.id)) && (batches.length || animals.length || d.rows.vet_visits.some((v) => farmIds.has(v.farm_id))) && tool('#/vet', 'paw', t('tools.vet')),
+    farms.some((f) => can('fuel_log', roleOn(f.id), 'read')) && tool('#/water', 'drop', t('tools.water')),
+    (animals.length || batches.length) && tool('#/labels', 'tag', t('tools.labels'), ' data-labels'),
+  ].filter(Boolean);
+  const toolsHtml = tools.length ? `<div class="tiles tools" data-tools>${tools.join('')}</div>` : '';
+  content.innerHTML = chips + toolsHtml + body;
   content.onclick = (e) => {
     if (e.target.closest('[data-find]')) return findSheet(d);
     if (e.target.closest('[data-scan]')) return scanSheet();
