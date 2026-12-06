@@ -153,12 +153,23 @@ addEventListener('hashchange', () => currentUser() && $('#content') && render(tr
 // ---------- service worker ----------
 function registerSW() {
   if (!('serviceWorker' in navigator)) return;
+  // A phone kept on an old version stops understanding what the server sends, so the
+  // update must not be missed: the message stays until it is tapped, and it comes back
+  // each time the app is reopened while the new version waits.
+  const offer = (sw) => sw && navigator.serviceWorker.controller && toast(t('app.updateReady'), () => sw.postMessage('skipWaiting'), { sticky: true });
   navigator.serviceWorker.register('/sw.js').then((reg) => {
+    offer(reg.waiting);
     reg.addEventListener('updatefound', () => {
       const nw = reg.installing;
       nw?.addEventListener('statechange', () => {
-        if (nw.state === 'installed' && navigator.serviceWorker.controller) toast(t('app.updateReady'), () => nw.postMessage('skipWaiting'));
+        if (nw.state === 'installed') offer(nw);
       });
+    });
+    // An app left open for days in the background: look for a new version when it comes back.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      if (reg.waiting) offer(reg.waiting);
+      else reg.update().catch(() => {});
     });
   });
   let reloading = false;

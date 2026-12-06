@@ -200,7 +200,11 @@ async function uploadFiles() {
 }
 
 // ---------- pull ----------
-async function applyRows(rows, cursor) {
+// Rows for a table this version of the app doesn't know yet (the server was updated
+// before the phone) are skipped, so everything else keeps syncing. The phone remembers
+// from which cursor it skipped them, and which tables, and pulls again from there once
+// an update of the app knows one of them (meta 'skipped' = { since, tables }).
+async function applyRows(rows, since, cursor) {
   const dropped = [];
   await tx([...DATA_STORES, 'outbox', 'meta', 'blobs'], 'readwrite', async (t) => {
     // Unsent local edits stay on top of what the server sends.
@@ -209,12 +213,24 @@ async function applyRows(rows, cursor) {
       const k = `${e.table}|${e.row_id}`;
       pending.set(k, { ...(pending.get(k) || {}), ...e.fields });
     }
+    const unknown = new Set();
     for (const { _t, ...row } of rows) {
+      if (!DATA_STORES.includes(_t)) {
+        unknown.add(_t);
+        continue;
+      }
       const store = t.objectStore(_t);
       const local = pending.get(`${_t}|${row.id}`);
       const merged = local ? { ...row, ...local } : row;
       if (merged.deleted) await dropRow(t, _t, row.id, dropped);
       else store.put(merged);
+    }
+    if (unknown.size) {
+      const prev = (await req(t.objectStore('meta').get('skipped')))?.value;
+      const value = prev
+        ? { since: Math.min(prev.since, since), tables: [...new Set([...prev.tables, ...unknown])] }
+        : { since, tables: [...unknown] };
+      t.objectStore('meta').put({ key: 'skipped', value });
     }
     t.objectStore('meta').put({ key: 'cursor', value: cursor });
   });
@@ -223,6 +239,12 @@ async function applyRows(rows, cursor) {
 
 async function pull() {
   let since = (await getMeta('cursor')) || 0;
+  // The app was updated and now knows a table it skipped before: fetch again from there.
+  const skipped = await getMeta('skipped');
+  if (skipped && skipped.tables.some((name) => DATA_STORES.includes(name))) {
+    since = Math.min(since, skipped.since);
+    await setMeta('skipped', null);
+  }
   for (;;) {
     const res = await apiGet(`/api/sync/pull?since=${since}`);
     await updateSession({ token: res.token, user: res.user });
@@ -238,7 +260,7 @@ async function pull() {
       since = 0;
       continue;
     }
-    await applyRows(res.rows, res.cursor);
+    await applyRows(res.rows, since, res.cursor);
     if (res.rows.length) emit('data');
     since = res.cursor;
     if (!res.hasMore) break;

@@ -2,7 +2,8 @@
 import { $ } from './dom.js';
 
 let timer;
-export function toast(msg, onTap) {
+// sticky: stays until tapped (used for « a new version is ready »).
+export function toast(msg, onTap, { sticky = false } = {}) {
   let el = $('#toast');
   if (!el) {
     el = document.createElement('div');
@@ -16,5 +17,5 @@ export function toast(msg, onTap) {
   el.style.cursor = onTap ? 'pointer' : '';
   el.classList.add('show');
   clearTimeout(timer);
-  timer = setTimeout(() => el.classList.remove('show'), onTap ? 10000 : 3200);
+  if (!sticky) timer = setTimeout(() => el.classList.remove('show'), onTap ? 10000 : 3200);
 }
