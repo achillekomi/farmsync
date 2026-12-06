@@ -38,8 +38,7 @@ const CATALOGS = [
   ['customers', ['phone', 'opening_credit']],
   ['suppliers', ['phone']],
   ['workers', ['role', 'pay_type', 'daily_rate']],
-  ['sites', ['note']],
-  ['plots', ['kind', 'site_id', 'capacity_heads', 'area_m2']],
+  ['plots', ['kind', 'capacity_heads', 'area_m2']],
   ['crops', ['crop_type', 'days_to_first_harvest', 'irrigated']],
   ['diseases', ['alert']],
   ['collar_colours', []],
@@ -153,6 +152,7 @@ function subtitle(d, table, row) {
 const titleOf = (d, table, row) => (table === 'rations' ? row.stage : table === 'health_plan' ? row.intervention : rowName(d, table, row));
 
 function catalogView(d, farm, table, content) {
+  if (table === 'plots' || table === 'sites') return plotsBySite(d, farm, content);
   const role = roleOn(farm.id);
   const canAdd = can(table, role, 'create');
   setChrome({ title: t(`table.${table}`), back: true, fab: canAdd ? { label: t('settings.add'), onClick: () => rowSheet(d, farm, table) } : null });
@@ -179,22 +179,53 @@ function catalogView(d, farm, table, content) {
   $$('[data-row]', content).forEach((b) => (b.onclick = () => rowSheet(d, farm, table, d.byId[table].get(b.dataset.row))));
 }
 
-// What a new row proposes: a new plot goes into the farm's site when it has only one.
-function newDefault(d, farm, table, col) {
+// What a new row proposes: a new plot goes into the site it was added from, or into the
+// farm's site when it has only one.
+function newDefault(d, farm, table, col, preset = {}) {
+  if (col in preset) return preset[col];
   if (table !== 'plots' || col !== 'site_id') return null;
   const sites = d.rows.sites.filter((x) => x.farm_id === farm.id);
   return sites.length === 1 ? sites[0].id : null;
 }
 
+// Sites and housings in one screen: each site (tap it to rename it) with its fields and
+// housings under it, and a button to add a housing right there; plots with no site last.
+function plotsBySite(d, farm, content) {
+  const role = roleOn(farm.id);
+  const canSite = can('sites', role, 'create');
+  const canPlot = can('plots', role, 'create');
+  setChrome({ title: t('table.plots'), back: true, fab: canSite ? { label: t('settings.new.sites'), onClick: () => rowSheet(d, farm, 'sites') } : null });
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  const sites = d.rows.sites.filter((x) => x.farm_id === farm.id).sort(byName);
+  const plots = d.rows.plots.filter((p) => p.farm_id === farm.id).sort(byName);
+  const ids = new Set(sites.map((x) => x.id));
+  const rowHtml = (r) => `<button class="row" data-row="${esc(r.id)}"><span class="label">${esc(r.name)}<small>${esc(subtitle(d, 'plots', r))}</small></span>
+      ${d.pending.has(r.id) ? `<span class="unsent" title="${esc(t('common.notSent'))}"></span>` : ''}${icon('chev')}</button>`;
+  const block = (site, list) => `
+    <div class="site-head">${site ? `<button class="group-title site-name" data-site="${esc(site.id)}">${esc(site.name)}${icon('chev')}</button>` : `<div class="group-title">${esc(t('sites.noSite'))}</div>`}
+      <span class="hint">${esc(t('settings.plotsCount', { n: list.length }))}</span></div>
+    ${site?.note ? `<p class="hint" style="margin:-4px 4px 8px">${esc(site.note)}</p>` : ''}
+    <div class="card rows">${list.map(rowHtml).join('') || `<div class="row"><span class="label"><small>${esc(t('sites.noHousing'))}</small></span></div>`}
+      ${site && canPlot ? `<button class="row add-row" data-add="${esc(site.id)}">${icon('plus')}<span class="label">${esc(t('settings.addInSite', { site: site.name }))}</span></button>` : ''}</div>`;
+  const loose = plots.filter((p) => !p.site_id || !ids.has(p.site_id));
+  content.innerHTML = `<p class="hint" style="margin:4px 4px 12px">${esc(t('settings.plotsBySiteHint'))}</p>
+    ${sites.map((site) => block(site, plots.filter((p) => p.site_id === site.id))).join('')}
+    ${loose.length ? block(null, loose) : ''}
+    ${!sites.length && !loose.length ? `<div class="empty">${icon('list')}<strong>${esc(t('settings.emptyTitle'))}</strong></div>` : ''}`;
+  $$('[data-row]', content).forEach((b) => (b.onclick = () => rowSheet(d, farm, 'plots', d.byId.plots.get(b.dataset.row))));
+  $$('[data-site]', content).forEach((b) => (b.onclick = () => rowSheet(d, farm, 'sites', d.byId.sites.get(b.dataset.site))));
+  $$('[data-add]', content).forEach((b) => (b.onclick = () => rowSheet(d, farm, 'plots', null, { site_id: b.dataset.add })));
+}
+
 // Add or change one catalog row; the owner may delete it (with a reason).
-function rowSheet(d, farm, table, row) {
+function rowSheet(d, farm, table, row, preset = {}) {
   const role = roleOn(farm.id);
   const canEdit = row ? can(table, role, 'update') : can(table, role, 'create');
   const cols = Object.keys(TABLES[table].cols).filter((c) => c !== 'farm_id');
   const canDelete = row && can(table, role, 'delete');
   const sh = formSheet(
     row ? titleOf(d, table, row) : t(`settings.new.${table}`),
-    `<fieldset ${canEdit ? '' : 'disabled'} style="border:0;padding:0;margin:0">${cols.map((c) => fieldHtml(d, table, c, row ? row[c] : newDefault(d, farm, table, c), farm.id)).join('')}</fieldset>
+    `<fieldset ${canEdit ? '' : 'disabled'} style="border:0;padding:0;margin:0">${cols.map((c) => fieldHtml(d, table, c, row ? row[c] : newDefault(d, farm, table, c, preset), farm.id)).join('')}</fieldset>
      ${table === 'feed_formulas' ? `<p class="hint" data-total></p>` : ''}
      ${row ? historyHtml(d, table, row.id) : ''}`,
     canEdit ? t('common.save') : t('common.close'),

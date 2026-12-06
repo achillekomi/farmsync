@@ -414,7 +414,19 @@ test('phones offline and online: nothing is lost, errors get reported and correc
 
   // Deleting asks why.
   await c.locator('#back').click();
-  await c.getByRole('link', { name: /^Parcelles et logements/ }).click();
+  await c.getByRole('link', { name: /^Sites et logements/ }).click();
+  // Sites and their housings on one screen: a new site, then a pen added right in it.
+  await fab(c);
+  await sheet(c).locator('input[name=name]').fill('Zone chèvres');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await c.getByRole('button', { name: 'Ajouter dans Zone chèvres' }).click();
+  await expect(sheet(c).locator('select[name=site_id] option:checked')).toHaveText('Zone chèvres');
+  await sheet(c).locator('input[name=name]').fill('Enclos chèvres');
+  await sheet(c).locator('select[name=kind]').selectOption('pen');
+  await sheet(c).locator('input[name=capacity_heads]').fill('15');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('.card', { hasText: 'Enclos chèvres' })).toContainText('Ajouter dans Zone chèvres');
+  await shot(c, '11b-owner-sites');
   await c.locator('.row', { hasText: 'Champ 2' }).click();
   await sheet(c).getByRole('button', { name: 'Supprimer' }).click();
   await sheet(c).getByRole('button', { name: 'Supprimer' }).click();
