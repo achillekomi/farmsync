@@ -50,7 +50,7 @@ const targetOf = (d, row) => (row.batch_id ? d.byId.batches?.get(row.batch_id) :
 
 // The activity a sale belongs to: the species of its batch or animal, the species of the
 // same name as an animal product, else the crop that produced the item, else the farm.
-function saleActivity(d, s) {
+export function saleActivity(d, s) {
   const target = targetOf(d, s);
   if (target) return `species:${target.species_id}`;
   const item = d.byId.items?.get(s.item_id);

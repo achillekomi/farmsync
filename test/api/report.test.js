@@ -8,6 +8,8 @@ import { layingCheck } from '../../shared/livestock.js';
 import { supplierDebt, managerCash } from '../../shared/money.js';
 import { weeklyReports, weeklyBackup, pruneBackups, translator } from '../../src/cron.js';
 import { sendReport, reportHtml, reportSubject } from '../../src/mail.js';
+import { weeklyAccounts, monthlyAccounts } from '../../shared/accounting.js';
+import { weeklyReportHtml } from '../../src/report-html.js';
 
 const t = translator('fr');
 const F = 'F';
@@ -262,6 +264,76 @@ describe('eggs: stock and laying', () => {
   });
 });
 
+describe('the Sunday e-mail: income statement and charts', () => {
+  const day = '2026-11-29'; // a Sunday
+  const d = () => {
+    const rows = base();
+    rows.customers = [{ id: 'kofi', farm_id: F, name: 'Kofi <b>', opening_credit: 0 }];
+    rows.sales.push({ id: 's3', farm_id: F, date: '2026-11-27', item_id: 'chicken', quantity: 4, unit_price: 3500, paid_now: 4000, account_id: 'cash', customer_id: 'kofi', batch_id: 'b', quantity_heads: 4 });
+    return farmData(rows);
+  };
+
+  it('the week, the month and since the start, from the same operations as the accounting report', () => {
+    const data = d();
+    const a = weeklyAccounts(data, farm, day, t);
+    const tot = a.result.totals;
+    expect(tot.week.income).toBe(35000 + 10000 + 14000);
+    for (const p of ['week', 'month', 'total']) expect(tot[p].result).toBe(tot[p].income - tot[p].spending);
+    // November so far = the accounting report of November (nothing after the 29th).
+    // (investments apart: the 1 200 000 F building).
+    const nov = monthlyAccounts(data, farm, '2026-11', t);
+    expect(tot.month.income).toBe(nov.totals.income);
+    expect(tot.month.investments).toBe(1200000);
+    expect(tot.month.spending + tot.month.investments).toBe(nov.totals.spending);
+    expect(tot.month.afterInvestments).toBe(tot.month.result - 1200000);
+    expect(a.result.spending.map((x) => x.label)).not.toContain('Investissements');
+    // Sales split by activity; every line adds up to the totals.
+    const labels = a.result.income.map((x) => x.label);
+    expect(labels).toContain('Ventes : Poulet de chair');
+    expect(labels).toContain('Ventes : Piment');
+    expect(a.result.income.reduce((n, x) => n + x.total, 0)).toBe(tot.total.income);
+    expect(a.result.spending.reduce((n, x) => n + x.week, 0)).toBe(tot.week.spending);
+    // 8 weeks, oldest first, the last one is this week.
+    expect(a.weeks).toHaveLength(8);
+    expect(a.weeks[7]).toMatchObject({ from: '2026-11-23', to: day, income: tot.week.income });
+    expect(a.weeks[0].from).toBe('2026-10-05');
+    // Margins as on the dashboard; money and debts.
+    expect(a.margins.map((m) => m.name)).toContain('Poulet de chair');
+    expect(a.money.credits).toEqual({ total: 10000, list: [{ name: 'Kofi <b>', amount: 10000 }] });
+    expect(a.money.available).toBe(a.money.accounts.reduce((n, x) => n + x.amount, 0));
+  });
+
+  it('only more than 8 categories are put together under "Autres"', () => {
+    const rows = base();
+    rows.categories = Array.from({ length: 10 }, (_, i) => ({ id: `c${i}`, farm_id: F, name: `Dépense ${i}`, direction: 'out' }));
+    rows.cash_entries = rows.categories.map((c, i) => ({ id: `e${i}`, farm_id: F, date: '2026-11-25', account_id: 'cash', direction: 'out', category_id: c.id, amount: 1000 * (i + 1) }));
+    const a = weeklyAccounts(farmData(rows), farm, day, t);
+    expect(a.result.spending).toHaveLength(8);
+    expect(a.result.spending[7]).toMatchObject({ others: true, label: expect.stringContaining('Autres') });
+    expect(a.result.spending.reduce((n, x) => n + x.total, 0)).toBe(a.result.totals.total.spending);
+  });
+
+  it('the e-mail: alerts, figures, bars without SVG, what was typed escaped, money parts not twice', () => {
+    const data = d();
+    const report = weeklyReport(data, farm, day, t);
+    const html = weeklyReportHtml(report, weeklyAccounts(data, farm, day, t), t, { skip: [t('report.s.money'), t('report.s.margins')] });
+    expect(html).toContain('SEPOPO Farm — semaine du 23/11/2026 au 29/11/2026');
+    expect(html).toContain('Compte de résultat');
+    expect(html).toContain('Recettes et dépenses des 8 dernières semaines');
+    expect(html).toContain('Marge par activité depuis le début');
+    expect(html).toContain('Après investissements');
+    expect(html).toContain('La ferme doit au propriétaire');
+    expect(html).toContain('59&nbsp;000&nbsp;F'); // the week's income
+    expect(html).toContain('Kofi &lt;b&gt;');
+    expect(html).not.toContain('Kofi <b>');
+    expect(html).not.toMatch(/<svg|<script|<style/);
+    // The text's "Argent" and "Marges" parts are replaced; the others stay.
+    expect(html).not.toContain(`>${t('report.s.money')}<`);
+    expect(html).toContain(`>${t('report.s.herd')}<`);
+    expect(report.alerts.length ? html.includes('À vérifier') : html.includes('Rien d’urgent')).toBe(true);
+  });
+});
+
 describe('Sunday jobs', () => {
   it('each farm’s report is kept in R2; nothing is e-mailed without recipients', async () => {
     const a = await admin();
@@ -275,6 +347,7 @@ describe('Sunday jobs', () => {
     expect(mine.text).toContain('semaine du 30/11/2026 au 06/12/2026');
     const kept = await env.FILES.get(`reports/${farm_id}/2026-12-06.txt`);
     expect(await kept.text()).toBe(mine.text);
+    expect(await (await env.FILES.get(`reports/${farm_id}/2026-12-06.html`)).text()).toBe(mine.html);
   });
 
   it('the backup copies every table, and old backups are pruned after a year', async () => {
@@ -342,6 +415,9 @@ describe('Report e-mail (Cloudflare Email Service)', () => {
     const m = EMAIL.sent.find((x) => x.to.includes('owner@farm.test'));
     expect(m.from.email).toBe('rapport@sepopo.efermes.com');
     expect(m.subject).not.toContain('*');
+    // The text for phones that show no HTML, the e-mail with its income statement.
+    expect(m.text).toContain('ARGENT');
+    expect(m.html).toContain('Compte de résultat');
   });
 
   it('the sender address is a single valid e-mail, set by the admin only', async () => {
