@@ -10,6 +10,7 @@ import { fr as stockFr, en as stockEn } from './i18n-stock.js';
 import { fr as moneyFr, en as moneyEn } from './i18n-money.js';
 import { fr as fieldFr, en as fieldEn } from './i18n-field.js';
 import { fr as reportFr, en as reportEn } from './i18n-report.js';
+import { fr as findFr, en as findEn } from './i18n-find.js';
 import { ee as eeTexts } from './i18n-ee.js';
 import { kbp as kbpTexts } from './i18n-kbp.js';
 
@@ -468,8 +469,8 @@ const en = {
   'err.server_error': 'Server error. Try again.',
 };
 
-Object.assign(fr, farmFr, herdFr, stockFr, moneyFr, fieldFr, reportFr);
-Object.assign(en, farmEn, herdEn, stockEn, moneyEn, fieldEn, reportEn);
+Object.assign(fr, farmFr, herdFr, stockFr, moneyFr, fieldFr, reportFr, findFr);
+Object.assign(en, farmEn, herdEn, stockEn, moneyEn, fieldEn, reportEn, findEn);
 
 // Ewe and Kabiyè: same keys; a text not written yet is empty and shows the French one.
 const ee = Object.fromEntries(Object.keys(fr).map((k) => [k, eeTexts[k] || '']));

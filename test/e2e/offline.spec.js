@@ -1342,6 +1342,34 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(sheet(b)).toContainText('PC-2026-01');
   await b.keyboard.press('Escape');
 
+  // ---------- « Où trouver… ? »: the owner looks for a button, the manager too, offline ----------
+  await tab(c, 'Aujourd’hui');
+  await c.locator('#find').click();
+  await expect(sheet(c)).toContainText('Tout ce que vous pouvez faire');
+  await sheet(c).getByLabel('Que voulez-vous faire ?').fill('ajouté un sitte'); // accent and typo forgiven
+  const firstHit = sheet(c).locator('[data-go]').first();
+  await expect(firstHit).toContainText('Ajouter un site');
+  await expect(firstHit).toContainText('Compte › Réglages de la ferme › Sites et logements › Nouveau site');
+  await shot(c, '40-owner-find');
+  await firstHit.click();
+  await expect(c.locator('#title')).toHaveText('Sites et logements');
+  await expect(c.locator('#toast')).toContainText('Ensuite : Nouveau site');
+  await expect(c.locator('#fab')).toContainText('Nouveau site');
+
+  // The manager only finds what he may do: no farm settings, no dashboard.
+  await b.locator('#find').click();
+  const search = sheet(b).getByLabel('Que voulez-vous faire ?');
+  await search.fill('site');
+  await expect(sheet(b)).not.toContainText('Ajouter un site');
+  await search.fill('tableau de bord');
+  await expect(sheet(b)).not.toContainText('Voir le tableau de bord');
+  await search.fill('vacin');
+  await expect(sheet(b).locator('[data-go]').first()).toContainText('Noter un vaccin');
+  await shot(b, '40b-manager-find');
+  await search.press('Enter');
+  await expect(b.locator('#title')).toHaveText('Élevage');
+  await expect(b.locator('#toast')).toContainText('Ensuite : Ajouter un événement › Vaccin');
+
   expect(errors).toEqual([]);
   await A.close();
   await B.close();

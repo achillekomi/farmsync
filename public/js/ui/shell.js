@@ -9,13 +9,14 @@ import { isSimulatedOffline, getClockSkew } from '../api.js';
 import { currentUser, isAdmin } from '../auth.js';
 
 // The manager's Finances tab is his cash (the farm's money is the owner's).
-const moneyTab = () => (isAdmin() || currentUser()?.farms?.some((f) => f.role === 'owner') ? 'nav.money' : 'nav.cash');
+export const moneyTab = () => (isAdmin() || currentUser()?.farms?.some((f) => f.role === 'owner') ? 'nav.money' : 'nav.cash');
 
-export function mountShell({ onBack }) {
+export function mountShell({ onBack, onFind }) {
   $('#app').innerHTML = `
     <header class="header">
       <button class="icon-btn hidden" id="back" aria-label="${esc(t('nav.back'))}">${icon('back')}</button>
       <h1 id="title"></h1>
+      <button class="icon-btn" id="find" aria-label="${esc(t('find.button'))}" title="${esc(t('find.button'))}">${icon('search')}</button>
       <button class="sync" id="sync" aria-label="${esc(t('sync.title'))}"></button>
     </header>
     <div class="clock-warn hidden" id="clock-warn" role="alert"></div>
@@ -31,6 +32,7 @@ export function mountShell({ onBack }) {
     </nav>`;
   $('#sync').onclick = openSyncSheet;
   $('#back').onclick = onBack;
+  $('#find').onclick = onFind;
   renderSync();
 }
 
