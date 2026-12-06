@@ -47,6 +47,7 @@ export async function sendFarmMail(env, farm, { to, cc = [], subject, text, html
 }
 
 // Sends a farm's weekly report text to its report recipients.
-export function sendReport(env, farm, text, { test = false } = {}) {
-  return sendFarmMail(env, farm, { to: splitEmails(farm.report_recipients || ''), subject: `${test ? '[Test] ' : ''}${reportSubject(text)}`, text });
+// `html`: the e-mail with its charts (src/report-html.js); without it, the text as HTML.
+export function sendReport(env, farm, text, { test = false, html } = {}) {
+  return sendFarmMail(env, farm, { to: splitEmails(farm.report_recipients || ''), subject: `${test ? '[Test] ' : ''}${reportSubject(text)}`, text, html });
 }

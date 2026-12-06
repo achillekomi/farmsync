@@ -10,6 +10,8 @@ import { TABLES } from '../shared/tables.js';
 import { weeklyReport } from '../shared/report.js';
 import { DICTS } from '../public/js/i18n.js';
 import { sendReport } from './mail.js';
+import { weeklyAccounts } from '../shared/accounting.js';
+import { weeklyReportHtml } from './report-html.js';
 import { json, fail, readJson } from './http.js';
 import { isId } from '../shared/validate.js';
 
@@ -47,8 +49,12 @@ export async function farmData(env, farmId) {
 export async function buildWeeklyReport(env, farm, now) {
   const day = iso(now);
   const d = await farmData(env, farm.id);
-  const report = weeklyReport(d, farm, day, translator(farm.default_language));
-  return { farm_id: farm.id, farm: farm.name, week: weekStart(now), day, alerts: report.alerts.length, entries: report.entries, text: report.text };
+  const t = translator(farm.default_language);
+  const report = weeklyReport(d, farm, day, t);
+  // The e-mail goes to the owners only: the money part replaces the text's "Money" and
+  // "Margins" parts, shown with the income statement and the charts.
+  const html = weeklyReportHtml(report, weeklyAccounts(d, farm, day, t), t, { skip: [t('report.s.money'), t('report.s.margins')] });
+  return { farm_id: farm.id, farm: farm.name, week: weekStart(now), day, alerts: report.alerts.length, entries: report.entries, text: report.text, html };
 }
 
 export async function weeklyReports(env, now = Date.now()) {
@@ -59,7 +65,8 @@ export async function weeklyReports(env, now = Date.now()) {
     try {
       const report = await buildWeeklyReport(env, farm, now);
       await env.FILES.put(`reports/${farm.id}/${report.day}.txt`, report.text, { httpMetadata: { contentType: 'text/plain; charset=utf-8' } });
-      const mail = await sendReport(env, farm, report.text);
+      await env.FILES.put(`reports/${farm.id}/${report.day}.html`, report.html, { httpMetadata: { contentType: 'text/html; charset=utf-8' } });
+      const mail = await sendReport(env, farm, report.text, { html: report.html });
       report.sent = mail.sent;
       report.mail = mail;
       reports.push(report);
@@ -158,7 +165,7 @@ export async function reportRoutes(req, env, ctx, path, method) {
     return fail(429, 'locked', `Too many test e-mails. Try again in ${minutes} minutes.`, { retry_after_minutes: minutes });
   }
   const report = await buildWeeklyReport(env, farm, now);
-  const mail = await sendReport(env, farm, report.text, { test: true });
+  const mail = await sendReport(env, farm, report.text, { test: true, html: report.html });
   if (mail.sent) await mailTestSent(env, farm.id, now);
   if (!mail.sent) return fail(409, mail.code, `The test e-mail was not sent (${mail.detail || mail.code})`, { detail: mail.detail || '' });
   return json({ sent: true, to: mail.to });

@@ -3,8 +3,8 @@
 // the month, what customers owe and what is owed to suppliers, and the month's margin.
 // The same calculation on the owner's phone (screen, Excel file, print) and in the Worker
 // (sent to the farm's accountant on the 1st of the next month).
-import { saleAmount, saleCredit, animalPurchases, receivables, balances, supplierDebt } from './money.js';
-import { margins, fmtMoney, fmtDate, NOT_A_COST, staffCost, siteMoney } from './report.js';
+import { saleAmount, saleCredit, animalPurchases, receivables, balances, supplierDebt, ownerAdvances, chargeState, OUTSIDE_CASH } from './money.js';
+import { margins, fmtMoney, fmtDate, NOT_A_COST, staffCost, siteMoney, saleActivity, activityName } from './report.js';
 import { addDays } from './livestock.js';
 import { otherPayments, targetOf } from './vet.js';
 
@@ -30,6 +30,35 @@ export function lastMonths(day, n = 12) {
 // (the charts' earlier months), without the margin and the credits.
 export function monthlyAccounts(d, farm, month, t, who = () => '', { light = false } = {}) {
   const { from, to } = monthBounds(month);
+  const ops = operations(d, farm, from, to, t, who);
+  const sums = totalsOf(ops);
+  const before = addDays(from, -1);
+  const start = new Map(balances(d, farm.id, before).map((b) => [b.account.id, b.balance]));
+  const accounts = balances(d, farm.id, to)
+    .filter((b) => b.account.kind !== 'owner_paid')
+    .map((b) => ({ name: b.account.name, kind: b.account.kind, start: start.get(b.account.id) || 0, end: b.balance }));
+  const owed = light ? [] : receivables(d, farm.id, to).filter((r) => r.credit > 0);
+  const marginOf = (day) => margins(d, farm, day).reduce((n, a) => n + a.margin, 0);
+  return {
+    farm: farm.name,
+    month,
+    from,
+    to,
+    operations: ops,
+    ...sums,
+    staff: staffCost(d, farm.id, from, to),
+    sites: light ? [] : siteMoney(d, farm.id, from, to).filter((x) => x.cost || x.sold),
+    accounts,
+    receivables: { total: owed.reduce((n, r) => n + r.credit, 0), list: owed.map((r) => ({ name: r.customer.name, amount: r.credit })) },
+    supplierDebt: light ? null : supplierDebt(d, farm.id, to),
+    margin: light ? null : marginOf(to) - marginOf(before),
+  };
+}
+
+// Every money operation of a farm between two days (both included), oldest first:
+// sales, repayments, the cash book, what the owner paid, wages, animals bought,
+// investments, care, the vet, stock bought and fuel.
+export function operations(d, farm, from, to, t, who = () => '') {
   const inMonth = (r) => r.date && r.date >= from && r.date <= to;
   const name = (table, id) => (id ? d.byId[table]?.get(id)?.name || '?' : '');
   const account = (id) => name('money_accounts', id);
@@ -39,7 +68,7 @@ export function monthlyAccounts(d, farm, month, t, who = () => '', { light = fal
 
   for (const s of rowsOf(d, 'sales', farm.id).filter(inMonth)) {
     const what = [name('items', s.item_id), name('customers', s.customer_id)].filter(Boolean).join(', ');
-    op(s, { kind: 'sale', label: what, category: t('acc.sales'), account: account(s.account_id), in: saleAmount(s), credit: saleCredit(s), paid: s.paid_now || 0 });
+    op(s, { kind: 'sale', row: s, label: what, category: t('acc.sales'), account: account(s.account_id), in: saleAmount(s), credit: saleCredit(s), paid: s.paid_now || 0 });
   }
   for (const r of rowsOf(d, 'repayments', farm.id).filter(inMonth))
     op(r, { kind: 'repayment', label: name('customers', r.customer_id), category: t('acc.repayments'), account: account(r.account_id), in: r.amount });
@@ -67,7 +96,11 @@ export function monthlyAccounts(d, farm, month, t, who = () => '', { light = fal
   for (const f of rowsOf(d, 'fuel_log', farm.id).filter((x) => inMonth(x) && x.operation === 'fuel_purchase' && x.purchase_cost))
     op(f, { kind: 'expense', label: '', category: t('acc.fuel'), account: account(f.account_id), out: f.purchase_cost });
   ops.sort((a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind));
+  return ops;
+}
 
+// Income and spending of a list of operations, by category and in total.
+export function totalsOf(ops) {
   // Totals by category: income (sales, repayments, other money in) and spending
   // (expenses and investments); transfers and the owner's contributions apart.
   const group = (list, field) => {
@@ -79,19 +112,7 @@ export function monthlyAccounts(d, farm, month, t, who = () => '', { light = fal
   const income = group(ops.filter((o) => ['sale', 'cash_in'].includes(o.kind)), 'in');
   const spending = group(ops.filter((o) => ['expense', 'investment'].includes(o.kind)), 'out');
   const sum = (list, f) => list.reduce((n, x) => n + (x[f] || 0), 0);
-  const before = addDays(from, -1);
-  const start = new Map(balances(d, farm.id, before).map((b) => [b.account.id, b.balance]));
-  const accounts = balances(d, farm.id, to)
-    .filter((b) => b.account.kind !== 'owner_paid')
-    .map((b) => ({ name: b.account.name, kind: b.account.kind, start: start.get(b.account.id) || 0, end: b.balance }));
-  const owed = light ? [] : receivables(d, farm.id, to).filter((r) => r.credit > 0);
-  const marginOf = (day) => margins(d, farm, day).reduce((n, a) => n + a.margin, 0);
   return {
-    farm: farm.name,
-    month,
-    from,
-    to,
-    operations: ops,
     income,
     spending,
     totals: {
@@ -103,12 +124,6 @@ export function monthlyAccounts(d, farm, month, t, who = () => '', { light = fal
       internalIn: sum(ops.filter((o) => o.kind === 'internal'), 'in'),
       internalOut: sum(ops.filter((o) => o.kind === 'internal'), 'out'),
     },
-    staff: staffCost(d, farm.id, from, to),
-    sites: light ? [] : siteMoney(d, farm.id, from, to).filter((x) => x.cost || x.sold),
-    accounts,
-    receivables: { total: owed.reduce((n, r) => n + r.credit, 0), list: owed.map((r) => ({ name: r.customer.name, amount: r.credit })) },
-    supplierDebt: light ? null : supplierDebt(d, farm.id, to),
-    margin: light ? null : marginOf(to) - marginOf(before),
   };
 }
 
@@ -167,3 +182,73 @@ export function monthlySeries(d, farm, month, t, n = 6) {
 }
 
 export const accountsFileName = (a) => `comptes-${a.farm.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase()}-${a.month}.csv`;
+
+// ---------- the Sunday e-mail ----------
+
+// The money part of the Sunday e-mail (owners only), for the 7 days ending on `day`:
+// - `result`: income and spending by category for the week, the month so far and since
+//   the start (the same operations and categories as the accounting report; sales split
+//   by activity), with the result of each period, then the investments paid and what is
+//   left after them (the accounting report counts them in its spending);
+// - `weeks`: income and spending (investments apart) of the last `n` weeks, oldest first;
+// - `margins`: the margin of each activity since the start (dashboard calculation);
+// - `money`: the accounts that hold money, customers' credits, supplier debts, what the
+//   farm owes the owner and the fixed charges still to pay this month.
+export const RESULT_LINES = 8;
+export function weeklyAccounts(d, farm, day, t, n = 8) {
+  const weekFrom = addDays(day, -6);
+  const monthFrom = `${day.slice(0, 8)}01`;
+  const all = operations(d, farm, '0000-01-01', day, t).map((o) => (o.kind === 'sale' ? { ...o, category: `${t('acc.sales')} : ${activityName(d, saleActivity(d, o.row), t)}` } : o));
+  // Investments apart: they are not a cost of the week, and one would hide everything else.
+  const between = (from, to) => all.filter((o) => o.date >= from && o.date <= to && o.kind !== 'investment');
+  const invested = (from) => all.filter((o) => o.date >= from && o.kind === 'investment').reduce((n, o) => n + o.out, 0);
+  const periods = { week: totalsOf(between(weekFrom, day)), month: totalsOf(between(monthFrom, day)), total: totalsOf(between('0000-01-01', day)) };
+  // One line per category, the biggest since the start first; the smallest together.
+  const side = (field) => {
+    const labels = periods.total[field].map((x) => x.label);
+    const amount = (p, label) => periods[p][field].find((x) => x.label === label)?.amount || 0;
+    const lines = labels.map((label) => ({ label, week: amount('week', label), month: amount('month', label), total: amount('total', label) }));
+    if (lines.length <= RESULT_LINES) return lines;
+    const rest = lines.slice(RESULT_LINES - 1);
+    const add = (k) => rest.reduce((s, x) => s + x[k], 0);
+    return [...lines.slice(0, RESULT_LINES - 1), { label: t('rm.others', { n: rest.length }), week: add('week'), month: add('month'), total: add('total'), others: true }];
+  };
+  const starts = { week: weekFrom, month: monthFrom, total: '0000-01-01' };
+  const totals = Object.fromEntries(
+    Object.entries(periods).map(([k, p]) => {
+      const result = p.totals.income - p.totals.spending;
+      const investments = invested(starts[k]);
+      return [k, { income: p.totals.income, spending: p.totals.spending, result, investments, afterInvestments: result - investments }];
+    })
+  );
+  const weeks = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const to = addDays(day, -7 * i);
+    const from = addDays(to, -6);
+    const p = totalsOf(between(from, to));
+    weeks.push({ from, to, income: p.totals.income, spending: p.totals.spending });
+  }
+  const accounts = balances(d, farm.id, day)
+    .filter((b) => !OUTSIDE_CASH.includes(b.account.kind) && (b.balance || b.account.kind === 'cash'))
+    .map((b) => ({ name: b.account.name, kind: b.account.kind, amount: b.balance }));
+  const credits = receivables(d, farm.id, day).filter((r) => r.credit > 0).sort((a, b) => b.credit - a.credit);
+  return {
+    from: weekFrom,
+    to: day,
+    month: day.slice(0, 7),
+    result: { income: side('income'), spending: side('spending'), totals },
+    weeks,
+    margins: margins(d, farm, day)
+      .filter((a) => a.income || a.costs)
+      .map((a) => ({ name: activityName(d, a.key, t), income: a.income, costs: a.costs, margin: a.margin })),
+    money: {
+      accounts,
+      available: accounts.reduce((s, x) => s + x.amount, 0),
+      credits: { total: credits.reduce((s, r) => s + r.credit, 0), list: credits.map((r) => ({ name: r.customer.name, amount: r.credit })) },
+      supplierDebt: supplierDebt(d, farm.id, day),
+      ownerOwed: ownerAdvances(d, farm.id, day).owed,
+      staff: staffCost(d, farm.id, weekFrom, day),
+      chargesLeft: (d.rows.fixed_charges || []).filter((c) => c.farm_id === farm.id).reduce((s, c) => s + Math.max(0, chargeState(d, c, day).left), 0),
+    },
+  };
+}
