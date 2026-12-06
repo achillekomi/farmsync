@@ -15,7 +15,7 @@ import { headsByHousing } from '../../shared/sites.js';
 
 // Farm settings, in the order and groups the owner thinks of them.
 const SECTIONS = [
-  ['general', ['name', 'location', 'area_ha', 'owner_name', 'manager_name', 'default_language']],
+  ['general', ['name', 'location', 'area_ha', 'owner_name', 'manager_name', 'default_language', 'languages']],
   ['weather', ['latitude', 'longitude']],
   ['cropAdvice', ['sowing1_from', 'sowing1_to', 'sowing2_from', 'sowing2_to', 'sowing_rain_mm', 'dry_spell_days']],
   ['water', ['water_source', 'pump_type', 'tank_count', 'tank_capacity_l', 'livestock_water_share']],

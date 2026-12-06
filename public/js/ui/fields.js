@@ -5,7 +5,7 @@ import { esc } from './dom.js';
 import { t, DICTS } from '../i18n.js';
 import { formatMoney, parseMoney, formatNumber, formatDate } from '../format.js';
 import { TABLES } from '../../shared/tables.js';
-import { check } from '../../shared/validate.js';
+import { check, splitList } from '../../shared/validate.js';
 
 export const colLabel = (table, col) => (DICTS.fr[`col.${table}.${col}`] ? t(`col.${table}.${col}`) : t(`col.${col}`));
 export const colHint = (table, col) => (DICTS.fr[`hint.${table}.${col}`] ? t(`hint.${table}.${col}`) : '');
@@ -54,6 +54,14 @@ export function fieldHtml(d, table, col, value, farmId, o = {}) {
   const hintHtml = hint ? `<small class="hint">${esc(hint)}</small>` : '';
   const req = o.required ?? (TABLES[table].required || []).includes(col);
   let input;
+  if (rule.type === 'list') {
+    // One box per choice (named col__choice); empty = every choice ticked.
+    const on = value ? splitList(value) : rule.values;
+    input = `<div class="card rows">${rule.values
+      .map((v) => `<label class="row check-row"><input type="checkbox" name="${name}__${esc(v)}" ${on.includes(v) ? 'checked' : ''}><span class="label">${esc(enumLabel(v))}</span></label>`)
+      .join('')}</div>`;
+    return `<div class="field"><span>${label}</span>${input}${hintHtml}</div>`;
+  }
   if (rule.type === 'enum' || rule.type === 'bool' || rule.ref) {
     const opts = rule.ref
       ? refOptions(d, rule.ref, farmId, value, o.filter)
@@ -87,6 +95,14 @@ export function readFields(table, cols, form, existing, required = []) {
   const out = {};
   for (const col of cols) {
     const rule = def.cols[col];
+    if (rule.type === 'list') {
+      // Every box ticked = no restriction (stored empty), so a new choice is offered too.
+      const on = rule.values.filter((v) => form[`${col}__${v}`]);
+      if (!on.length) throw bad('field_required', { field: colLabel(table, col) });
+      const v = on.length === rule.values.length ? null : on.join(',');
+      if (!existing || existing[col] !== v) out[col] = v;
+      continue;
+    }
     const raw = String(form[col] ?? '').trim();
     let v = null;
     if (raw !== '') {
@@ -118,6 +134,7 @@ export function siblingProblem(d, table, row, id) {
 // A stored value as text, for lists and the history.
 export function displayValue(d, table, col, v) {
   const rule = TABLES[table]?.cols[col];
+  if (rule?.type === 'list' && !v) return rule.values.map(enumLabel).join(', '); // empty = all
   if (v === null || v === undefined || v === '') return '—';
   if (!rule) return String(v);
   if (rule.ref) return rowName(d, rule.ref, d.byId[rule.ref]?.get(v));
@@ -125,6 +142,7 @@ export function displayValue(d, table, col, v) {
   if (rule.type === 'money') return formatMoney(v);
   if (rule.type === 'bool') return v ? t('common.yes') : t('common.no');
   if (rule.type === 'enum') return enumLabel(v);
+  if (rule.type === 'list') return splitList(v).map(enumLabel).join(', ');
   if (rule.type === 'date') return formatDate(v);
   if (rule.type === 'int') return formatNumber(v);
   if (rule.type === 'num') return rule.percent ? `${formatNumber(Math.round(v * 10000) / 100)} %` : formatNumber(v, rule.decimals);
