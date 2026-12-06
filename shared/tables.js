@@ -286,6 +286,11 @@ export const TABLES = {
       reference_price: R.money(),
       stock_alert_threshold: R.num(0, 1000000),
       ingredient: R.enum(ENUMS.ingredient),
+      // Health products: the dose for one animal (in the usual unit), the vial size and
+      // how many hours an opened vial keeps (shared/vet.js).
+      dose_per_head: R.num(0, 1000),
+      doses_per_vial: R.int(1, 100000),
+      use_within_hours: R.int(1, 720),
     },
     { required: ['name', 'type'], money: ['reference_price'] }
   ),
@@ -372,6 +377,7 @@ export const TABLES = {
       product_id: ref('items'),
       age_days: R.int(0, 10000),
       repeat_every_days: R.int(1, 3650),
+      dose_per_head: R.num(0, 1000), // wins over the product's
       note: R.text(300),
     },
     { required: ['species_id', 'intervention', 'age_days'], indexes: ['farm_id', 'species_id'] }
@@ -627,6 +633,8 @@ export const TABLES = {
       // same id, and the two photos taken once are on the first one (shared/stock.js).
       group_id: R.id(),
       bag_number: R.int(1, 1000000),
+      lot_number: R.text(40),
+      expiry_date: R.date(),
       captured_at: R.int(0, 9999999999999),
       gps_lat: R.num(-90, 90),
       gps_lng: R.num(-180, 180),
@@ -646,6 +654,7 @@ export const TABLES = {
       check: (r) => {
         if (r.batch_id && r.animal_id) return { code: 'one_target', message: 'Choose either a batch or an animal' };
         if (r.account_id && !(r.type === 'entry' && r.total_cost > 0)) return { code: 'paid_entry_only', message: 'Only an entry with its cost is paid from an account' };
+        if ((r.lot_number || r.expiry_date) && !['entry', 'opening_inventory'].includes(r.type)) return { code: 'expiry_entry_only', message: 'The lot and expiry date go with what comes into the stock' };
         if ((r.batch_id || r.animal_id) && r.type !== 'exit') return { code: 'target_exit_only', message: 'Only an exit goes to a batch or an animal' };
         if (r.type !== 'count' && !(r.quantity > 0)) return { code: 'quantity_required', message: 'Give a quantity above 0' };
         return notFuture(r.date);

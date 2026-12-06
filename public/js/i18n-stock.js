@@ -313,6 +313,17 @@ export const fr = {
   'stock.paidWith': 'Payé avec',
   'stock.paidWithHint': 'L’argent sort de ce compte (ou va dans la dette du fournisseur). Ne notez pas l’achat une deuxième fois dans la Caisse. Aliment et produits de santé comptent dans le coût des lots quand ils sont donnés.',
   'err.paid_entry_only': 'Seule une entrée avec son coût est payée avec un compte',
+
+  'col.lot_number': 'Numéro de lot',
+  'col.expiry_date': 'Date de péremption',
+  'stock.lotHint': 'Écrit sur la boîte ou le flacon.',
+  'stock.lots': 'Lots en stock',
+  'stock.lotN': 'Lot {lot}',
+  'stock.lotUnknown': 'Lot sans numéro',
+  'stock.expiresOn': 'périme le {date}',
+  'stock.expiredOn': 'périmé depuis le {date}',
+  'err.expiry_required': 'Donnez la date de péremption écrite sur la boîte',
+  'err.expiry_entry_only': 'Le lot et la péremption se notent à l’entrée dans le stock',
 };
 
 export const en = {
@@ -624,4 +635,15 @@ export const en = {
   'stock.paidWith': 'Paid with',
   'stock.paidWithHint': 'The money leaves this account (or goes into the supplier’s debt). Don’t record the purchase again in the cash book. Feed and health products count in the batches’ cost when they are given.',
   'err.paid_entry_only': 'Only an entry with its cost is paid with an account',
+
+  'col.lot_number': 'Lot number',
+  'col.expiry_date': 'Expiry date',
+  'stock.lotHint': 'Written on the box or the vial.',
+  'stock.lots': 'Lots in stock',
+  'stock.lotN': 'Lot {lot}',
+  'stock.lotUnknown': 'Lot without a number',
+  'stock.expiresOn': 'expires on {date}',
+  'stock.expiredOn': 'expired since {date}',
+  'err.expiry_required': 'Give the expiry date written on the box',
+  'err.expiry_entry_only': 'The lot and expiry date are recorded when it comes into the stock',
 };

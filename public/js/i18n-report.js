@@ -245,6 +245,14 @@ export const fr = {
   'report.vetOther.livestock_events': 'un soin',
   'report.vetOther.vet_visits': 'une visite du vétérinaire',
   'report.vetOther.stock_movements': 'un achat pour le stock',
+
+  'report.a.dose_low': '{item} le {date} : {used} {unit} donnés pour {expected} prévus (dose insuffisante ?)',
+  'report.a.dose_high': '{item} le {date} : {used} {unit} sortis pour {expected} prévus (plus que les flacons nécessaires)',
+  'report.a.dose_none': '{item} le {date} : vaccin noté sans sortie du stock ({expected} {unit} prévus)',
+  'report.a.vetExpired': '{item} lot {lot} périmé depuis le {date} : {n} {unit} encore en stock, à sortir en perte',
+  'report.a.vetExpiring': '{item} lot {lot} périme le {date} : {n} {unit} en stock',
+  'report.a.vetExpiredUse': '{item} donné le {date} alors que le lot {lot} était périmé ({expiry})',
+  'report.vialsLost': 'Reste des flacons entamés, perdu : {list} ({n} fois)',
   // Sites and housings (06/12/2026)
   'report.a.overCapacity': '{name} : {n} têtes pour {max} places, logement trop chargé',
   'report.s.sites': 'Par site',
@@ -508,6 +516,14 @@ export const en = {
   'report.vetOther.livestock_events': 'a care',
   'report.vetOther.vet_visits': 'a vet visit',
   'report.vetOther.stock_movements': 'a purchase for the stock',
+
+  'report.a.dose_low': '{item} on {date}: {used} {unit} given for {expected} expected (dose too low?)',
+  'report.a.dose_high': '{item} on {date}: {used} {unit} taken for {expected} expected (more than the vials needed)',
+  'report.a.dose_none': '{item} on {date}: vaccine recorded without leaving the stock ({expected} {unit} expected)',
+  'report.a.vetExpired': '{item} lot {lot} expired since {date}: {n} {unit} still in stock, to take out as a loss',
+  'report.a.vetExpiring': '{item} lot {lot} expires on {date}: {n} {unit} in stock',
+  'report.a.vetExpiredUse': '{item} given on {date} while lot {lot} was expired ({expiry})',
+  'report.vialsLost': 'Rest of opened vials, lost: {list} ({n} times)',
   // Sites and housings (06/12/2026)
   'report.a.overCapacity': '{name}: {n} heads for {max} places, housing overcrowded',
   'report.s.sites': 'By site',

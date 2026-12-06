@@ -438,6 +438,19 @@ export const fr = {
   'vet.deleted': 'Visite supprimée',
   'err.visit_photo_required': 'Prenez la photo de la facture ou de l’ordonnance',
   'err.next_before': 'La prochaine visite est avant celle-ci',
+
+  // Vaccine controls (05/12/2026)
+  'event.doseExpected': 'Dose prévue : {n} {unit}.',
+  'event.doseVials': 'Il faut ouvrir {vials} flacon(s), soit {n} ; le reste ({lost}) sera perdu.',
+  'event.vialHours': 'Un flacon ouvert se garde {h} h, puis le reste est perdu.',
+  'event.doseCheck': 'Dose donnée',
+  'event.doseUsed': '{used} sur {expected} {unit} prévus',
+  'err.product_expired': 'Ce produit est périmé (lot {lot}, le {date}). Ne le donnez pas : sortez-le du stock en perte.',
+  'col.dose_per_head': 'Dose par animal',
+  'col.doses_per_vial': 'Doses par flacon',
+  'col.use_within_hours': 'Flacon ouvert : à utiliser en (heures)',
+  'hint.items.dose_per_head': 'Pour les produits de santé, dans l’unité habituelle (1 dose, 2 ml…). Le plan sanitaire peut en donner une autre.',
+  'hint.health_plan.dose_per_head': 'Dans l’unité du produit. Vide : la dose du produit.',
   // Sites and housings (06/12/2026)
   'col.animals.plot_id': 'Logement à l’arrivée',
   'col.animal_moves.to_plot_id': 'Nouveau logement',
@@ -906,6 +919,19 @@ export const en = {
   'vet.deleted': 'Visit deleted',
   'err.visit_photo_required': 'Take the photo of the bill or the prescription',
   'err.next_before': 'The next visit is before this one',
+
+  // Vaccine controls (05/12/2026)
+  'event.doseExpected': 'Expected dose: {n} {unit}.',
+  'event.doseVials': '{vials} vial(s) to open, that is {n}; the rest ({lost}) will be lost.',
+  'event.vialHours': 'An opened vial keeps {h} h, then the rest is lost.',
+  'event.doseCheck': 'Dose given',
+  'event.doseUsed': '{used} of {expected} {unit} expected',
+  'err.product_expired': 'This product is expired (lot {lot}, on {date}). Don’t give it: take it out of the stock as a loss.',
+  'col.dose_per_head': 'Dose per animal',
+  'col.doses_per_vial': 'Doses per vial',
+  'col.use_within_hours': 'Opened vial: use within (hours)',
+  'hint.items.dose_per_head': 'For health products, in the usual unit (1 dose, 2 ml…). The health plan can give another one.',
+  'hint.health_plan.dose_per_head': 'In the product’s unit. Empty: the product’s dose.',
   // Sites and housings (06/12/2026)
   'col.animals.plot_id': 'Housing on arrival',
   'col.animal_moves.to_plot_id': 'New housing',

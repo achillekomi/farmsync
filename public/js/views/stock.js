@@ -22,6 +22,7 @@ import { deleteSheet, historyHtml } from './history.js';
 import { reportsBlockHtml, wireReports } from './reports.js';
 import { ui } from './animals.js';
 import { tripItem, tripSheet, tripsHtml } from './trips.js';
+import { lotsInStock, EXPIRY_WARN_DAYS } from '../../shared/vet.js';
 
 export const stockUi = { all: false };
 // Movement types in the order people think of them.
@@ -125,6 +126,9 @@ export function movementSheet(d, farmId, type, itemId = null) {
     ['unit_id', { required: true, value: item0?.usual_unit_id || null }],
   ];
   if (type === 'entry' || type === 'opening_inventory') fields.push(['total_cost', { hint: t('stock.costHint') }]);
+  // Health products: the lot and the expiry date written on the box (shown for them only).
+  const lots = type === 'entry' || type === 'opening_inventory';
+  if (lots) fields.push(['lot_number', { hint: t('stock.lotHint') }], ['expiry_date', { max: '9999-12-31' }]);
   if (type === 'entry') fields.push(['supplier_id'], ['account_id', { label: t('stock.paidWith'), hint: t('stock.paidWithHint'), filter: payAccount(farmId) }]);
   fields.push(['note']);
   // A loss, something consumed or given, or feed or eggs taken out with no batch: no bag
@@ -151,6 +155,9 @@ export function movementSheet(d, farmId, type, itemId = null) {
     prepare: (f, row) => {
       // Paid from an account: only an entry with its cost.
       if (row.account_id && !row.total_cost) throw Object.assign(new Error('cost'), { code: 'paid_entry_only' });
+      const vet = d.byId.items.get(row.item_id)?.type === 'vet_product';
+      if (!vet) delete row.lot_number, delete row.expiry_date;
+      else if (lots && !row.expiry_date) throw Object.assign(new Error('expiry'), { code: 'expiry_required' });
       if (mustProve && isSideExit(d, row)) {
         if (!String(row.note || '').trim()) throw Object.assign(new Error('note'), { code: 'side_note_required' });
         if (!held.file) throw Object.assign(new Error('photo'), { code: 'side_photo_required' });
@@ -168,6 +175,7 @@ export function movementSheet(d, farmId, type, itemId = null) {
       wireProof(sh, held, proofLabel);
       const show = () => {
         const item = d.byId.items.get(sel.value);
+        for (const c of ['lot_number', 'expiry_date']) $(`[name=${c}]`, sh)?.closest('.field')?.classList.toggle('hidden', item?.type !== 'vet_product');
         if (level) level.textContent = item ? t('stock.expected', { level: levelText(d, item, stockLevel(d, item)) }) : '';
         box?.classList.toggle('hidden', !isWatched(d, item));
       };
@@ -376,6 +384,7 @@ export function itemView(d, id, content) {
     ${can('stock_movements', role, 'create') ? `<button class="btn primary block big" style="margin-top:16px" data-add>${icon('plus')}${esc(t('stock.add'))}</button>` : ''}
     ${tripItem(item) && can('town_trips', role, 'create') ? `<button class="btn block" style="margin-top:10px" data-trip>${icon('share')}${esc(t('trip.newButton'))}</button>` : ''}
     ${tripsHtml(d, item)}
+    ${lotsHtml(d, item)}
     ${owner && lv.counts.length ? `<div class="group-title">${esc(t('stock.counts'))}</div><div class="card rows">${lv.counts
       .slice()
       .reverse()
@@ -424,6 +433,21 @@ export function movementRow(d, m, { withItem = false } = {}) {
     <small>${esc(bits.join(' · '))}</small></span>${d.pending.has(m.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}</button>`;
 }
 
+// A health product's lots still in stock, the earliest expiry first (used first).
+function lotsHtml(d, item) {
+  if (item.type !== 'vet_product') return '';
+  const day = today();
+  const lots = lotsInStock(d, item, day).filter((l) => l.expiry || l.lot);
+  if (!lots.length) return '';
+  const unit = unitName(d, item.usual_unit_id);
+  return `<div class="group-title">${esc(t('stock.lots'))}</div><div class="card rows">${lots
+    .map((l) => {
+      const cls = l.expiry && l.expiry < day ? 'late' : l.expiry && l.expiry <= addDays(day, EXPIRY_WARN_DAYS) ? 'warn' : '';
+      return `<div class="row"><span class="label">${esc(l.lot ? t('stock.lotN', { lot: l.lot }) : t('stock.lotUnknown'))}<small class="${cls}">${esc(l.expiry ? t(l.expiry < day ? 'stock.expiredOn' : 'stock.expiresOn', { date: formatDate(l.expiry) }) : '')}</small></span><span class="value">${esc(`${formatNumber(l.left)} ${unit}`.trim())}</span></div>`;
+    })
+    .join('')}</div>`;
+}
+
 // A movement: its details, photos, when and where it was taken, reports, history.
 export function movementDetail(d, m) {
   if (!m) return;
@@ -432,7 +456,7 @@ export function movementDetail(d, m) {
   // Feed given to several batches at once: its photos are on one exit of the group.
   const group = groupOf(d, m);
   const photoRow = group.find((x) => d.rows.attachments.some((a) => a.parent_table === 'stock_movements' && a.parent_id === x.id)) || m;
-  const cols = ['date', 'type', 'item_id', 'quantity', 'unit_id', 'total_cost', 'account_id', 'supplier_id', 'batch_id', 'animal_id', 'bag_number', 'note'].filter(
+  const cols = ['date', 'type', 'item_id', 'quantity', 'unit_id', 'total_cost', 'account_id', 'lot_number', 'expiry_date', 'supplier_id', 'batch_id', 'animal_id', 'bag_number', 'note'].filter(
     (c) => m[c] !== null && m[c] !== undefined && m[c] !== ''
   );
   const where = [];
