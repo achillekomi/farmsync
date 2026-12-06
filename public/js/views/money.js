@@ -149,7 +149,7 @@ function sitesMoneyHtml(d, farm, day) {
   if (!list.some((x) => x.cost || x.sold)) return '';
   return `<div class="group-title">${esc(t('money.bySite'))}</div>
     <div class="card rows">${list
-      .map((x) => `<div class="row" data-site-money><span class="label">${esc(x.site ? x.site.name : t('sites.loose'))}<small>${esc(t('money.siteLine', { cost: formatMoney(x.cost), sold: formatMoney(x.sold) }))}</small></span><span class="value${x.result < 0 ? ' neg' : ''}"><b>${esc(formatMoney(x.result))}</b></span></div>`)
+      .map((x) => `<div class="row" data-site-money><span class="label">${esc(x.site ? x.site.name : t('sites.loose'))}<small>${esc(t('money.siteLine', { cost: formatMoney(x.cost), sold: formatMoney(x.sold) }))}${x.labour || x.fuel ? `<br>${esc(t('money.siteDetail', { labour: formatMoney(x.labour), fuel: formatMoney(x.fuel) }))}` : ''}</small></span><span class="value${x.result < 0 ? ' neg' : ''}"><b>${esc(formatMoney(x.result))}</b></span></div>`)
       .join('')}</div>
     <p class="hint" style="margin:6px 4px 0">${esc(t('money.bySiteHint'))}</p>`;
 }
