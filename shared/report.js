@@ -7,12 +7,12 @@
 
 import { addDays, daysBetween, headcount, housingOf, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto, layingCheck, broodState, mortalityCheck, deathsWithoutPhoto, brokenCheck } from './livestock.js';
 import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit, eggItem, tripAlerts, LATE_ENTRY_DAYS } from './stock.js';
-import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold, ownerAdvances } from './money.js';
+import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold, ownerAdvances, dueDates } from './money.js';
 import { cycleState, rainBetween, fuelStock, pumpings, fuelControl, labourByActivity } from './fieldwork.js';
 import { weatherAlerts, weatherText } from './weather.js';
 import { vetUses, visitSpecies, otherPayments, vetDoubles, visitsWithoutPhoto } from './vet.js';
 import { wateringAfterRain } from './crop-advice.js';
-import { overCapacity, housingReport } from './sites.js';
+import { overCapacity, housingReport, siteShares } from './sites.js';
 
 const rowsOf = (d, table, farmId) => (d.rows[table] || []).filter((r) => r.farm_id === farmId);
 const round = (n, p = 100) => Math.round(n * p) / p;
@@ -180,13 +180,17 @@ export const batchMoney = (d, batch, day) => recordMoney(d, 'batches', batch, da
 
 // Site by site, between `from` and `to`: what the batches and animals cost (purchase,
 // feed, care, other spending for them) and brought in (sales), put on the site of the
-// housing they were in on `to`. Shared costs (water, wages, fixed charges) are not split.
-// [{ site (null: no site), purchase, feed, care, other, cost, sold, result }], main site first.
+// housing they were in on `to`; the staff (days worked and monthly wages due) shared
+// between the sites (siteShares: the owner's parts, else the animals' needs); the
+// pumping fuel of a plot watered on that plot's site, of the tanks by the animals' water.
+// The manager enters nothing more. Other fixed charges and investments are not split.
+// [{ site (null: no site), purchase, feed, care, other, labour, fuel, cost, sold, result }],
+// main site first.
 export function siteMoney(d, farmId, from, to) {
   const before = addDays(from, -1);
   const sites = rowsOf(d, 'sites', farmId);
   const out = new Map([...sites.map((s) => [s.id, { site: s }]), ['', { site: null }]]);
-  for (const v of out.values()) Object.assign(v, { purchase: 0, feed: 0, care: 0, other: 0, cost: 0, sold: 0 });
+  for (const v of out.values()) Object.assign(v, { purchase: 0, feed: 0, care: 0, other: 0, labour: 0, fuel: 0, cost: 0, sold: 0 });
   for (const target of ['batches', 'animals'])
     for (const r of rowsOf(d, target, farmId)) {
       const a = recordMoney(d, target, r, to);
@@ -196,6 +200,34 @@ export function siteMoney(d, farmId, from, to) {
       const s = out.get(out.has(siteId) ? siteId : '');
       for (const k of ['purchase', 'feed', 'care', 'other', 'cost', 'sold']) s[k] += a[k] - b[k];
     }
+  const inPeriod = (date) => date >= from && date <= to;
+  // The staff: days worked at their daily rate, and the monthly wages falling due.
+  let labour = 0;
+  for (const a of rowsOf(d, 'attendance', farmId)) if (inPeriod(a.date)) labour += Math.round((a.days || 0) * (d.byId.workers?.get(a.worker_id)?.daily_rate || 0));
+  for (const c of rowsOf(d, 'fixed_charges', farmId)) if (c.worker_id) labour += (dueDates(c, to).length - dueDates(c, before).length) * (c.amount_per_month || 0);
+  // The pumping fuel: a plot watered goes to its site, the tanks by the animals' water.
+  const farm = d.byId.farms?.get(farmId);
+  let tanksFuel = 0;
+  for (const p of farm ? pumpings(d, farm) : []) {
+    if (!p.cost || !inPeriod(p.row.date)) continue;
+    const siteId = p.row.plot_id && d.byId.plots?.get(p.row.plot_id)?.site_id;
+    if (siteId && out.has(siteId)) out.get(siteId).fuel += p.cost;
+    else tanksFuel += p.cost;
+  }
+  const split = (amount, shares, key) => {
+    if (!amount) return;
+    if (!shares.size) return void (out.get('')[key] += amount);
+    let left = amount;
+    const ids = [...shares.keys()];
+    ids.forEach((id, i) => {
+      const part = i === ids.length - 1 ? left : Math.round(amount * shares.get(id));
+      out.get(id)[key] += part;
+      left -= part;
+    });
+  };
+  split(labour, siteShares(d, farmId), 'labour');
+  split(tanksFuel, siteShares(d, farmId, { owner: false }), 'fuel');
+  for (const v of out.values()) v.cost += v.labour + v.fuel;
   const main = (x) => (x.site?.id.startsWith('site-main-') ? 1 : 0);
   return [...out.values()]
     .filter((x) => x.site || x.cost || x.sold)

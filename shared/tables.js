@@ -311,7 +311,9 @@ export const TABLES = {
   ),
   // Sites: zones inside a farm (« Zone volailles », « Site nord »…). Each plot and each
   // housing belongs to one, so the figures can be read site by site (shared/sites.js).
-  sites: catalog({ name: name(), note: R.text(300) }),
+  // labour_share: the part of the staff's cost the owner puts on this site; when no
+  // site has one, the staff's cost is shared by the animals' needs (shared/sites.js).
+  sites: catalog({ name: name(), note: R.text(300), labour_share: R.num(0, 1, { percent: true }) }),
   // Fields, beds and housings (logements). A housing's capacity in heads lets the app
   // warn when it is full.
   plots: catalog({ name: name(), kind: R.enum(ENUMS.plot_kind), site_id: ref('sites'), capacity_heads: R.int(1, 1000000), area_m2: R.num(0, 100000000) }),
