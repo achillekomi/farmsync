@@ -4,7 +4,7 @@
 // The same calculation on the owner's phone (screen, Excel file, print) and in the Worker
 // (sent to the farm's accountant on the 1st of the next month).
 import { saleAmount, saleCredit, animalPurchases, receivables, balances, supplierDebt } from './money.js';
-import { margins, fmtMoney, fmtDate, NOT_A_COST, staffCost } from './report.js';
+import { margins, fmtMoney, fmtDate, NOT_A_COST, staffCost, siteMoney } from './report.js';
 import { addDays } from './livestock.js';
 import { otherPayments, targetOf } from './vet.js';
 
@@ -104,6 +104,7 @@ export function monthlyAccounts(d, farm, month, t, who = () => '', { light = fal
       internalOut: sum(ops.filter((o) => o.kind === 'internal'), 'out'),
     },
     staff: staffCost(d, farm.id, from, to),
+    sites: light ? [] : siteMoney(d, farm.id, from, to).filter((x) => x.cost || x.sold),
     accounts,
     receivables: { total: owed.reduce((n, r) => n + r.credit, 0), list: owed.map((r) => ({ name: r.customer.name, amount: r.credit })) },
     supplierDebt: light ? null : supplierDebt(d, farm.id, to),
@@ -125,8 +126,9 @@ export function accountsText(a, t) {
     t('acc.lSpending', { n: fmtMoney(a.totals.spending) }),
     t('acc.lResult', { n: fmtMoney(a.totals.income - a.totals.spending) }),
     t('acc.lMargin', { n: fmtMoney(a.margin) }),
-    t('acc.lStaff', { n: fmtMoney(a.staff.cost), days: a.staff.days, paid: fmtMoney(a.staff.paid), owed: fmtMoney(a.staff.owed) }),
+    t('acc.lStaff', { n: fmtMoney(a.staff.cost), days: String(a.staff.days).replace('.', ','), paid: fmtMoney(a.staff.paid), owed: fmtMoney(a.staff.owed) }),
   ]);
+  block(t('acc.bySite'), (a.sites || []).map((x) => t('acc.lSite', { name: x.site ? x.site.name : t('sites.loose'), cost: fmtMoney(x.cost), sold: fmtMoney(x.sold), result: fmtMoney(x.result) })));
   block(t('acc.incomeBy'), a.income.map((x) => `${x.label} : ${fmtMoney(x.amount)}`));
   block(t('acc.spendingBy'), a.spending.map((x) => `${x.label} : ${fmtMoney(x.amount)}`));
   block(t('acc.accounts'), a.accounts.map((x) => t('acc.lAccount', { name: x.name, start: fmtMoney(x.start), end: fmtMoney(x.end) })));
@@ -160,7 +162,7 @@ export function monthlySeries(d, farm, month, t, n = 6) {
   return months.map((m) => {
     const a = monthlyAccounts(d, farm, m, t, undefined, { light: true });
     const cash = a.accounts.filter((x) => x.kind !== 'supplier_debt').reduce((s, x) => s + x.end, 0);
-    return { month: m, income: a.totals.income, spending: a.totals.spending, cash };
+    return { month: m, income: a.totals.income, spending: a.totals.spending, cash, staff: a.staff.cost };
   });
 }
 

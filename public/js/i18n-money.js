@@ -186,6 +186,8 @@ export const fr = {
   'money.siteDetail': 'dont personnel {labour}, carburant {fuel}',
   'nav.crops': 'Cultures',
   'money.staff': 'Personnel, ce mois-ci',
+  'money.report': 'Rapport financier du mois',
+  'money.reportHint': 'Graphiques, par site, personnel · Excel, PDF, comptable',
   'money.staffLine': '{days} journée(s) : {daysCost} · salaires mensuels : {monthly}',
   'money.staffPaid': 'Payé {paid} · reste dû {owed}',
 };
@@ -373,6 +375,8 @@ export const en = {
   'money.siteDetail': 'incl. staff {labour}, fuel {fuel}',
   'nav.crops': 'Crops',
   'money.staff': 'Staff, this month',
+  'money.report': 'Monthly financial report',
+  'money.reportHint': 'Charts, by site, staff · Excel, PDF, accountant',
   'money.staffLine': '{days} day(s): {daysCost} · monthly wages: {monthly}',
   'money.staffPaid': 'Paid {paid} · still owed {owed}',
 };

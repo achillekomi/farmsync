@@ -8,6 +8,8 @@ import { housingReport, overCapacity, siteOf, waterNeeds, siteShares } from '../
 import { alertsOf, siteMoney, staffCost } from '../../shared/report.js';
 import { translator } from '../../src/cron.js';
 import { SYNCED_TABLES } from '../../shared/tables.js';
+import { monthlyAccounts, monthlySeries } from '../../shared/accounting.js';
+import { accountsHtml } from '../../shared/accounting-html.js';
 
 const codes = (r) => r.body.rejected.map((x) => x.code);
 
@@ -204,5 +206,23 @@ describe('sites and housings', () => {
     expect(s).toMatchObject({ days: 3, daysCost: 6000, monthly: 40000, cost: 46000, paid: 44000 });
     // Kodjo: 3 days (6 000 F) − 4 000 F paid; Ama: November and December due, December paid.
     expect(s.owed).toBe(2000 + 40000);
+  });
+
+  it('the monthly report: key figures, a chart by site and one for the staff', () => {
+    const rows = Object.fromEntries(SYNCED_TABLES.map((x) => [x, []]));
+    rows.workers = [{ id: 'D', farm_id: 'F', name: 'Kodjo', role: 'worker', pay_type: 'daily', daily_rate: 2000 }];
+    rows.attendance = [1, 2].map((n) => ({ id: `a${n}`, farm_id: 'F', worker_id: 'D', date: `2026-11-0${n}`, days: 1 }));
+    const d = { rows, byId: Object.fromEntries(Object.entries(rows).map(([k, v]) => [k, new Map(v.map((r) => [r.id, r]))])) };
+    const t = translator('fr');
+    const farm = { id: 'F', name: 'Ferme' };
+    const a = monthlyAccounts(d, farm, '2026-11', t);
+    expect(a.sites).toHaveLength(1);
+    expect(a.sites[0]).toMatchObject({ site: null, labour: 4000, cost: 4000 });
+    const series = monthlySeries(d, farm, '2026-11', t);
+    expect(series.at(-1).staff).toBe(4000);
+    const html = accountsHtml(a, series, t);
+    expect(html).toContain('acc-kpis');
+    expect(html).toContain('data-site-chart');
+    expect(html).toContain('Personnel, 6 derniers mois');
   });
 });
