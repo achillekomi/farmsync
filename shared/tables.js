@@ -74,7 +74,8 @@ export const ENUMS = {
   ingredient: ['maize', 'bran', 'soy_cake', 'cotton_peanut_cake', 'palm_kernel_cake', 'fish_meal', 'shell_limestone', 'dicalcium_phosphate', 'salt', 'premix'],
   species_group: ['poultry', 'small_ruminants', 'pigs', 'rabbits', 'other'],
   tracking: ['batch', 'individual', 'both'],
-  plot_kind: ['field', 'garden_beds', 'building', 'pen'],
+  // A plot is a field, beds, or a housing (logement) where animals live (HOUSING_KINDS).
+  plot_kind: ['field', 'garden_beds', 'building', 'pen', 'henhouse', 'pigsty', 'sheepfold', 'rabbitry', 'cage'],
   made_or_bought: ['made', 'bought'],
   worker_role: ['manager', 'worker', 'guard'],
   pay_type: ['daily', 'monthly'],
@@ -103,6 +104,10 @@ export const ENUMS = {
   brood_method: ['hen', 'incubator'],
 };
 
+// The plot kinds that house animals (batches and animals are placed in them).
+export const HOUSING_KINDS = ['building', 'pen', 'henhouse', 'pigsty', 'sheepfold', 'rabbitry', 'cage'];
+export const isHousing = (plot) => !plot?.kind || HOUSING_KINDS.includes(plot.kind);
+
 // Years an investment is spread over when the owner gives none.
 export const USEFUL_LIFE = { building: 10, tools: 5, water_energy: 5, breeding_animals: 4, plantation: 10, vehicle: 5, other: 3 };
 
@@ -128,7 +133,9 @@ const name = (max = 80) => R.text(max, { min: 1 });
 const ref = (table) => R.id({ ref: table });
 
 // Records the manager's report of a mistake can point to. Grows with each business table.
-export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'broods', 'batch_moves', 'stock_movements', 'town_trips', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'vet_visits', 'crop_cycles', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments'];
+// Records that can be paid by the owner himself (what the farm owes him, shared/money.js).
+export const ADVANCE_TABLES = ['owner_expenses', 'cash_entries', 'investments', 'fuel_log', 'payments', 'batches', 'animals', 'livestock_events', 'vet_visits', 'stock_movements'];
+export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'broods', 'batch_moves', 'animal_moves', 'stock_movements', 'town_trips', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'vet_visits', 'crop_cycles', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments'];
 // What the server reads on a photo of the scale (src/scale.js): owner's control only.
 export const SCALE_READ_COLS = ['read_kg', 'read_status', 'read_at', 'read_tries'];
 
@@ -307,7 +314,14 @@ export const TABLES = {
     { name: name(60), days_to_first_harvest: R.int(0, 2000), harvest_unit_id: ref('units'), irrigated: R.bool(), crop_type: R.enum(ENUMS.crop_type) },
     { defaults: { irrigated: 0 } }
   ),
-  plots: catalog({ name: name(), kind: R.enum(ENUMS.plot_kind), area_m2: R.num(0, 100000000) }),
+  // Sites: zones inside a farm (« Zone volailles », « Site nord »…). Each plot and each
+  // housing belongs to one, so the figures can be read site by site (shared/sites.js).
+  // labour_share: the part of the staff's cost the owner puts on this site; when no
+  // site has one, the staff's cost is shared by the animals' needs (shared/sites.js).
+  sites: catalog({ name: name(), note: R.text(300), labour_share: R.num(0, 1, { percent: true }) }),
+  // Fields, beds and housings (logements). A housing's capacity in heads lets the app
+  // warn when it is full.
+  plots: catalog({ name: name(), kind: R.enum(ENUMS.plot_kind), site_id: ref('sites'), capacity_heads: R.int(1, 1000000), area_m2: R.num(0, 100000000) }),
   rations: catalog(
     {
       species_id: ref('species'),
@@ -439,6 +453,9 @@ export const TABLES = {
       purchase_cost: R.money(),
       account_id: ref('money_accounts'),
       line_colour_id: ref('collar_colours'),
+      // The housing it was placed in when recorded; it changes with animal_moves.
+      plot_id: ref('plots'),
+      // A detail inside the housing (box number, cage).
       pen: R.text(40),
       status: R.enum(ENUMS.animal_status),
       note: R.text(500),
@@ -578,6 +595,17 @@ export const TABLES = {
     }
   ),
 
+  // An animal followed one by one changes housing; its housing is the one of its last
+  // move, else the one it was placed in (shared/livestock.js housingOf).
+  animal_moves: record(
+    { animal_id: ref('animals'), date: R.date(), to_plot_id: ref('plots'), note: R.text(500) },
+    {
+      required: ['animal_id', 'date', 'to_plot_id'],
+      indexes: ['farm_id', 'animal_id'],
+      check: (r) => notFuture(r.date),
+    }
+  ),
+
   // ---------- stock and feed ----------
 
   // The stock ledger. Levels are never stored: entries and the opening inventory add,
@@ -601,6 +629,9 @@ export const TABLES = {
       feed_batch_id: ref('feed_batches_made'),
       account_id: ref('money_accounts'),
       event_id: ref('livestock_events'),
+      // Feed given to several batches and animals at once: every exit of it carries the
+      // same id, and the two photos taken once are on the first one (shared/stock.js).
+      group_id: R.id(),
       bag_number: R.int(1, 1000000),
       lot_number: R.text(40),
       expiry_date: R.date(),
@@ -614,10 +645,10 @@ export const TABLES = {
       required: ['date', 'type', 'item_id', 'quantity'],
       money: ['total_cost'],
       serverCols: ['received_at'],
-      immutableAfterCreate: ['farm_id', 'feed_batch_id', 'captured_at', 'gps_lat', 'gps_lng', 'gps_accuracy'],
+      immutableAfterCreate: ['farm_id', 'feed_batch_id', 'group_id', 'captured_at', 'gps_lat', 'gps_lng', 'gps_accuracy'],
       // Movements made by "feed made on the farm" go with it when it is deleted.
       parent: { table: 'feed_batches_made', col: 'feed_batch_id', cascade: true, optional: true },
-      indexes: ['farm_id', 'item_id', 'batch_id', 'animal_id', 'feed_batch_id', 'event_id'],
+      indexes: ['farm_id', 'item_id', 'batch_id', 'animal_id', 'feed_batch_id', 'event_id', 'group_id'],
       // Bought with the owner's bank or tontine: a manager sees the stock, not the money.
       onOwnerAccount: { col: 'account_id', mask: ['total_cost', 'account_id'] },
       check: (r) => {
@@ -632,13 +663,17 @@ export const TABLES = {
   ),
 
   // Feed made on the farm. The phone saves it with its movements: the feed made comes
-  // into stock, the ingredients of the formula go out (feed_batch_id points here).
+  // into stock, the ingredients of the formula go out (feed_batch_id points here). With
+  // no formula it is a mix ground in the farm's machine: the products put in go out of
+  // the stock, the plants grown on the farm go in free (farm_plants_kg), and the mix
+  // comes in at the weight it came out of the machine.
   feed_batches_made: record(
     {
       date: R.date(),
       feed_id: ref('items'),
       formula_id: ref('feed_formulas'),
       quantity_kg: R.num(0.1, 1000000),
+      farm_plants_kg: R.num(0, 1000000),
       total_cost: R.money(),
       note: R.text(500),
     },
@@ -836,6 +871,21 @@ export const TABLES = {
     },
     { ...OWNER_ONLY, required: ['date', 'category_id', 'amount'], money: ['amount'], indexes: ['farm_id', 'fixed_charge_id', 'trip_id'], check: (r) => oneActivity(r) || notFuture(r.date) }
   ),
+
+  // A payment by the owner that the farm need not pay back (a gift, capital he puts in
+  // for good): left out of what the farm owes him (shared/money.js ownerAdvances).
+  // Ticking "to pay back" again deletes the row, with no reason asked.
+  owner_waivers: {
+    scope: 'farm_id',
+    parent: { tables: ADVANCE_TABLES, tableCol: 'source_table', col: 'source_id', cascade: true },
+    cols: { farm_id: R.id(), source_table: R.enum(ADVANCE_TABLES), source_id: R.id(), note: R.text(300) },
+    required: ['farm_id', 'source_table', 'source_id'],
+    immutableAfterCreate: ['farm_id', 'source_table', 'source_id'],
+    ...OWNER_ONLY,
+    keepDeleteReason: false,
+    indexes: ['farm_id', 'source_id'],
+    siblings: { col: 'source_id', check: (r, others) => (others.length ? { code: 'already_waived', message: 'This payment is already left out' } : null) },
+  },
 
   // Monthly charges (salaries, guard, the owner's Saturday travel, phone credit). Paid by
   // cash entries or owner expenses that point to them; a charge whose usual account is

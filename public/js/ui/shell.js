@@ -20,6 +20,7 @@ export function mountShell({ onBack }) {
     <nav class="tabbar" id="tabbar">
       <a class="tab" href="#/today" data-tab="today"><span class="pill-bg">${icon('cal')}</span>${esc(t('nav.today'))}</a>
       <a class="tab" href="#/animals" data-tab="animals"><span class="pill-bg">${icon('paw')}</span>${esc(t('nav.animals'))}</a>
+      <a class="tab hidden" href="#/crops" data-tab="crops"><span class="pill-bg">${icon('farm')}</span>${esc(t('nav.crops'))}</a>
       <a class="tab" href="#/stock" data-tab="stock"><span class="pill-bg">${icon('box')}</span>${esc(t('nav.stock'))}</a>
       <a class="tab" href="#/money" data-tab="money"><span class="pill-bg">${icon('coins')}</span>${esc(t('nav.money'))}</a>
       <a class="tab" href="#/me" data-tab="me"><span class="pill-bg">${icon('user')}</span>${esc(t('nav.account'))}</a>

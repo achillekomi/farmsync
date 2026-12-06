@@ -1,13 +1,14 @@
-// A batch changes building (a henhouse to another): the whole batch, or part of it,
-// which then starts a new batch in the other building. The manager records it.
+// A batch changes housing (a henhouse to another): the whole batch, or part of it,
+// which then starts a new batch in the other housing. An animal followed one by one
+// changes housing too. The manager records it.
 import { $, esc, icon } from '../ui/dom.js';
 import { formSheet, closeSheet } from '../ui/sheet.js';
 import { toast } from '../ui/toast.js';
 import { t } from '../i18n.js';
 import { today, formatNumber, formatDate } from '../format.js';
 import { mutate, uuid } from '../sync.js';
-import { TABLES } from '../../shared/tables.js';
-import { headcountOn, ageOn, plotOf, movesOf } from '../../shared/livestock.js';
+import { TABLES, isHousing } from '../../shared/tables.js';
+import { headcountOn, ageOn, plotOf, movesOf, housingOf, animalMovesOf } from '../../shared/livestock.js';
 import { fieldHtml, readFields, siblingProblem, rowName } from '../ui/fields.js';
 
 const plotName = (d, id) => (id ? rowName(d, 'plots', d.byId.plots.get(id)) : t('move.noPlot'));
@@ -40,7 +41,7 @@ export function movesHtml(d, batch) {
 export function moveSheet(d, batch) {
   const day = today();
   const here = plotOf(d, batch);
-  const plots = (p) => p.id !== here && (!p.kind || p.kind === 'building' || p.kind === 'pen');
+  const plots = (p) => p.id !== here && isHousing(p);
   const sh = formSheet(
     t('move.titleFor', { code: batch.code }),
     `<p class="hint" style="margin-top:-8px">${esc(t('move.explain', { plot: plotName(d, here) }))}</p>
@@ -86,4 +87,37 @@ export function moveSheet(d, batch) {
     form.heads.oninput = sync;
     sync();
   }
+}
+
+// The housing changes of an animal, newest first.
+export function animalMovesHtml(d, animal) {
+  const moves = animalMovesOf(d, animal.id).reverse();
+  if (!moves.length) return '';
+  return `<div class="group-title">${esc(t('amove.title'))}</div><div class="card rows">${moves
+    .map((m) => `<div class="row"><span class="label">${esc(formatDate(m.date))}<small>${esc([t('amove.line', { plot: plotName(d, m.to_plot_id) }), m.note].filter(Boolean).join(' · '))}</small></span>${d.pending.has(m.id) ? '<span class="unsent"></span>' : ''}</div>`)
+    .join('')}</div>`;
+}
+
+// Move an animal to another housing.
+export function animalMoveSheet(d, animal) {
+  const day = today();
+  const here = housingOf(d, 'animals', animal);
+  formSheet(
+    t('amove.titleFor', { tag: animal.tag }),
+    `<p class="hint" style="margin-top:-8px">${esc(t('amove.explain', { plot: plotName(d, here) }))}</p>
+     ${fieldHtml(d, 'animal_moves', 'date', day, animal.farm_id, { max: day })}
+     ${fieldHtml(d, 'animal_moves', 'to_plot_id', null, animal.farm_id, { filter: (p) => p.id !== here && isHousing(p) })}
+     ${fieldHtml(d, 'animal_moves', 'note', null, animal.farm_id)}`,
+    t('move.save'),
+    async (f) => {
+      const move = readFields('animal_moves', ['date', 'to_plot_id', 'note'], f, null);
+      if (move.to_plot_id === here) throw bad('move_same_plot');
+      const row = { farm_id: animal.farm_id, animal_id: animal.id, ...move };
+      const problem = TABLES.animal_moves.check(row);
+      if (problem) throw problem;
+      await mutate('animal_moves', uuid(), row);
+      closeSheet();
+      toast(t('amove.saved', { plot: plotName(d, move.to_plot_id) }));
+    }
+  );
 }

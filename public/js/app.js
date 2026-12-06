@@ -12,6 +12,8 @@ import { animalsView, ui } from './views/animals.js';
 import { herdView } from './views/herd.js';
 import { breedingView } from './views/breeding.js';
 import { broodsView, broodView } from './views/broods.js';
+import { sitesView } from './views/sites.js';
+import { cropFarms } from './views/crops.js';
 import { vetView } from './views/vet.js';
 import { todayView } from './views/today.js';
 import { stockView, itemView } from './views/stock.js';
@@ -29,6 +31,7 @@ import { settingsView } from './views/settings.js';
 import { reportsView } from './views/reports.js';
 import { accountsView } from './views/accounts.js';
 import { tripView } from './views/trips.js';
+import { advancesView } from './views/advances.js';
 
 let renderId = 0;
 let lastTab = '#/today'; // where "Back" goes from a screen opened from a tab
@@ -47,7 +50,7 @@ function goBack() {
   else if (hash.startsWith('#/brood/')) location.hash = '#/broods';
   else if (/^#\/(batch|animal)\//.test(hash) && ui.fromList) history.back();
   else if (hash.startsWith('#/item/')) location.hash = lastTab === '#/today' ? '#/stock' : lastTab;
-  else location.hash = (/^#\/(batch|animal)\//.test(hash) && lastTab !== '#/today') || hash === '#/breeding' || hash === '#/broods' || hash === '#/vet' ? '#/animals' : lastTab;
+  else location.hash = (/^#\/(batch|animal)\//.test(hash) && lastTab !== '#/today') || hash === '#/breeding' || hash === '#/broods' || hash === '#/sites' || hash === '#/vet' ? '#/animals' : lastTab;
 }
 const signedOut = () => showAuth(startApp);
 
@@ -87,11 +90,15 @@ async function render(navigated) {
   const receipt = hash.match(/^#\/receipt\/(.+)$/);
   const accounts = hash.match(/^#\/accounts(?:\/(.+))?$/);
   const trip = hash.match(/^#\/trip\/(.+)$/);
-  const sub = ['#/crops', '#/water', '#/staff', '#/board', '#/labels'].includes(hash);
-  if (['#/today', '#/animals', '#/stock', '#/money', '#/me'].includes(hash)) lastTab = hash;
+  const advances = hash.match(/^#\/advances(?:\/(.+))?$/);
+  const sub = ['#/water', '#/staff', '#/board', '#/labels'].includes(hash);
+  if (['#/today', '#/animals', '#/crops', '#/stock', '#/money', '#/me'].includes(hash)) lastTab = hash;
+  // The Crops tab, only for farms with the crops module.
+  document.querySelector('[data-tab=crops]')?.classList.toggle('hidden', !cropFarms(d).length);
   if (m) herdView(d, m[1] === 'batch' ? 'batches' : 'animals', m[2], content);
   else if (hash === '#/breeding') breedingView(d, content);
   else if (hash === '#/broods') broodsView(d, content);
+  else if (hash === '#/sites') sitesView(d, content);
   else if (hash === '#/vet') vetView(d, content);
   else if (brood) broodView(d, brood[1], content);
   else if (item) itemView(d, item[1], content);
@@ -107,6 +114,7 @@ async function render(navigated) {
   else if (receipt) receiptView(d, receipt[1], content);
   else if (trip) tripView(d, trip[1], content);
   else if (accounts) accountsView(d, accounts[1], content, () => render(false));
+  else if (advances) advancesView(d, advances[1], content, () => render(false));
   else if (hash === '#/staff') staffView(d, content);
   else if (hash === '#/money') moneyView(d, content);
   else if (hash === '#/stock') stockView(d, content, () => render(false));
@@ -120,7 +128,7 @@ async function render(navigated) {
   if (navigated) {
     content.scrollTop = 0;
     content.classList.remove('slide-in');
-    if (m || st || item || cust || cycle || worker || receipt || accounts || trip || sub || hash === '#/farms' || hash === '#/reports' || brood || hash === '#/broods' || hash === '#/vet' || hash === '#/breeding' || hash === '#/control') void content.offsetWidth, content.classList.add('slide-in');
+    if (m || st || item || cust || cycle || worker || receipt || accounts || advances || trip || sub || hash === '#/farms' || hash === '#/reports' || brood || hash === '#/broods' || hash === '#/sites' || hash === '#/vet' || hash === '#/breeding' || hash === '#/control') void content.offsetWidth, content.classList.add('slide-in');
   } else content.scrollTop = scroll;
 }
 
@@ -145,12 +153,23 @@ addEventListener('hashchange', () => currentUser() && $('#content') && render(tr
 // ---------- service worker ----------
 function registerSW() {
   if (!('serviceWorker' in navigator)) return;
+  // A phone kept on an old version stops understanding what the server sends, so the
+  // update must not be missed: the message stays until it is tapped, and it comes back
+  // each time the app is reopened while the new version waits.
+  const offer = (sw) => sw && navigator.serviceWorker.controller && toast(t('app.updateReady'), () => sw.postMessage('skipWaiting'), { sticky: true });
   navigator.serviceWorker.register('/sw.js').then((reg) => {
+    offer(reg.waiting);
     reg.addEventListener('updatefound', () => {
       const nw = reg.installing;
       nw?.addEventListener('statechange', () => {
-        if (nw.state === 'installed' && navigator.serviceWorker.controller) toast(t('app.updateReady'), () => nw.postMessage('skipWaiting'));
+        if (nw.state === 'installed') offer(nw);
       });
+    });
+    // An app left open for days in the background: look for a new version when it comes back.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      if (reg.waiting) offer(reg.waiting);
+      else reg.update().catch(() => {});
     });
   });
   let reloading = false;

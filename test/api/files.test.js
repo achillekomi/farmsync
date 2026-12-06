@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { exports } from 'cloudflare:workers';
-import { admin, person, push, pullAll, mut, del, uuid, ofTable, farmTeam, call, env, speciesId, batch } from './helpers.js';
+import { admin, person, push, pullAll, mut, del, uuid, ofTable, farmTeam, call, env, speciesId, batch, animal } from './helpers.js';
 
 const bytes = (n) => new Uint8Array(n).map((_, i) => i % 251);
 
@@ -125,5 +125,37 @@ describe('files', () => {
     expect((await env.DB.prepare('SELECT deleted FROM attachments WHERE id = ?').bind(file).first()).deleted).toBe(1);
     expect(await env.FILES.get(`att/${file}`)).toBe(null);
     expect((await get(owner, file)).status).toBe(404);
+  });
+
+  it('the owner deletes only the photo of an animal; the animal stays, the history keeps it', async () => {
+    const a = await admin();
+    const { farm_id, owner, manager } = await farmTeam(a);
+    const goat = uuid();
+    const photo = uuid();
+    const r = await push(manager, [
+      mut('animals', goat, animal(farm_id, await speciesId(farm_id, 'Porc'))),
+      mut('attachments', photo, { farm_id, parent_table: 'animals', parent_id: goat, name: 'wrong.jpg', mime: 'image/jpeg', size: 1000 }),
+    ]);
+    expect(r.body.applied.length).toBe(2);
+    await put(manager, photo, bytes(1000));
+
+    // The manager never deletes a photo; nobody deletes one without saying why.
+    expect((await push(manager, [del('attachments', photo)])).body.rejected[0].code).toBe('forbidden');
+    expect((await push(owner, [mut('attachments', photo, { deleted: 1 })])).body.rejected[0].code).toBe('reason_required');
+
+    expect((await push(owner, [del('attachments', photo, 'Photo d’un autre animal')])).body.applied.length).toBe(1);
+    expect((await env.DB.prepare('SELECT deleted FROM attachments WHERE id = ?').bind(photo).first()).deleted).toBe(1);
+    expect((await env.DB.prepare('SELECT deleted FROM animals WHERE id = ?').bind(goat).first()).deleted).toBe(0);
+    expect(await env.FILES.get(`att/${photo}`)).toBe(null);
+
+    // The history names the animal the photo belonged to, so its page can show it.
+    const log = ofTable((await pullAll(owner)).rows, 'change_log').find((c) => c.row_id === photo);
+    expect(log.op).toBe('delete');
+    expect(log.reason).toBe('Photo d’un autre animal');
+    expect(JSON.parse(log.changes)).toMatchObject({ parent_table: ['animals', null], parent_id: [goat, null] });
+    // The admin can do it too.
+    const second = uuid();
+    await push(owner, [mut('attachments', second, { farm_id, parent_table: 'animals', parent_id: goat, name: 'b.jpg', mime: 'image/jpeg', size: 10 })]);
+    expect((await push(a, [del('attachments', second)])).body.applied.length).toBe(1);
   });
 });

@@ -16,7 +16,7 @@ import { reportsBlockHtml, wireReports } from './reports.js';
 import { recordDetail } from './detail.js';
 import { ui } from './animals.js';
 
-const cropFarms = (d) => d.farms.filter((f) => f.module_crops !== 0);
+export const cropFarms = (d) => d.farms.filter((f) => f.module_crops !== 0);
 const shownFarms = (d) => (ui.farm && cropFarms(d).some((f) => f.id === ui.farm) ? cropFarms(d).filter((f) => f.id === ui.farm) : cropFarms(d));
 const farmsWhere = (d, table) => cropFarms(d).filter((f) => can(table, roleOn(f.id), 'create'));
 const name = (d, table, id) => (id ? rowName(d, table, d.byId[table].get(id)) : '');
@@ -42,7 +42,7 @@ export function cropsView(d, content) {
   ].filter(([, , table]) => farmsWhere(d, table).length);
   setChrome({
     title: t('crops.title'),
-    back: true,
+    tab: 'crops',
     fab: options.length
       ? {
           label: t('money.record'),
@@ -69,7 +69,7 @@ export function cropsView(d, content) {
           <div class="card"><b class="small">${esc(rainText(month))}</b><small>${esc(t('crops.thisMonth'))}</small></div></div>
         ${!rainedToday && can('rainfall', roleOn(farm.id), 'create') ? `<button class="btn quiet block" data-rain="${esc(farm.id)}">${esc(t('crops.rainedToday'))}</button>` : ''}
         <div class="group-title">${esc(t('crops.inProgress'))}</div>
-        ${open.length ? `<div class="list">${open.map((c) => cycleItem(d, c, day)).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('crops.noCycle'))}</p>`}
+        ${open.length ? bySite(d, farm, open, day) : `<p class="hint" style="margin:0 4px">${esc(t('crops.noCycle'))}</p>`}
         ${done.length ? `<div class="group-title">${esc(t('crops.finished'))}</div><div class="list">${done.map((c) => cycleItem(d, c, day)).join('')}</div>` : ''}
         <div class="group-title">${esc(t('crops.rainDaysTitle'))}</div>
         ${rains.length ? `<div class="card rows">${rains.slice(0, 20).map((r) => `<button class="row" data-rainrow="${esc(r.id)}"><span class="label">${esc(formatDate(r.date))}</span><span class="value">${esc(t(`enum.${r.strength}`))}${r.mm != null ? ` · ${esc(formatNumber(r.mm))} mm` : ''}</span>${d.pending.has(r.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}</button>`).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('crops.noRainYet'))}</p>`}`;
@@ -81,6 +81,21 @@ export function cropsView(d, content) {
     const r = d.byId.rainfall.get(b.dataset.rainrow);
     recordDetail(d, 'rainfall', r, { title: t('crops.rainOf', { date: formatDate(r.date) }) });
   }));
+}
+
+// Cycles under way, site by site (the main site first) when the farm has several sites.
+function bySite(d, farm, cycles, day) {
+  const sites = d.rows.sites.filter((x) => x.farm_id === farm.id).sort((a, b) => b.id.startsWith('site-main-') - a.id.startsWith('site-main-') || a.name.localeCompare(b.name));
+  const list = (l) => `<div class="list">${l.map((c) => cycleItem(d, c, day)).join('')}</div>`;
+  if (sites.length < 2) return list(cycles);
+  const siteOf = (c) => d.byId.plots.get(c.plot_id)?.site_id;
+  const ids = new Set(sites.map((x) => x.id));
+  const blocks = sites.map((x) => [x.name, cycles.filter((c) => siteOf(c) === x.id)]);
+  blocks.push([t('sites.noSite'), cycles.filter((c) => !ids.has(siteOf(c)))]);
+  return blocks
+    .filter(([, l]) => l.length)
+    .map(([title, l]) => `<div class="site-head"><div class="group-title site-name">${esc(title)}</div><span class="hint">${esc(t('herd.count', { n: l.length }))}</span></div>${list(l)}`)
+    .join('');
 }
 
 function cycleItem(d, c, day) {

@@ -9,11 +9,12 @@ import { today, formatAge, formatNumber, formatDate, formatMoney, relTime } from
 import { userName } from '../data.js';
 import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
-import { can, ENUMS, COUNT_EVENTS } from '../../shared/tables.js';
+import { can, ENUMS, COUNT_EVENTS, isHousing } from '../../shared/tables.js';
 import {
   headcount, animalStatus, stageAt, rationToday, careDue, growthCheck, CARE_PHOTO_TYPES, scaleCheck, withdrawalUntil, lastWeighing, compareControl, birthsToRegister, eventsOf, nextTag,
-  likelyFather, lineColour, eggStats, matingState, outsideFathers, broodsOf, plotOf, brokenNeedsPhoto, headcountGap, BROKEN_PHOTO_FROM,
+  likelyFather, lineColour, eggStats, matingState, outsideFathers, broodsOf, housingOf, brokenNeedsPhoto, headcountGap, BROKEN_PHOTO_FROM,
 } from '../../shared/livestock.js';
+import { animalPicker } from '../ui/animal-pick.js';
 import { newRecord, editRecord, detailRows } from '../ui/record.js';
 import { displayValue, rowName } from '../ui/fields.js';
 import { photosHtml, wirePhotos, addPhotos, proofHtml, wireProof } from '../ui/photos.js';
@@ -21,7 +22,7 @@ import { deleteSheet, historyHtml } from './history.js';
 import { reportsBlockHtml, wireReports } from './reports.js';
 import { matingSheet } from './breeding.js';
 import { broodSheet, broodRow } from './broods.js';
-import { moveSheet, movesHtml } from './moves.js';
+import { moveSheet, movesHtml, animalMoveSheet, animalMovesHtml } from './moves.js';
 import { feedSheet } from './today.js';
 import { saleSheet, moneyDetail, payAccount, cashFirst } from './money.js';
 import { visitSheet, visitsHtml, wireVisits } from './vet.js';
@@ -32,10 +33,17 @@ import { stockUnit } from '../../shared/stock.js';
 
 const KEY = { batches: 'batch_id', animals: 'animal_id' };
 const BATCH_COLS = ['species_id', 'code', 'arrival_date', 'age_at_arrival_days', 'initial_headcount', 'plot_id', 'purchase_cost', 'account_id', 'status', 'note'];
-const ANIMAL_COLS = ['species_id', 'tag', 'sex', 'birth_date', 'origin', 'mother_id', 'father_id', 'line_colour_id', 'pen', 'status', 'note'];
+const ANIMAL_COLS = ['species_id', 'tag', 'sex', 'birth_date', 'origin', 'mother_id', 'father_id', 'line_colour_id', 'plot_id', 'pen', 'status', 'note'];
 // A bought animal also shows when it was bought, its price and who paid.
 const PURCHASE_COLS = ['purchase_date', 'purchase_cost', 'account_id'];
 const animalCols = (row) => (row.origin === 'bought' ? ANIMAL_COLS.flatMap((c) => (c === 'origin' ? [c, ...PURCHASE_COLS] : [c])) : ANIMAL_COLS);
+
+// The site of a housing, when the farm has more than one (otherwise it says nothing).
+function siteName(d, plotId) {
+  const plot = plotId && d.byId.plots.get(plotId);
+  if (!plot?.site_id || d.rows.sites.filter((x) => x.farm_id === plot.farm_id).length < 2) return null;
+  return d.byId.sites.get(plot.site_id)?.name || null;
+}
 
 const gone = (content, title) => {
   setChrome({ title, back: true });
@@ -100,7 +108,7 @@ export function herdView(d, target, id, content) {
 
   content.innerHTML = `
     ${d.rows.correction_requests.some((r) => r.record_id === id && r.status === 'open') ? `<p class="flag-note">${icon('flag')}${esc(t('reports.flag'))}</p>` : ''}
-    <div class="detail-title">${esc(isBatch ? row.code : row.tag)}<small class="sub">${esc([sp?.name, isBatch && plotOf(d, row) ? displayValue(d, target, 'plot_id', plotOf(d, row)) : null].filter(Boolean).join(' · '))}</small></div>
+    <div class="detail-title">${esc(isBatch ? row.code : row.tag)}<small class="sub">${esc([sp?.name, housingOf(d, target, row) ? displayValue(d, target, 'plot_id', housingOf(d, target, row)) : null, siteName(d, housingOf(d, target, row))].filter(Boolean).join(' · '))}</small></div>
     ${stats}
     ${births ? `<div class="callout ${births.late ? 'bad' : ''}"><b>${esc(t('herd.youngToRegister', { n: births.missing }))}</b>${esc(births.late ? ` ${t('herd.youngLate', { date: formatDate(births.date) })}` : '')}
       ${can('animals', role, 'create') ? `<button class="btn primary block" style="margin-top:10px" data-register>${esc(t('herd.registerYoung'))}</button>` : ''}</div>` : ''}
@@ -110,6 +118,7 @@ export function herdView(d, target, id, content) {
     ${canSell ? `<button class="btn quiet block" style="margin-top:8px" data-sell>${icon('tag')}${esc(t('money.sell'))}</button>` : ''}
     ${eggs ? `<button class="btn quiet block" style="margin-top:8px" data-eggs>${esc(t('eggs.add'))}</button>` : ''}
     ${isBatch && can('batch_moves', role, 'create') && status === 'active' && heads > 0 ? `<button class="btn quiet block" style="margin-top:8px" data-move>${esc(t('move.button'))}</button>` : ''}
+    ${!isBatch && can('animal_moves', role, 'create') && status === 'present' ? `<button class="btn quiet block" style="margin-top:8px" data-amove>${esc(t('amove.button'))}</button>` : ''}
     ${broods && can('broods', role, 'create') && status === 'active' ? `<button class="btn quiet block" style="margin-top:8px" data-brood>${esc(t('brood.setEggs'))}</button>` : ''}
     ${owner ? `<button class="btn quiet block" style="margin-top:8px" data-control>${icon('scale')}${esc(t('control.add'))}</button>` : ''}
     ${!isBatch && row.sex === 'female' && can('matings', role, 'create') ? `<button class="btn quiet block" style="margin-top:8px" data-mating>${icon('heart')}${esc(t('breeding.new'))}</button>` : ''}
@@ -124,7 +133,7 @@ export function herdView(d, target, id, content) {
     ${controls.length ? `<div class="group-title">${esc(t('control.title'))}</div><div class="card rows">${controls.map((c) => controlRow(d, target, row, c)).join('')}</div>` : ''}
     ${eggs && eggs.length ? `<div class="group-title">${esc(t('eggs.title'))}</div><div class="card rows">${eggs.slice(0, 14).map((e) => eggRow(d, row, heads, e)).join('')}</div>` : ''}
     ${broods && broods.length ? `<div class="group-title">${esc(t('brood.title'))}</div><div class="card rows">${broods.slice(0, 10).map((b) => broodRow(d, b, day)).join('')}</div>` : ''}
-    ${isBatch ? movesHtml(d, row) : ''}
+    ${isBatch ? movesHtml(d, row) : animalMovesHtml(d, row)}
     ${hatchedFrom ? `<div class="card rows" style="margin-top:12px"><a class="row" href="#/brood/${esc(hatchedFrom.id)}"><span class="label">${esc(t('brood.bornFrom'))}<small>${esc(t('brood.titleOn', { date: formatDate(hatchedFrom.set_date) }))}</small></span>${icon('chev')}</a></div>` : ''}
     ${!isBatch && (young.length || matings.length) ? familyHtml(d, row, young, matings) : ''}
 
@@ -139,7 +148,15 @@ export function herdView(d, target, id, content) {
     <p class="hint" style="text-align:center;margin-top:16px">${esc(t('herd.createdBy', { who: userName(d, row.created_by), when: relTime(row.created_at) }))}${d.pending.has(id) ? ` ${esc(t('herd.notSent'))}` : ''}</p>`;
 
   content.onclick = null;
-  $$('[data-edit]', content).forEach((b) => (b.onclick = () => editRecord(d, target, row, [[b.dataset.edit, editOptions(target, b.dataset.edit)]])));
+  $$('[data-edit]', content).forEach(
+    (b) =>
+      (b.onclick = () => {
+        const col = b.dataset.edit;
+        const sh = editRecord(d, target, row, [[col, editOptions(target, col)]]);
+        // A parent is chosen by its photo, among the animals of the same species.
+        if (col === 'mother_id' || col === 'father_id') animalPicker(d, $(`[name=${col}]`, sh), { species: () => row.species_id });
+      })
+  );
   const on = (sel, fn) => $(sel, content) && ($(sel, content).onclick = fn);
   on('[data-event]', () => eventChooser(d, target, row));
   on('[data-give]', () => feedSheet(d, target, row));
@@ -147,6 +164,7 @@ export function herdView(d, target, id, content) {
   on('[data-eggs]', () => eggSheet(d, row));
   on('[data-brood]', () => broodSheet(d, row.farm_id, row));
   on('[data-move]', () => moveSheet(d, row));
+  on('[data-amove]', () => animalMoveSheet(d, row));
   on('[data-sell]', () => saleSheet(d, row.farm_id, { [KEY[target]]: id }));
   $$('[data-sale]', content).forEach((b) => (b.onclick = () => moneyDetail(d, 'sales', d.byId.sales.get(b.dataset.sale))));
   on('[data-register]', () => registerYoung(d, row));
@@ -182,7 +200,7 @@ function moneyHtml(d, target, row) {
 }
 
 const editOptions = (target, col) =>
-  col === 'mother_id' ? { filter: (a) => a.sex === 'female' } : col === 'father_id' ? { filter: (a) => a.sex === 'male' } : col === 'species_id' ? { filter: (s) => (target === 'batches' ? s.tracking !== 'individual' : s.tracking !== 'batch') } : {};
+  col === 'plot_id' ? { filter: isHousing } : col === 'mother_id' ? { filter: (a) => a.sex === 'female' } : col === 'father_id' ? { filter: (a) => a.sex === 'male' } : col === 'species_id' ? { filter: (s) => (target === 'batches' ? s.tracking !== 'individual' : s.tracking !== 'batch') } : {};
 
 // One line of the event list: date, what, how many, details.
 function eventRow(d, e) {
@@ -520,6 +538,7 @@ export function registerYoung(d, mother, birth) {
      </form>`
   );
   const form = $('form', sh);
+  animalPicker(d, form.father_id);
   form.father_id.onchange = () => ($('[data-colour]', sh).textContent = t('herd.lineOfYoung', { colour: form.father_id.value ? colour(form.father_id.value) : t('herd.noLine') }));
   form.onsubmit = async (ev) => {
     ev.preventDefault();

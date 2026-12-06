@@ -10,16 +10,26 @@ import { colLabel, displayValue } from '../ui/fields.js';
 // Corrections and deletions of this record, newest first. The server sends the
 // history only to owners and admins, so it is simply empty for everyone else.
 export function historyHtml(d, table, id) {
-  const entries = d.rows.change_log.filter((c) => c.table_name === table && c.row_id === id).sort((a, b) => b.created_at - a.created_at);
+  const parsed = (c) => {
+    try {
+      return JSON.parse(c.changes || '{}');
+    } catch {
+      return {};
+    }
+  };
+  // A photo removed from this record (its old details name the record it belonged to).
+  const photoOf = (c) => {
+    if (c.table_name !== 'attachments' || c.op !== 'delete') return false;
+    const ch = parsed(c);
+    return ch.parent_table?.[0] === table && ch.parent_id?.[0] === id;
+  };
+  const entries = d.rows.change_log.filter((c) => (c.table_name === table && c.row_id === id) || photoOf(c)).sort((a, b) => b.created_at - a.created_at);
   if (!entries.length) return '';
   const line = (c) => {
-    let changes = {};
-    try {
-      changes = JSON.parse(c.changes || '{}');
-    } catch {}
+    const changes = parsed(c);
     const what =
       c.op === 'delete'
-        ? `<p>${esc(t('history.deleted'))}${c.reason ? ` ${esc(t('history.reason', { reason: c.reason }))}` : ''}</p>`
+        ? `<p>${esc(t(c.table_name === 'attachments' ? 'history.photoDeleted' : 'history.deleted'))}${c.reason ? ` ${esc(t('history.reason', { reason: c.reason }))}` : ''}</p>`
         : Object.entries(changes)
             .map(([col, [from, to]]) => `<p>${esc(t('history.changed', { field: colLabel(table, col), from: displayValue(d, table, col, from), to: displayValue(d, table, col, to) }))}</p>`)
             .join('');
@@ -29,9 +39,9 @@ export function historyHtml(d, table, id) {
 }
 
 // Deleting asks why; the reason and the old values are kept in the history.
-export function deleteSheet(table, id, label, onDone) {
+export function deleteSheet(table, id, label, onDone, title = t('delete.title', { name: label })) {
   formSheet(
-    t('delete.title', { name: label }),
+    title,
     `<p class="hint" style="margin-top:-8px">${esc(t('delete.explain'))}</p>
      <label class="field"><span>${esc(t('delete.reason'))}</span><textarea class="input" name="reason" rows="2" maxlength="500" placeholder="${esc(t('delete.reasonHint'))}"></textarea></label>`,
     t('delete.confirm'),

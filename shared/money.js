@@ -84,6 +84,47 @@ export const managerCash = (d, farmId, day = null) =>
 export const supplierDebt = (d, farmId, day = null) =>
   balances(d, farmId, day).filter((b) => b.account.kind === 'supplier_debt').reduce((n, b) => n - b.balance, 0);
 
+// ---------- what the farm owes the owner ----------
+
+// Categories of the cash book: money the owner brings into an account ("Apport du
+// propriétaire") and money he takes out of it ("Retrait du propriétaire").
+export const OWNER_IN = /apport|contribution/i;
+export const OWNER_OUT = /retrait|withdrawal/i;
+
+// What the owner put into the farm and what it gave back. Everything he paid himself
+// ("Payé par moi", or any record paid with a "Paid by owner" account) and the money he
+// brought into an account is an advance, unless he ticked it as not to be paid back
+// (owner_waivers). Each "Retrait du propriétaire" pays it back; what he takes beyond it
+// is profit paid out. { lines: [{ table, row, date, amount, account_id, waived }],
+// advanced, waived, refunds: [cash entries], refunded, owed, beyond }
+export function ownerAdvances(d, farmId, day = null) {
+  const upTo = (r) => !day || (r.date && r.date <= day);
+  const ownerPaid = new Set(rowsOf(d, 'money_accounts', farmId).filter((a) => a.kind === 'owner_paid').map((a) => a.id));
+  const category = (id) => d.byId.categories?.get(id)?.name || '';
+  const waivedIds = new Set(rowsOf(d, 'owner_waivers', farmId).map((w) => w.source_id));
+  const lines = [];
+  const add = (table, row, date, amount, account_id = null) => amount > 0 && upTo({ date }) && lines.push({ table, row, date, amount, account_id, waived: waivedIds.has(row.id) });
+  for (const o of rowsOf(d, 'owner_expenses', farmId)) add('owner_expenses', o, o.date, o.amount);
+  const refunds = [];
+  for (const c of rowsOf(d, 'cash_entries', farmId)) {
+    if (ownerPaid.has(c.account_id)) {
+      if (c.direction !== 'in') add('cash_entries', c, c.date, c.amount, c.account_id);
+    } else if (c.direction === 'in' && OWNER_IN.test(category(c.category_id))) add('cash_entries', c, c.date, c.amount, c.account_id);
+    else if (c.direction !== 'in' && OWNER_OUT.test(category(c.category_id)) && upTo(c)) refunds.push(c);
+  }
+  const paidBy = (r, amount, table, date = r.date) => ownerPaid.has(r.account_id) && add(table, r, date, amount, r.account_id);
+  for (const i of rowsOf(d, 'investments', farmId)) paidBy(i, i.amount, 'investments');
+  for (const f of rowsOf(d, 'fuel_log', farmId)) if (f.operation === 'fuel_purchase') paidBy(f, f.purchase_cost || 0, 'fuel_log');
+  for (const p of rowsOf(d, 'payments', farmId)) paidBy(p, p.amount, 'payments');
+  for (const p of animalPurchases(d, farmId)) paidBy(p.row, p.amount, p.table, p.date);
+  for (const p of otherPayments(d, farmId)) paidBy(p.row, p.amount, p.table, p.date);
+  lines.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.row.created_at || 0) - (a.row.created_at || 0));
+  const sum = (list) => list.reduce((n, x) => n + x.amount, 0);
+  const advanced = sum(lines.filter((l) => !l.waived));
+  const refunded = sum(refunds);
+  return { lines, advanced, waived: sum(lines.filter((l) => l.waived)), refunds, refunded, owed: Math.max(0, advanced - refunded), beyond: Math.max(0, refunded - advanced) };
+}
+
 // ---------- fixed charges ----------
 
 // Due dates of a monthly charge from its start until `day` (and its end, if any).

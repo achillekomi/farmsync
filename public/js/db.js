@@ -5,7 +5,7 @@ import { TABLES, SYNCED_TABLES } from '../shared/tables.js';
 
 const DB_NAME = 'farmsync';
 // Bump whenever the registry adds a table or an index (see CLAUDE.md).
-const VERSION = 14;
+const VERSION = 17;
 // Synced data: one store per registry table, plus the read-only list of people.
 export const DATA_STORES = [...SYNCED_TABLES, 'users'];
 
@@ -100,6 +100,7 @@ export function resetData() {
   return tx([...DATA_STORES, 'blobs', 'meta'], 'readwrite', async (t) => {
     for (const s of [...DATA_STORES, 'blobs']) t.objectStore(s).clear();
     t.objectStore('meta').delete('cursor');
+    t.objectStore('meta').delete('skipped');
     t.objectStore('meta').delete('lastSync');
   });
 }
@@ -111,6 +112,7 @@ export function discardLocal() {
   return tx([...DATA_STORES, 'blobs', 'outbox', 'meta'], 'readwrite', (t) => {
     for (const s of [...DATA_STORES, 'blobs', 'outbox']) t.objectStore(s).clear();
     t.objectStore('meta').delete('cursor');
+    t.objectStore('meta').delete('skipped');
     t.objectStore('meta').delete('lastSync');
   });
 }

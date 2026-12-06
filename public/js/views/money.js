@@ -6,6 +6,7 @@ import { setChrome } from '../ui/shell.js';
 import { openSheet, pickSheet, closeSheet } from '../ui/sheet.js';
 import { toast } from '../ui/toast.js';
 import { t } from '../i18n.js';
+import { siteMoney, staffCost } from '../../shared/report.js';
 import { today, formatNumber, formatDate, formatMoney, parseMoney, relTime } from '../format.js';
 import { userName } from '../data.js';
 import { roleOn } from '../auth.js';
@@ -13,7 +14,7 @@ import { mutate, uuid } from '../sync.js';
 import { can, TABLES, CORRECTABLE, ENUMS, USEFUL_LIFE, OWNER_ACCOUNT_KINDS } from '../../shared/tables.js';
 import { headcount, withdrawalUntil } from '../../shared/livestock.js';
 import { tripBalance } from '../../shared/stock.js';
-import { saleAmount, animalPurchases, saleCredit, ownersSale, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH } from '../../shared/money.js';
+import { saleAmount, animalPurchases, saleCredit, ownersSale, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, ownerAdvances } from '../../shared/money.js';
 import { newRecord, editRecord, detailRows } from '../ui/record.js';
 import { rowName } from '../ui/fields.js';
 import { photosHtml, wirePhotos, addPhotos } from '../ui/photos.js';
@@ -128,6 +129,10 @@ function farmMoney(d, farm, day, many) {
     <div class="stat"><div class="card"><b data-cash class="${cash < 0 ? 'neg' : ''}">${esc(formatMoney(cash))}</b><small>${esc(t('money.managerCash'))}</small></div>
       ${owner && debt ? `<div class="card"><b>${esc(formatMoney(debt))}</b><small>${esc(t('money.supplierDebt'))}</small></div>` : ''}</div>
     ${low ? `<div class="callout bad">${esc(t('money.cashLow', { n: formatMoney(farm.cash_alert_threshold) }))}</div>` : ''}
+    ${owner ? `<a class="card row" href="#/accounts/${esc(farm.id)}" data-report-link style="margin-top:12px">${icon('file')}<span class="label"><b style="font-weight:650">${esc(t('money.report'))}</b><small>${esc(t('money.reportHint'))}</small></span>${icon('chev')}</a>` : ''}
+    ${owner ? advancesCard(d, farm) : ''}
+    ${owner ? staffHtml(d, farm, day) : ''}
+    ${owner ? sitesMoneyHtml(d, farm, day) : ''}
     <div class="group-title">${esc(t('money.accounts'))}</div>
     <div class="card rows">${accounts.map((b) => `<div class="row"><span class="label">${esc(b.account.name)}</span><span class="value${b.balance < 0 ? ' neg' : ''}">${esc(formatMoney(b.balance))}</span></div>`).join('')}</div>
     <div class="group-title">${esc(t('money.owing'))}</div>
@@ -138,6 +143,33 @@ function farmMoney(d, farm, day, many) {
       <div class="card rows">${investments.map((i) => investmentRow(d, i, day)).join('')}<button class="row todo" data-add="investment:${esc(farm.id)}">${icon('plus')}<span class="label">${esc(t('money.newInvestment'))}</span></button></div>` : ''}
     <div class="group-title">${esc(t('money.recent'))}</div>
     ${recent.length ? `<div class="card rows">${recent.map(([table, r]) => recentRow(d, table, r)).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('money.nothingYet'))}</p>`}`;
+}
+
+// What the staff cost this month, what was paid and what is still owed (the owner's).
+function staffHtml(d, farm, day) {
+  const s = staffCost(d, farm.id, `${day.slice(0, 8)}01`, day);
+  if (!s.cost && !s.paid && !s.owed) return '';
+  return `<a class="card row" href="#/staff" data-staff-cost style="margin-top:12px">${icon('people')}<span class="label"><b style="font-weight:650">${esc(t('money.staff'))}</b>
+    <small>${esc(t('money.staffLine', { days: formatNumber(s.days), daysCost: formatMoney(s.daysCost), monthly: formatMoney(s.monthly) }))}</small>
+    <small>${esc(t('money.staffPaid', { paid: formatMoney(s.paid), owed: formatMoney(s.owed) }))}</small></span>
+    <span class="value"><b>${esc(formatMoney(s.cost))}</b></span>${icon('chev')}</a>`;
+}
+
+// The month site by site (the owner's: costs and results).
+function sitesMoneyHtml(d, farm, day) {
+  const list = siteMoney(d, farm.id, `${day.slice(0, 8)}01`, day);
+  if (!list.some((x) => x.cost || x.sold)) return '';
+  return `<div class="group-title">${esc(t('money.bySite'))}</div>
+    <div class="card rows">${list
+      .map((x) => `<div class="row" data-site-money><span class="label">${esc(x.site ? x.site.name : t('sites.loose'))}<small>${esc(t('money.siteLine', { cost: formatMoney(x.cost), sold: formatMoney(x.sold) }))}${x.labour || x.fuel ? `<br>${esc(t('money.siteDetail', { labour: formatMoney(x.labour), fuel: formatMoney(x.fuel) }))}` : ''}</small></span><span class="value${x.result < 0 ? ' neg' : ''}"><b>${esc(formatMoney(x.result))}</b></span></div>`)
+      .join('')}</div>
+    <p class="hint" style="margin:6px 4px 0">${esc(t('money.bySiteHint'))}</p>`;
+}
+
+// What the farm owes the owner: opens the list of what he paid (owner and admin only).
+export function advancesCard(d, farm) {
+  const a = ownerAdvances(d, farm.id);
+  return `<a class="card row" href="#/advances/${esc(farm.id)}" data-advances style="margin-top:12px">${icon('user')}<span class="label"><b style="font-weight:650">${esc(t('adv.owedShort'))}</b><small>${esc(t('adv.cardHint'))}</small></span><span class="value"><b>${esc(formatMoney(a.owed))}</b></span>${icon('chev')}</a>`;
 }
 
 function chargeRow(d, c, day) {

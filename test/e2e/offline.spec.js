@@ -142,7 +142,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
 
   // ---------- admin adds a batch of broilers on each farm ----------
   const newBatch = async (farm, code, heads, cost) => {
-    await tab(a, 'Animaux');
+    await tab(a, 'Élevage');
     await fab(a);
     await sheet(a).getByRole('button', { name: 'Nouveau lot' }).click();
     await sheet(a).getByRole('button', { name: farm }).click();
@@ -166,7 +166,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(a.locator('[data-ration]')).toHaveText('10,6 kg');
   await expect(a.locator('.content')).toContainText('150 000 F');
   await newBatch('Autre ferme', 'LOT-SECRET', 30);
-  await tab(a, 'Animaux');
+  await tab(a, 'Élevage');
   await expect(a.locator('.item', { hasText: 'PC-2026-01' })).toContainText('200 têtes');
   await synced(a);
   await shot(a, '02-admin-animals');
@@ -179,7 +179,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await b.getByRole('button', { name: 'Se connecter' }).click();
   await expect(b.locator('#title')).toHaveText('Aujourd’hui');
   await synced(b);
-  await tab(b, 'Animaux');
+  await tab(b, 'Élevage');
   await expect(b.locator('#title')).toHaveText('SEPOPO Farm');
   await expect(b.locator('.content')).toContainText('PC-2026-01');
   await expect(b.locator('.content')).not.toContainText('LOT-SECRET'); // only their farm
@@ -191,7 +191,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await b.getByRole('button', { name: 'Eʋegbe' }).click();
   await expect(b.locator('html')).toHaveAttribute('lang', 'ee');
   await expect(b.locator('#tabbar')).toContainText('Lãwo');
-  await expect(b.locator('#tabbar')).not.toContainText('Animaux');
+  await expect(b.locator('#tabbar')).not.toContainText('Élevage');
   await expect(b.locator('#app')).not.toContainText(/\b(nav|sync|account|herd|enum)\.[a-z]/);
   await shot(b, '04-manager-ewe');
   await b.getByRole('button', { name: 'Français' }).click();
@@ -199,7 +199,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
 
   // ---------- manager goes offline and works: a death, a weighing, a photo ----------
   await B.setOffline(true);
-  await tab(b, 'Animaux');
+  await tab(b, 'Élevage');
   await b.locator('.item', { hasText: 'PC-2026-01' }).click();
   const addEvent = async (page, type, fill) => {
     await page.getByRole('button', { name: 'Ajouter un événement' }).click();
@@ -269,7 +269,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await sheet(b).getByRole('button', { name: 'Annuler' }).click();
 
   // ---------- meanwhile the admin puts the batch in a building ----------
-  await tab(a, 'Animaux');
+  await tab(a, 'Élevage');
   await a.locator('.item', { hasText: 'PC-2026-01' }).click();
   await a.locator('[data-edit=plot_id]').click();
   await sheet(a).locator('select[name=plot_id]').selectOption({ label: 'Poulailler 1' });
@@ -285,10 +285,15 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   };
   await B.setOffline(false);
   await synced(b);
-  await tab(b, 'Animaux');
+  await tab(b, 'Élevage');
   await b.locator('.item', { hasText: 'PC-2026-01' }).click();
   await expect(b.locator('.detail-title')).toContainText('Poulailler 1');
   await expect(b.locator('.tile[data-att] .badge')).toHaveCount(0);
+  // The manager opens a photo but can't delete or replace it.
+  await b.locator('.tile[data-att]').first().click();
+  await expect(b.locator('.viewer img')).toBeVisible();
+  await expect(b.locator('.viewer [data-remove]')).toHaveCount(0);
+  await b.locator('.viewer').click();
 
   await syncNow(a);
   await expect(a.locator('[data-heads]')).toHaveText('197');
@@ -296,6 +301,29 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(a.locator('.content')).toContainText('0,3 kg en moyenne');
   await expect(a.locator('.tile[data-att] img')).toBeVisible(); // downloaded when the batch was opened
   await shot(a, '07-admin-sees-all');
+
+  // A wrong photo: the admin replaces it, then deletes it, and the batch stays.
+  await a.locator('.tile[data-att]').click();
+  await expect(a.locator('.viewer img')).toBeVisible();
+  await shot(a, '07b-owner-photo-actions');
+  await a.locator('.viewer input[data-replace]').setInputFiles(bigImage(800, 600, 'bonne-photo.bmp'));
+  await expect(a.locator('.viewer')).toHaveCount(0);
+  await expect(a.locator('.tile[data-att]')).toHaveCount(1);
+  await expect(a.locator('.tile[data-att] .fname')).toContainText('bonne-photo');
+  await syncNow(a); // sent: deleting it now leaves a trace in the history
+  await a.locator('.tile[data-att]').click();
+  await a.locator('.viewer [data-remove]').click();
+  await expect(sheet(a)).toContainText('Supprimer cette photo ?');
+  await sheet(a).getByRole('button', { name: 'Supprimer' }).click();
+  await expect(sheet(a).locator('.form-error')).toBeVisible(); // a reason is needed
+  await sheet(a).locator('textarea[name=reason]').fill('Photo d’un autre lot');
+  await sheet(a).getByRole('button', { name: 'Supprimer' }).click();
+  await expect(a.locator('.tile[data-att]')).toHaveCount(0);
+  await expect(a.locator('[data-heads]')).toHaveText('197');
+  await syncNow(a);
+  await expect(a.locator('.content')).toContainText('Photo supprimée. Motif : Photo d’un autre lot');
+  await expect(a.locator('.content')).toContainText('Photo supprimée. Motif : Photo remplacée');
+  await shot(a, '07c-owner-photo-deleted');
 
   // ---------- offline sign-in on the manager's phone ----------
   await tab(b, 'Compte');
@@ -386,7 +414,24 @@ test('phones offline and online: nothing is lost, errors get reported and correc
 
   // Deleting asks why.
   await c.locator('#back').click();
-  await c.getByRole('link', { name: /^Parcelles et bâtiments/ }).click();
+  await c.getByRole('link', { name: /^Sites et logements/ }).click();
+  // Sites and their housings on one screen: a new site, then a pen added right in it.
+  await fab(c);
+  await sheet(c).locator('input[name=name]').fill('Zone chèvres');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await c.getByRole('button', { name: 'Ajouter dans Zone chèvres' }).click();
+  await expect(sheet(c).locator('select[name=site_id] option:checked')).toHaveText('Zone chèvres');
+  await sheet(c).locator('input[name=name]').fill('Enclos chèvres');
+  await sheet(c).locator('select[name=kind]').selectOption('pen');
+  await sheet(c).locator('input[name=capacity_heads]').fill('15');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('.card', { hasText: 'Enclos chèvres' })).toContainText('Ajouter dans Zone chèvres');
+  await shot(c, '11b-owner-sites');
+  // A housing that still holds animals can't be deleted: they move first.
+  await c.locator('.row', { hasText: 'Poulailler 1' }).click();
+  await sheet(c).getByRole('button', { name: 'Supprimer' }).click();
+  await expect(c.locator('#toast')).toContainText('changez-les de logement avant de le supprimer');
+  await c.keyboard.press('Escape');
   await c.locator('.row', { hasText: 'Champ 2' }).click();
   await sheet(c).getByRole('button', { name: 'Supprimer' }).click();
   await sheet(c).getByRole('button', { name: 'Supprimer' }).click();
@@ -398,7 +443,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
 
   // ---------- the owner's pigs: a sow and a boar, the couple check, a mating, a birth ----------
   const newAnimal = async (tag, sex, extra) => {
-    await tab(c, 'Animaux');
+    await tab(c, 'Élevage');
     await fab(c);
     await sheet(c).getByRole('button', { name: 'Nouvel animal' }).click();
     const s = sheet(c);
@@ -412,6 +457,9 @@ test('phones offline and online: nothing is lost, errors get reported and correc
     await expect(c.locator('#title')).toHaveText(`Animal ${tag}`);
   };
   await newAnimal('P24-01', 'female');
+  // Her photo: later, she is chosen by it instead of by her number.
+  await c.locator('input[data-upload=camera]').setInputFiles(bigImage(800, 600, 'truie.bmp'));
+  await expect(c.locator('.tile[data-att] img')).toHaveCount(1);
   await newAnimal('P24-02', 'male', async (s) => {
     await s.locator('select[name=line_colour_id]').selectOption({ label: 'Rouge' });
     // Bought: when, how much, who paid. The fields go away for an animal born here.
@@ -435,12 +483,21 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await shot(c, '12b-owner-bought');
   await c.evaluate(() => document.querySelector('[data-money]')?.scrollIntoView({ block: 'center' }));
   await shot(c, '12c-owner-result');
-  await tab(c, 'Animaux');
+  await tab(c, 'Élevage');
   await c.getByRole('link', { name: /^Reproduction/ }).click();
   await c.getByRole('button', { name: 'Vérifier un couple' }).click();
-  await sheet(c).locator('select[name=female_id]').selectOption({ label: 'P24-01' });
-  await sheet(c).locator('select[name=male_id]').selectOption({ label: 'P24-02' });
+  // Each animal shows as a card with its photo, number, collar colour and age.
+  const sow = sheet(c).locator('.pick', { hasText: 'P24-01' });
+  await expect(sow.locator('img')).toHaveCount(1);
+  await sow.click();
+  await expect(sheet(c).locator('select[name=female_id]')).toHaveValue(/.+/);
+  await expect(sow).toHaveAttribute('aria-pressed', 'true');
+  const boar = sheet(c).locator('.pick', { hasText: 'P24-02' });
+  await expect(boar).toContainText('Rouge');
+  await expect(boar).toContainText('Pas de photo');
+  await boar.click();
   await expect(sheet(c).locator('.verdict')).toHaveText('Pas de lien de famille : couple autorisé');
+  await shot(c, '12d-owner-couple-photos');
   await sheet(c).getByRole('button', { name: 'Garder cette vérification' }).click();
   // Allowed: the mating form opens with the pair.
   await expect(sheet(c).locator('h3')).toHaveText('Nouvel accouplement');
@@ -459,6 +516,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(sheet(c).locator('input[name=tag0]')).toHaveValue(`P${yy}-01`);
   await expect(sheet(c).locator('input[name=tag2]')).toHaveValue(`P${yy}-03`);
   await expect(sheet(c).locator('select[name=father_id]')).toHaveValue(/.+/);
+  await expect(sheet(c).locator('.pick.on')).toContainText('P24-02'); // the father's card is chosen
   await expect(sheet(c)).toContainText('Couleur de lignée des petits : Rouge');
   await sheet(c).locator('select[name=sex0]').selectOption('male');
   await shot(c, '12-owner-birth');
@@ -467,14 +525,14 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(c.locator('.callout')).toHaveCount(0); // nothing left to register
 
   // Found by the number on her collar.
-  await tab(c, 'Animaux');
+  await tab(c, 'Élevage');
   await c.getByRole('button', { name: 'Chercher un numéro' }).click();
   await sheet(c).locator('input[name=q]').fill('p24-01');
   await sheet(c).getByRole('button', { name: 'Chercher' }).click();
   await expect(c.locator('#title')).toHaveText('Animal P24-01');
 
   // A son with his mother: refused.
-  await tab(c, 'Animaux');
+  await tab(c, 'Élevage');
   await c.getByRole('link', { name: /^Reproduction/ }).click();
   await c.getByRole('button', { name: 'Vérifier un couple' }).click();
   await sheet(c).locator('select[name=female_id]').selectOption({ label: 'P24-01' });
@@ -486,7 +544,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await synced(c);
 
   // The owner's control weighing on the broilers, compared with the manager's.
-  await tab(c, 'Animaux');
+  await tab(c, 'Élevage');
   await c.locator('.item', { hasText: 'PC-2026-01' }).click();
   await c.getByRole('button', { name: 'Pesée de contrôle' }).click();
   await sheet(c).locator('input[name=average_weight_kg]').fill('0,25');
@@ -498,7 +556,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
 
   // ---------- the manager reports an error on the death, offline ----------
   await syncNow(b);
-  await tab(b, 'Animaux');
+  await tab(b, 'Élevage');
   await b.locator('.item', { hasText: 'PC-2026-01' }).click();
   await expect(b.locator('.content')).not.toContainText('Pesées de contrôle'); // the owner's only
   await B.setOffline(true);
@@ -609,7 +667,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(b.locator('.item', { hasText: 'Aliment démarrage chair' })).toContainText('189,5 kg (3,79 sac 50 kg)');
 
   // A vaccine needs a photo of the vial or the box when the manager records it.
-  await tab(b, 'Animaux');
+  await tab(b, 'Élevage');
   await b.locator('.item', { hasText: 'PC-2026-01' }).click();
   await b.getByRole('button', { name: 'Ajouter un événement' }).click();
   await sheet(b).getByRole('button', { name: 'Vaccin', exact: true }).click();
@@ -650,7 +708,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   // ---------- broods: offline, the manager sets turkey eggs in the incubator, then records the hatch ----------
   const setOn = addDays(todayIso, -29); // a turkey hatches after 28 days: due yesterday
   await B.setOffline(true);
-  await tab(b, 'Animaux');
+  await tab(b, 'Élevage');
   await b.getByRole('link', { name: /^Couvées/ }).click();
   await expect(b.locator('#title')).toHaveText('Couvées');
   await b.getByRole('button', { name: 'Mettre des œufs à couver' }).click();
@@ -678,7 +736,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(b.locator('[data-heads]')).toHaveText('11');
 
   // ---------- still offline, the manager moves 4 chicks to another henhouse, then the rest ----------
-  await b.getByRole('button', { name: 'Changer de poulailler' }).click();
+  await b.getByRole('button', { name: 'Changer de logement' }).click();
   await sheet(b).locator('select[name=to_plot_id]').selectOption({ label: 'Poulailler 2' });
   await sheet(b).locator('input[name=heads]').fill('4');
   await expect(sheet(b).locator('input[name=code]')).toBeVisible();
@@ -686,7 +744,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await sheet(b).getByRole('button', { name: 'Enregistrer le changement' }).click();
   await expect(b.locator('#toast')).toContainText('4 têtes déplacées vers Poulailler 2');
   await expect(b.locator('[data-heads]')).toHaveText('7');
-  await b.getByRole('button', { name: 'Changer de poulailler' }).click();
+  await b.getByRole('button', { name: 'Changer de logement' }).click();
   await expect(sheet(b).locator('input[name=code]')).toBeHidden(); // no number: the whole batch
   await sheet(b).locator('select[name=to_plot_id]').selectOption({ label: 'Poulailler 1' });
   await sheet(b).getByRole('button', { name: 'Enregistrer le changement' }).click();
@@ -700,6 +758,21 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await B.setOffline(false);
   await synced(b);
   await local(b, () => (location.hash = '#/animals')); // several screens deep: back to the list
+
+  // ---------- the farm site by site, housing by housing ----------
+  await b.getByRole('link', { name: /Sites et logements/ }).click();
+  await expect(b.locator('#title')).toHaveText('Sites et logements');
+  await expect(b.locator('.group-title').filter({ hasText: 'Site principal' })).toHaveCount(1);
+  await expect(b.locator('[data-housing]').filter({ hasText: 'Poulailler 2' })).toContainText('Poulailler');
+  await expect(b.locator('[data-housing]').filter({ hasText: 'Poulailler 2' })).toContainText(/\d+ têtes/);
+  await shot(b, '39b-manager-sites');
+  await local(b, () => (location.hash = '#/animals'));
+  // Two sites now: the Animals tab lists them site by site, the main site first.
+  await expect(b.locator('h2.section').first()).toContainText('Site principal');
+  await expect(b.locator('h2.section', { hasText: 'Sans logement' })).toHaveCount(1);
+  await expect(b.locator('[data-chip="site:"]')).toHaveText('Tous les sites');
+  await expect(b.locator('[data-chip="site:"]')).toHaveAttribute('aria-pressed', 'true');
+  await shot(b, '39c-manager-animals-by-site');
 
   // ---------- Saturday: the owner counts, checks the bags and sees what does not add up ----------
   await syncNow(c);
@@ -754,10 +827,68 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(c.locator('.item', { hasText: 'Maïs grain' })).toContainText('kg');
   await synced(c);
 
+  // ---------- a mix ground in the farm's machine: products bought + plants of the farm ----------
+  await fab(c);
+  await sheet(c).getByRole('button', { name: 'Broyer un mélange' }).click();
+  await sheet(c).locator('select[name=feed_id]').selectOption({ label: 'Aliment porc croissance' });
+  await sheet(c).locator('[data-line="0"] [data-item]').selectOption({ label: 'Tourteau de palmiste' });
+  await sheet(c).locator('[data-line="0"] [data-kg]').fill('30');
+  await sheet(c).getByRole('button', { name: 'Ajouter un produit' }).click();
+  await sheet(c).locator('[data-line="1"] [data-item]').selectOption({ label: 'Sel' });
+  await sheet(c).getByRole('button', { name: 'Retirer cette ligne' }).nth(1).click();
+  await expect(sheet(c).locator('[data-line]')).toHaveCount(1);
+  await sheet(c).locator('input[name=farm_plants_kg]').fill('50');
+  await expect(sheet(c).locator('[data-sum]')).toContainText('Total mis dans la machine80 kg');
+  await sheet(c).locator('input[name=quantity_kg]').fill('78');
+  // 30 kg of palm kernel cake at its usual price (5 000 F a 50 kg bag), over the 78 kg of mix.
+  await expect(sheet(c).locator('[data-sum]')).toContainText('Coût des produits achetés3 000 F');
+  await expect(sheet(c).locator('[data-sum]')).toContainText('Prix du kilo de mélange38 F');
+  await shot(c, '22b-owner-ground-mix');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('#toast')).toContainText('Mélange enregistré');
+  await expect(c.locator('.item', { hasText: 'Aliment porc croissance' })).toContainText('178 kg');
+  await c.locator('.item', { hasText: 'Aliment porc croissance' }).click();
+  await c.locator('[data-move]', { hasText: '78 kg' }).click();
+  await expect(sheet(c)).toContainText('Dont 50 kg de plantes de la ferme.');
+  await c.keyboard.press('Escape');
+  await synced(c);
+
+  // ---------- the manager gives the mix to several at once: weighed once, two photos ----------
+  await syncNow(b);
+  await tab(b, 'Aujourd’hui');
+  await b.getByRole('button', { name: 'Donner à plusieurs lots' }).click();
+  await sheet(b).locator('select[name=item_id]').selectOption({ label: 'Aliment porc croissance' });
+  await sheet(b).locator('input[name=quantity]').fill('12');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b).locator('.form-error')).toHaveText('Cochez au moins un lot ou une espèce');
+  const pigs = sheet(b).locator('.check-row', { hasText: 'Porc' });
+  await pigs.locator('input[type=checkbox]').check();
+  await expect(pigs.locator('[data-share]')).toHaveText('12 kg');
+  await expect(sheet(b).locator('[data-how]')).not.toBeEmpty();
+  await sheet(b).locator('input[data-photo=scale]').setInputFiles(bigImage(800, 600, 'melange.bmp'));
+  await sheet(b).locator('input[data-photo=feeders]').setInputFiles(bigImage(800, 600, 'mangeoires.bmp'));
+  await shot(b, '22c-manager-feed-several');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b)).toContainText('Vérifiez avant d’enregistrer');
+  const shares = await sheet(b).locator('.row').count();
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('#toast')).toContainText('Aliment enregistré pour chaque lot');
+  await synced(b);
+  // One exit per pig, all with the same two photos.
+  await syncNow(c);
+  await tab(c, 'Stock');
+  await expect(c.locator('.item', { hasText: 'Aliment porc croissance' })).toContainText('166 kg');
+  await c.locator('.item', { hasText: 'Aliment porc croissance' }).click();
+  await c.locator('[data-move]', { hasText: 'Sortie' }).first().click();
+  // The summary showed the product, the total, then one line per pig.
+  await expect(sheet(c)).toContainText(`Donné en une fois à ${shares - 2} lots ou animaux : 12 kg en tout.`);
+  await expect(sheet(c).locator('.tile[data-att]')).toHaveCount(2);
+  await c.keyboard.press('Escape');
+
   // ---------- money: the manager sells part of the batch, partly on credit ----------
   const firstOfMonth = `${todayIso.slice(0, 8)}01`;
   await syncNow(b);
-  await tab(b, 'Animaux');
+  await tab(b, 'Élevage');
   await b.locator('.item', { hasText: 'PC-2026-01' }).click();
   const headsBefore = Number(await b.locator('[data-heads]').textContent());
   await b.getByRole('button', { name: 'Vendre' }).click();
@@ -780,7 +911,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(b.locator('[data-heads]')).toHaveText(String(headsBefore - 10)); // the sale lowers the batch
   await expect(b.locator('.content')).toContainText('25 000 F');
 
-  await tab(b, 'Argent');
+  await tab(b, 'Finances');
   await expect(b.locator('[data-cash]')).toHaveText('12 500 F');
   await expect(b.locator('.content')).not.toContainText('Charges fixes'); // the owner's only
   await expect(b.locator('.content')).not.toContainText('Payé par le propriétaire');
@@ -809,7 +940,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await shot(b, '23b-manager-receipt');
   await b.locator('#back').click();
   await expect(b.locator('[data-credit]')).toHaveText('2 000 F');
-  await tab(b, 'Argent');
+  await tab(b, 'Finances');
   await b.getByRole('button', { name: 'Dépense' }).click();
   await sheet(b).locator('select[name=category_id]').selectOption({ label: 'Carburant' });
   await sheet(b).locator('input[name=amount]').fill('4000');
@@ -823,7 +954,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
 
   // ---------- the owner: fixed charges, an investment, what each customer owes ----------
   await syncNow(c);
-  await tab(c, 'Argent');
+  await tab(c, 'Finances');
   await expect(c.locator('[data-cash]')).toHaveText('11 500 F');
   await expect(c.locator('.content')).toContainText('Ama Restaurant');
   await c.getByRole('button', { name: 'Entrée d’argent' }).click();
@@ -855,6 +986,24 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(c.locator('.content')).toContainText('Achat d’animal · P24-02');
   await synced(c);
   await shot(c, '25-owner-money');
+  // The month site by site: what each site's livestock cost and brought in.
+  await expect(c.locator('[data-site-money]').first()).toContainText('Site principal');
+  await c.locator('[data-site-money]').first().scrollIntoViewIfNeeded();
+  await shot(c, '25c-owner-money-sites');
+
+  // What the farm owes the owner: his money brought in, the boar he paid; he leaves the boar out.
+  const francs = async (l) => Number((await l.textContent()).replace(/\D/g, ''));
+  await c.locator('[data-advances]').click();
+  await expect(c.locator('#title')).toHaveText('Ce que la ferme doit au propriétaire');
+  await expect(c.locator('.content')).toContainText('Apport du propriétaire');
+  const owedBefore = await francs(c.locator('[data-owed]'));
+  expect(owedBefore).toBeGreaterThanOrEqual(135000);
+  await c.locator('[data-line]', { hasText: 'P24-02' }).locator('input[data-refund]').uncheck();
+  await expect(c.locator('[data-owed]')).toHaveText(`${String(owedBefore - 85000).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} F`);
+  await expect(c.locator('.content')).toContainText('85 000 F ne sont pas à rembourser.');
+  await synced(c);
+  await shot(c, '25b-owner-advances');
+  await tab(c, 'Finances');
 
   // The manager never receives the owner's tables.
   await syncNow(b);
@@ -862,11 +1011,11 @@ test('phones offline and online: nothing is lost, errors get reported and correc
     const { openDb, getAll } = await import('/js/db.js');
     await openDb();
     const accounts = (await getAll('money_accounts')).filter((a) => ['bank', 'savings_group'].includes(a.kind));
-    return (await Promise.all(['fixed_charges', 'investments', 'owner_expenses'].map((t) => getAll(t)))).flat().length + accounts.length;
+    return (await Promise.all(['fixed_charges', 'investments', 'owner_expenses', 'owner_waivers'].map((t) => getAll(t)))).flat().length + accounts.length;
   });
   expect(ownerRows).toBe(0);
   // Nor the owner's bank and tontine: only the daily cash.
-  await tab(b, 'Argent');
+  await tab(b, 'Finances');
   await expect(b.locator('[data-cash]')).toHaveText((await c.locator('[data-cash]').textContent()).trim());
   await expect(b.locator('.content')).not.toContainText('Banque');
   await expect(b.locator('.content')).not.toContainText('Tontine');
@@ -920,6 +1069,11 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(b.locator('[data-harvested]')).toHaveText('120 kg'); // 6 basins of 20 kg
   await expect(b.locator('.content')).not.toContainText('La date de première récolte est passée');
   await shot(b, '26-manager-crop');
+  // The crops have their own tab, site by site.
+  await tab(b, 'Cultures');
+  await expect(b.locator('#title')).toHaveText('Cultures et pluie');
+  await expect(b.locator('.content')).toContainText(`MAIS-${todayIso.slice(0, 4)}-1`);
+  await shot(b, '26b-manager-crops-tab');
 
   await tab(b, 'Aujourd’hui');
   await b.getByRole('link', { name: /^Eau et carburant/ }).click();
@@ -974,9 +1128,16 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(c.locator('[data-left]')).toHaveText('0 F');
   await synced(c);
   await shot(c, '29-owner-worker');
-  await tab(c, 'Argent');
+  await tab(c, 'Finances');
   await expect(c.locator('[data-cash]')).toHaveText('15 500 F'); // 31 500 − 14 000 of fuel − 2 000 of wages
   await expect(c.locator('.content')).toContainText('Paie · Yao');
+  // What the staff cost this month, on its own line.
+  await expect(c.locator('[data-staff-cost]')).toContainText('Personnel, ce mois-ci');
+  await expect(c.locator('[data-staff-cost]')).toContainText('Payé 2 000 F');
+  await c.locator('[data-staff-cost]').scrollIntoViewIfNeeded();
+  await shot(c, '31b-owner-staff-cost');
+  // The monthly financial report opens from Finances.
+  await expect(c.locator('[data-report-link]')).toContainText('Rapport financier du mois');
   await tab(c, 'Aujourd’hui');
   await c.getByRole('link', { name: /^Eau et carburant/ }).click();
   await expect(c.locator('[data-fuel]')).toHaveText('17 L');
@@ -1045,13 +1206,17 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(c.locator('.content')).toContainText('Indiquez l’e-mail du comptable'); // none set yet
   await c.locator('[data-month]').click();
   await sheet(c).locator('[data-v]').first().click(); // this month: what was recorded above
-  await expect(c.locator('.acc-paper svg.chart')).toHaveCount(2);
+  await expect(c.locator('.acc-paper svg.chart')).toHaveCount(3); // months, staff, cash
+  await expect(c.locator('.acc-kpis')).toContainText('Résultat');
+  await expect(c.locator('[data-site-chart]').first()).toBeVisible();
   await expect(c.locator('.acc-ops tbody tr').first()).toBeVisible();
   const [file] = await Promise.all([c.waitForEvent('download'), c.locator('[data-excel]').click()]);
   expect(file.suggestedFilename()).toMatch(/^comptes-sepopo-farm-\d{4}-\d{2}\.csv$/);
   await shot(c, '32c-owner-accounts');
   await c.locator('.c-hbars, .acc-paper h4:has-text("Recettes par catégorie")').first().scrollIntoViewIfNeeded();
   await shot(c, '32d-owner-accounts-charts');
+  await c.locator('[data-site-chart]').first().scrollIntoViewIfNeeded();
+  await shot(c, '32f-owner-accounts-sites-staff');
   await c.emulateMedia({ media: 'print' });
   await c.screenshot({ path: `${SHOTS}/32e-owner-accounts-print.png`, fullPage: true });
   await c.emulateMedia({ media: 'screen' });
@@ -1091,7 +1256,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(c.locator('#title')).toHaveText('Stock');
 
   // ---------- collar labels with QR codes, and a scanned collar's link ----------
-  await tab(c, 'Animaux');
+  await tab(c, 'Élevage');
   await c.locator('[data-labels]').click();
   await expect(c.locator('#title')).toHaveText('Étiquettes QR');
   const p2 = c.locator('.qr-label', { hasText: 'P24-02' });
