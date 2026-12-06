@@ -5,7 +5,7 @@ import { startSync, onChange, syncState } from './sync.js';
 import { $ } from './ui/dom.js';
 import { toast } from './ui/toast.js';
 import { mountShell, renderSync } from './ui/shell.js';
-import { t, applyLanguage } from './i18n.js';
+import { t, applyLanguage, pickLang } from './i18n.js';
 import { loadAll } from './data.js';
 import { showAuth, openReauth } from './views/auth.js';
 import { animalsView, ui } from './views/animals.js';
@@ -76,8 +76,9 @@ async function render(navigated) {
   const hash = location.hash || '#/today';
   const d = await loadAll();
   if (!isCurrent()) return;
-  // The language can come from the farm when the person hasn't chosen one.
-  if (applyLanguage(currentUser()?.lang || d.farms[0]?.default_language || null)) mount();
+  // The language can come from the farm when the person hasn't chosen one, and must be
+  // one their farms offer.
+  if (applyLanguage(pickLang(currentUser()?.lang, d.farms))) mount();
   const content = $('#content');
   if (!content) return;
   const scroll = content.scrollTop;

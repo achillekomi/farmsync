@@ -483,6 +483,22 @@ export const getLang = () => lang;
 // Browsers don't know Ewe or Kabiyè: format numbers and dates in French then.
 export const intlLocale = () => (lang === 'en' ? 'en-GB' : 'fr-FR');
 
+// The languages a person may choose: those of their farms (a farm with none set offers
+// them all). Admins see every farm, so every language.
+export function farmLangs(farms) {
+  if (!farms?.length) return LANGS;
+  const on = new Set(farms.flatMap((f) => (f.languages ? f.languages.split(',') : LANGS)));
+  return LANGS.filter((l) => on.has(l));
+}
+
+// The language to show: the person's choice if their farms offer it, else the farm's
+// language, else French (or the first one offered).
+export function pickLang(want, farms) {
+  const ok = farmLangs(farms);
+  const farmLang = farms?.[0]?.default_language;
+  return [want, farmLang, 'fr', ok[0]].find((l) => l && ok.includes(l));
+}
+
 // Sets the language; returns true when it changed (the caller re-renders the chrome).
 export function applyLanguage(want) {
   const next = LANGS.includes(want) ? want : 'fr';

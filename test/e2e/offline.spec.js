@@ -1180,10 +1180,19 @@ test('phones offline and online: nothing is lost, errors get reported and correc
 
   // ---------- the farm's settings straight from Account; the livestock's small buttons ----------
   await tab(c, 'Compte');
+  await expect(c.locator('[data-lang=kbp]')).toHaveCount(1);
   await c.locator('[data-farm-settings]').click();
   await expect(c.locator('#title')).toHaveText('Réglages, SEPOPO Farm');
+  // The languages offered on the farm: the owner removes Kabiyè (his choice, 06/12/2026).
+  await c.locator('[data-section=general]').click();
+  await sheet(c).getByRole('checkbox', { name: 'Kabɩyɛ' }).uncheck();
+  await shot(c, '39c-owner-farm-languages');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('[data-section=general]')).toContainText('Langues proposéesFrançais, Eʋegbe, English');
   await c.locator('#back').click();
   await expect(c.locator('#title')).toHaveText('Compte');
+  await expect(c.locator('[data-lang=kbp]')).toHaveCount(0);
+  await expect(c.locator('[data-lang=ee]')).toHaveCount(1);
   await tab(c, 'Élevage');
   await expect(c.locator('[data-tools]')).toContainText('Sites');
   await expect(c.locator('[data-tools]')).toContainText('Eau');

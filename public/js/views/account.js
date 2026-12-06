@@ -4,7 +4,7 @@ import { canSetUp } from './settings.js';
 import { setChrome, syncSectionHtml, wireSync } from '../ui/shell.js';
 import { formSheet, closeSheet, openSheet } from '../ui/sheet.js';
 import { toast } from '../ui/toast.js';
-import { t, errorText, LANG_NAMES, getLang, applyLanguage } from '../i18n.js';
+import { t, errorText, LANG_NAMES, getLang, applyLanguage, farmLangs } from '../i18n.js';
 import { formatBytes, formatDate, formatMoney } from '../format.js';
 import { currentUser, isAdmin, signOut, changeSecret, setLanguage } from '../auth.js';
 import { syncState, syncNow, refusedChanges, clearRefused } from '../sync.js';
@@ -32,7 +32,7 @@ export async function accountView(d, content, isCurrent, rerender, onSignedOut) 
     </div>
     <div class="group-title">${esc(t('account.language'))}</div>
     <div class="segmented" role="group" aria-label="${esc(t('account.language'))}">
-      ${Object.entries(LANG_NAMES).map(([k, v]) => `<button data-lang="${k}" aria-pressed="${lang === k}">${esc(v)}</button>`).join('')}
+      ${farmLangs(d.farms).map((k) => [k, LANG_NAMES[k]]).map(([k, v]) => `<button data-lang="${k}" aria-pressed="${lang === k}">${esc(v)}</button>`).join('')}
     </div>
     <div class="group-title">${esc(t('nav.farms'))}</div>
     <div class="card rows">

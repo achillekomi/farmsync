@@ -36,7 +36,12 @@ export const R = {
   bool: (o) => ({ type: 'bool', ...o }),
   // A list of e-mail addresses separated by commas, spaces or new lines.
   emails: (maxCount, o) => ({ type: 'emails', max: maxCount, ...o }),
+  // Several choices among `values`, stored as "fr,ee,en" (at least one, no repeats).
+  list: (values, o) => ({ type: 'list', values, ...o }),
 };
+
+// The choices of a list column ("fr,ee,en" → ['fr', 'ee', 'en']).
+export const splitList = (s) => (typeof s === 'string' ? s.split(',').filter(Boolean) : []);
 
 // Splits a list of e-mail addresses as typed (commas, semicolons, spaces, new lines).
 export const splitEmails = (s) => (typeof s === 'string' ? s.split(/[\s,;]+/).filter(Boolean) : []);
@@ -76,6 +81,13 @@ export function check(rule, value, label = 'value') {
       if (list.length > rule.max) return `${label}: at most ${rule.max} addresses`;
       const bad = list.find((e) => !EMAIL_RE.test(e) || e.length > 200);
       return bad ? `${label}: ${bad.slice(0, 60)} is not a valid e-mail address` : null;
+    }
+    case 'list': {
+      if (typeof value !== 'string' || value.length > 200) return `${label} must be a list of choices`;
+      const list = splitList(value);
+      if (!list.length) return `${label}: choose at least one`;
+      if (new Set(list).size !== list.length || list.some((v) => !rule.values.includes(v))) return `${label} is not an allowed choice`;
+      return null;
     }
     default:
       return `${label} has an unknown type`;

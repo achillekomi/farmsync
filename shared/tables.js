@@ -208,6 +208,9 @@ export const TABLES = {
       sowing_rain_mm: R.num(1, 500),
       dry_spell_days: R.int(3, 60),
       default_language: R.enum(LANGS),
+      // The languages offered on this farm ("fr,ee,en"); empty = all of them. A person
+      // chooses among those of their farms (the owner's choice, 06/12/2026).
+      languages: R.list(LANGS),
       timezone: R.enum(['Africa/Lome']),
       area_ha: R.num(0, 100000),
       owner_name: R.text(80),
