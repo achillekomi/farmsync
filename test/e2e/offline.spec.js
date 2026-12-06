@@ -1127,6 +1127,11 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await tab(c, 'Finances');
   await expect(c.locator('[data-cash]')).toHaveText('15 500 F'); // 31 500 − 14 000 of fuel − 2 000 of wages
   await expect(c.locator('.content')).toContainText('Paie · Yao');
+  // What the staff cost this month, on its own line.
+  await expect(c.locator('[data-staff-cost]')).toContainText('Personnel, ce mois-ci');
+  await expect(c.locator('[data-staff-cost]')).toContainText('Payé 2 000 F');
+  await c.locator('[data-staff-cost]').scrollIntoViewIfNeeded();
+  await shot(c, '31b-owner-staff-cost');
   await tab(c, 'Aujourd’hui');
   await c.getByRole('link', { name: /^Eau et carburant/ }).click();
   await expect(c.locator('[data-fuel]')).toHaveText('17 L');

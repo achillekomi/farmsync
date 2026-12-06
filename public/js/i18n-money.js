@@ -185,6 +185,9 @@ export const fr = {
   'money.siteLine': 'Dépenses {cost} · Ventes {sold}',
   'money.siteDetail': 'dont personnel {labour}, carburant {fuel}',
   'nav.crops': 'Cultures',
+  'money.staff': 'Personnel, ce mois-ci',
+  'money.staffLine': '{days} journée(s) : {daysCost} · salaires mensuels : {monthly}',
+  'money.staffPaid': 'Payé {paid} · reste dû {owed}',
 };
 
 export const en = {
@@ -369,4 +372,7 @@ export const en = {
   'money.siteLine': 'Spent {cost} · Sales {sold}',
   'money.siteDetail': 'incl. staff {labour}, fuel {fuel}',
   'nav.crops': 'Crops',
+  'money.staff': 'Staff, this month',
+  'money.staffLine': '{days} day(s): {daysCost} · monthly wages: {monthly}',
+  'money.staffPaid': 'Paid {paid} · still owed {owed}',
 };

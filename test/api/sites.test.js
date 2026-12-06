@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { env, admin, person, push, mut, uuid, farmTeam, speciesId, batch, animal } from './helpers.js';
 import { housingOf } from '../../shared/livestock.js';
 import { housingReport, overCapacity, siteOf, waterNeeds, siteShares } from '../../shared/sites.js';
-import { alertsOf, siteMoney } from '../../shared/report.js';
+import { alertsOf, siteMoney, staffCost } from '../../shared/report.js';
 import { translator } from '../../src/cron.js';
 import { SYNCED_TABLES } from '../../shared/tables.js';
 
@@ -187,5 +187,22 @@ describe('sites and housings', () => {
     [main, north] = siteMoney(d, 'F', '2026-12-01', '2026-12-06');
     expect([main.labour, north.labour]).toEqual([2500, 7500]);
     expect([main.fuel, north.fuel]).toEqual([2400, 3600]); // the fuel still follows the water
+  });
+
+  it('the staff: what it cost this month, what was paid, what is still owed, counted once', () => {
+    const rows = Object.fromEntries(SYNCED_TABLES.map((x) => [x, []]));
+    rows.workers = [
+      { id: 'D', farm_id: 'F', name: 'Kodjo', role: 'worker', pay_type: 'daily', daily_rate: 2000 },
+      { id: 'M', farm_id: 'F', name: 'Ama', role: 'manager', pay_type: 'monthly' },
+    ];
+    rows.attendance = [1, 2, 3].map((n) => ({ id: `a${n}`, farm_id: 'F', worker_id: 'D', date: `2026-12-0${n}`, days: 1 }));
+    rows.fixed_charges = [{ id: 'C', farm_id: 'F', name: 'Salaire Ama', worker_id: 'M', amount_per_month: 40000, payment_day: 5, start_date: '2026-11-01' }];
+    rows.payments = [{ id: 'p1', farm_id: 'F', worker_id: 'D', date: '2026-12-04', amount: 4000 }];
+    rows.cash_entries = [{ id: 'c1', farm_id: 'F', date: '2026-12-05', direction: 'out', amount: 40000, fixed_charge_id: 'C' }];
+    const d = { rows, byId: Object.fromEntries(Object.entries(rows).map(([k, v]) => [k, new Map(v.map((r) => [r.id, r]))])) };
+    const s = staffCost(d, 'F', '2026-12-01', '2026-12-06');
+    expect(s).toMatchObject({ days: 3, daysCost: 6000, monthly: 40000, cost: 46000, paid: 44000 });
+    // Kodjo: 3 days (6 000 F) − 4 000 F paid; Ama: November and December due, December paid.
+    expect(s.owed).toBe(2000 + 40000);
   });
 });

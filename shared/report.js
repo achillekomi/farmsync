@@ -8,7 +8,7 @@
 import { addDays, daysBetween, headcount, housingOf, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto, layingCheck, broodState, mortalityCheck, deathsWithoutPhoto, brokenCheck } from './livestock.js';
 import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit, eggItem, tripAlerts, LATE_ENTRY_DAYS } from './stock.js';
 import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold, ownerAdvances, dueDates } from './money.js';
-import { cycleState, rainBetween, fuelStock, pumpings, fuelControl, labourByActivity } from './fieldwork.js';
+import { cycleState, rainBetween, fuelStock, pumpings, fuelControl, labourByActivity, workerState } from './fieldwork.js';
 import { weatherAlerts, weatherText } from './weather.js';
 import { vetUses, visitSpecies, otherPayments, vetDoubles, visitsWithoutPhoto } from './vet.js';
 import { wateringAfterRain } from './crop-advice.js';
@@ -177,6 +177,31 @@ export function recordMoney(d, target, row, day) {
   return { purchase, feed: Math.round(feed), care, other, cost, perHead: heads ? Math.round(cost / heads) : null, sold, headsSold: sales.reduce((n, s) => n + headsSold(s), 0), result: sold - cost };
 }
 export const batchMoney = (d, batch, day) => recordMoney(d, 'batches', batch, day);
+
+// The staff between `from` and `to`: what it cost (days worked at each one's daily rate,
+// monthly wages falling due) and what was paid to them (wages, advances, and cash paid
+// against their monthly charge), and what is still owed to them on `to`. A wage paid is
+// never a second cost: the cost is the work, the payment settles it.
+export function staffCost(d, farmId, from, to) {
+  const before = addDays(from, -1);
+  const inPeriod = (r) => r.date >= from && r.date <= to;
+  let days = 0;
+  let daysCost = 0;
+  for (const a of rowsOf(d, 'attendance', farmId).filter(inPeriod)) {
+    days += a.days || 0;
+    daysCost += Math.round((a.days || 0) * (d.byId.workers?.get(a.worker_id)?.daily_rate || 0));
+  }
+  const charges = rowsOf(d, 'fixed_charges', farmId).filter((c) => c.worker_id);
+  const monthly = charges.reduce((n, c) => n + (dueDates(c, to).length - dueDates(c, before).length) * (c.amount_per_month || 0), 0);
+  const ids = new Set(charges.map((c) => c.id));
+  const paid =
+    rowsOf(d, 'payments', farmId).filter(inPeriod).reduce((n, p) => n + p.amount, 0) +
+    [...rowsOf(d, 'cash_entries', farmId), ...rowsOf(d, 'owner_expenses', farmId)]
+      .filter((r) => ids.has(r.fixed_charge_id) && inPeriod(r) && (!r.direction || r.direction === 'out'))
+      .reduce((n, r) => n + r.amount, 0);
+  const owed = rowsOf(d, 'workers', farmId).reduce((n, w) => n + Math.max(0, workerState(d, w, to).left), 0);
+  return { days, daysCost, monthly, cost: daysCost + monthly, paid, owed };
+}
 
 // Site by site, between `from` and `to`: what the batches and animals cost (purchase,
 // feed, care, other spending for them) and brought in (sales), put on the site of the
@@ -424,6 +449,8 @@ export function weeklyReport(d, farm, day, t) {
   ];
   money.push(t('report.salesWeek', { n: fmtMoney(salesWeek.reduce((n, s) => n + saleAmount(s), 0)), count: salesWeek.length }));
   money.push(t('report.spentWeek', { n: fmtMoney(spentWeek.reduce((n, c) => n + c.amount, 0)) }));
+  const staff = staffCost(d, farm.id, from, day);
+  if (staff.cost || staff.paid) money.push(t('report.staffWeek', { n: fmtMoney(staff.cost), days: fmtNumber(staff.days), paid: fmtMoney(staff.paid), owed: fmtMoney(staff.owed) }));
   const credits = receivables(d, farm.id, day).filter((r) => r.credit > 0);
   if (credits.length) money.push(t('report.credits', { n: fmtMoney(credits.reduce((n, r) => n + r.credit, 0)), list: credits.slice(0, 5).map((r) => `${r.customer.name} ${fmtMoney(r.credit)}`).join(', ') }));
   const debt = supplierDebt(d, farm.id, day);

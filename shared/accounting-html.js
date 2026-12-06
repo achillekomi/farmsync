@@ -88,6 +88,7 @@ export function accountsHtml(a, series, t) {
       ${line(t('acc.spending'), money(a.totals.spending), 'strong')}
       ${line(t('acc.result'), money(a.totals.income - a.totals.spending), 'strong')}
       ${a.margin === null ? '' : line(t('acc.margin'), money(a.margin))}
+      ${a.staff ? line(t('acc.staff'), `${money(a.staff.cost)}<small>${esc(t('acc.staffDetail', { days: a.staff.days, paid: formatMoney(a.staff.paid), owed: formatMoney(a.staff.owed) }))}</small>`) : ''}
       <h4>${esc(t('acc.chartMonths'))}</h4>
       ${barsChart(series, t)}
       <h4>${esc(t('acc.spendingBy'))}</h4>
