@@ -4,7 +4,7 @@
 // left to the farm team (never machine-translated).
 
 export const fr = {
-  'nav.animals': 'Animaux',
+  'nav.animals': 'Élevage',
 
   'age.days': '{n} j',
   'age.months': '{n} mois',
@@ -469,7 +469,7 @@ export const fr = {
 };
 
 export const en = {
-  'nav.animals': 'Animals',
+  'nav.animals': 'Livestock',
 
   'age.days': '{n} d',
   'age.months': '{n} mo',

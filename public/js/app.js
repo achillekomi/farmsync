@@ -13,6 +13,7 @@ import { herdView } from './views/herd.js';
 import { breedingView } from './views/breeding.js';
 import { broodsView, broodView } from './views/broods.js';
 import { sitesView } from './views/sites.js';
+import { cropFarms } from './views/crops.js';
 import { vetView } from './views/vet.js';
 import { todayView } from './views/today.js';
 import { stockView, itemView } from './views/stock.js';
@@ -90,8 +91,10 @@ async function render(navigated) {
   const accounts = hash.match(/^#\/accounts(?:\/(.+))?$/);
   const trip = hash.match(/^#\/trip\/(.+)$/);
   const advances = hash.match(/^#\/advances(?:\/(.+))?$/);
-  const sub = ['#/crops', '#/water', '#/staff', '#/board', '#/labels'].includes(hash);
-  if (['#/today', '#/animals', '#/stock', '#/money', '#/me'].includes(hash)) lastTab = hash;
+  const sub = ['#/water', '#/staff', '#/board', '#/labels'].includes(hash);
+  if (['#/today', '#/animals', '#/crops', '#/stock', '#/money', '#/me'].includes(hash)) lastTab = hash;
+  // The Crops tab, only for farms with the crops module.
+  document.querySelector('[data-tab=crops]')?.classList.toggle('hidden', !cropFarms(d).length);
   if (m) herdView(d, m[1] === 'batch' ? 'batches' : 'animals', m[2], content);
   else if (hash === '#/breeding') breedingView(d, content);
   else if (hash === '#/broods') broodsView(d, content);
