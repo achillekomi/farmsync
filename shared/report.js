@@ -12,6 +12,7 @@ import { cycleState, rainBetween, fuelStock, pumpings, fuelControl, labourByActi
 import { weatherAlerts, weatherText } from './weather.js';
 import { vetUses, visitSpecies, otherPayments, vetDoubles, visitsWithoutPhoto } from './vet.js';
 import { wateringAfterRain } from './crop-advice.js';
+import { overCapacity, housingReport } from './sites.js';
 
 const rowsOf = (d, table, farmId) => (d.rows[table] || []).filter((r) => r.farm_id === farmId);
 const round = (n, p = 100) => Math.round(n * p) / p;
@@ -259,6 +260,8 @@ export function alertsOf(d, farm, day, t) {
     if (s.late) add(t('report.a.broodLate', { n: b.eggs_set, date: fmtDate(s.expected) }), `#/brood/${b.id}`, 'warn');
     else if (s.daysLeft !== null && s.daysLeft >= 0 && s.daysLeft <= 1) add(t('report.a.broodDue', { n: b.eggs_set, date: fmtDate(s.expected) }), `#/brood/${b.id}`, 'info');
   }
+  // A housing holding more heads than its capacity (heat, pecking, disease spread).
+  for (const o of overCapacity(d, farm.id)) add(t('report.a.overCapacity', { name: o.plot.name, n: fmtNumber(o.heads), max: fmtNumber(o.plot.capacity_heads) }), '#/sites', 'warn');
   if (toWeigh.length) add(t('report.a.toWeigh', { n: toWeigh.length, names: toWeigh.join(', ') }), '#/animals', 'warn');
   for (const e of rowsOf(d, 'livestock_events', farm.id).filter((x) => x.date > addDays(day, -7) && x.disease_id && d.byId.diseases?.get(x.disease_id)?.alert))
     add(t('report.a.disease', { name: d.byId.diseases.get(e.disease_id).name, date: fmtDate(e.date) }), null);
@@ -338,7 +341,7 @@ export function lowPriceSales(d, farmId, from, to) {
 
 // ---------- the Sunday report ----------
 
-const TABLES_ENTERED = ['batches', 'animals', 'livestock_events', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments', 'egg_collections', 'broods', 'batch_moves', 'vet_visits'];
+const TABLES_ENTERED = ['batches', 'animals', 'livestock_events', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments', 'egg_collections', 'broods', 'batch_moves', 'animal_moves', 'vet_visits'];
 
 // The week's report for a farm: { farm, from, to, alerts, sections: [{ title, lines }],
 // entries, text }. The week is the 7 days ending on `day` (the Sunday).
@@ -385,6 +388,10 @@ export function weeklyReport(d, farm, day, t) {
     t('report.careLate', { name: c.target === 'batches' ? c.row.code : c.row.tag, care: c.plan.intervention, n: c.late, date: fmtDate(c.event.date) })
   );
   S(t('report.s.herd'), [...herd, ...ready, ...late]);
+  // Site by site, when the farm has more than one site with animals.
+  const bySite = housingReport(d, farm.id, from, day).sites.filter((x) => x.site && (x.totals.heads || x.totals.deaths || x.totals.eggs));
+  if (bySite.length > 1)
+    S(t('report.s.sites'), bySite.map((x) => t('report.siteLine', { name: x.site.name, heads: fmtNumber(x.totals.heads), deaths: fmtNumber(x.totals.deaths), eggs: fmtNumber(x.totals.eggs), kg: fmtNumber(x.totals.feedKg) })));
 
   // Feed control
   const fc = feedControl(d, farm.id, from, day);

@@ -6,7 +6,8 @@ import { pickSheet, formSheet, closeSheet } from '../ui/sheet.js';
 import { t } from '../i18n.js';
 import { today, formatAge, formatNumber } from '../format.js';
 import { isAdmin, roleOn } from '../auth.js';
-import { can, ENUMS } from '../../shared/tables.js';
+import { can, ENUMS, isHousing } from '../../shared/tables.js';
+import { siteOf } from '../../shared/sites.js';
 import {
   headcount, animalStatus, stageAt, careDue, birthsToRegister, isActiveBatch, nextTag, lineColour, deathsSince, outsideFathers,
 } from '../../shared/livestock.js';
@@ -19,7 +20,7 @@ import { broodFarms } from './broods.js';
 import { vetFarms } from './vet.js';
 import { canScan, scanSheet } from './labels.js';
 
-export const ui = { all: false, farm: null, fromList: false };
+export const ui = { all: false, farm: null, site: null, fromList: false };
 
 const PURCHASE_COLS = ['purchase_date', 'purchase_cost', 'account_id'];
 // The manager's cash proposed as the account that paid.
@@ -62,15 +63,25 @@ export function animalsView(d, content, rerender) {
   }
   const day = today();
   const farmIds = new Set(farms.map((f) => f.id));
-  const batches = d.rows.batches.filter((b) => farmIds.has(b.farm_id) && (ui.all || isActiveBatch(b)));
-  const animals = d.rows.animals.filter((a) => farmIds.has(a.farm_id) && (ui.all || animalStatus(d, a) === 'present'));
+  // Sites of the farms shown: a chip each when there are several, to see one site only.
+  const sites = d.rows.sites.filter((x) => farmIds.has(x.farm_id)).sort((a, b) => a.name.localeCompare(b.name));
+  if (ui.site && !sites.some((x) => x.id === ui.site)) ui.site = null;
+  const onSite = (target, r) => !ui.site || siteOf(d, target, r) === ui.site;
+  const batches = d.rows.batches.filter((b) => farmIds.has(b.farm_id) && (ui.all || isActiveBatch(b)) && onSite('batches', b));
+  const animals = d.rows.animals.filter((a) => farmIds.has(a.farm_id) && (ui.all || animalStatus(d, a) === 'present') && onSite('animals', a));
 
   const chip = (key, label, pressed) => `<button class="chip" data-chip="${esc(key)}" aria-pressed="${pressed}">${esc(label)}</button>`;
   const chips = `<div class="chips" role="toolbar" aria-label="${esc(t('herd.filter'))}">
     ${canScan() ? `<button class="chip" data-scan aria-label="${esc(t('qr.scan'))}">${icon('camera')}${esc(t('qr.scanShort'))}</button>` : ''}
     <button class="chip" data-find aria-label="${esc(t('herd.find'))}">${icon('search')}${esc(t('herd.findShort'))}</button>
     ${chip('present', t('herd.present'), !ui.all)}${chip('all', t('herd.all'), ui.all)}
-    ${d.farms.length > 1 ? d.farms.map((f) => chip(`farm:${f.id}`, f.name, ui.farm === f.id)).join('') : ''}</div>`;
+    ${d.farms.length > 1 ? d.farms.map((f) => chip(`farm:${f.id}`, f.name, ui.farm === f.id)).join('') : ''}
+    ${sites.length > 1 ? sites.map((x) => chip(`site:${x.id}`, x.name, ui.site === x.id)).join('') : ''}</div>`;
+
+  // Sites and housings: heads, places and figures of each.
+  const housings = d.rows.plots.some((p) => farmIds.has(p.farm_id) && isHousing(p))
+    ? `<a class="card row" href="#/sites" style="margin-bottom:12px">${icon('farm')}<span class="label"><b style="font-weight:650">${esc(t('sites.title'))}</b><small>${esc(t('sites.hint'))}</small></span>${icon('chev')}</a>`
+    : '';
 
   // Breeding, for farms with animals followed one by one.
   const breeding = d.rows.animals.some((a) => farmIds.has(a.farm_id)) && farms.some((f) => can('matings', roleOn(f.id), 'read'))
@@ -141,7 +152,7 @@ export function animalsView(d, content, rerender) {
   const vet = vetFarms(d).some((f) => farmIds.has(f.id)) && (batches.length || animals.length || d.rows.vet_visits.some((v) => farmIds.has(v.farm_id)))
     ? `<a class="card row" href="#/vet" style="margin-bottom:12px">${icon('paw')}<span class="label"><b style="font-weight:650">${esc(t('vet.title'))}</b><small>${esc(t('vet.hint'))}</small></span>${icon('chev')}</a>`
     : '';
-  content.innerHTML = chips + breeding + broods + vet + labels + body;
+  content.innerHTML = chips + housings + breeding + broods + vet + labels + body;
   content.onclick = (e) => {
     if (e.target.closest('[data-find]')) return findSheet(d);
     if (e.target.closest('[data-scan]')) return scanSheet();
@@ -150,7 +161,10 @@ export function animalsView(d, content, rerender) {
       const k = chipEl.dataset.chip;
       if (k === 'present') ui.all = false;
       else if (k === 'all') ui.all = true;
-      else {
+      else if (k.startsWith('site:')) {
+        const id = k.slice(5);
+        ui.site = ui.site === id ? null : id;
+      } else {
         const id = k.slice(5);
         ui.farm = ui.farm === id ? null : id;
       }
@@ -220,7 +234,7 @@ export function batchSheet(d, farmId) {
       ['arrival_date', { value: today() }],
       ['age_at_arrival_days'],
       ['initial_headcount'],
-      ['plot_id'],
+      ['plot_id', { filter: isHousing }],
       ['purchase_cost', { hint: t('herd.purchaseHint') }],
       ['account_id', { label: t('herd.paidWith'), value: cashFirst(d, farmId) }],
       ['note'],
@@ -254,6 +268,7 @@ export function animalSheet(d, farmId, values = {}) {
       ['mother_id', { filter: (a) => a.sex === 'female' }],
       ['father_id', { filter: (a) => a.sex === 'male' }],
       ['line_colour_id', { hint: t('herd.lineHint') }],
+      ['plot_id', { filter: isHousing }],
       ['pen'],
       ['note'],
     ],

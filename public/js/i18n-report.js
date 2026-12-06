@@ -245,6 +245,10 @@ export const fr = {
   'report.vetOther.livestock_events': 'un soin',
   'report.vetOther.vet_visits': 'une visite du vétérinaire',
   'report.vetOther.stock_movements': 'un achat pour le stock',
+  // Sites and housings (06/12/2026)
+  'report.a.overCapacity': '{name} : {n} têtes pour {max} places, logement trop chargé',
+  'report.s.sites': 'Par site',
+  'report.siteLine': '{name} : {heads} têtes, {deaths} mort(s), {eggs} œufs, {kg} kg d’aliment',
 };
 
 export const en = {
@@ -490,4 +494,8 @@ export const en = {
   'report.vetOther.livestock_events': 'a care',
   'report.vetOther.vet_visits': 'a vet visit',
   'report.vetOther.stock_movements': 'a purchase for the stock',
+  // Sites and housings (06/12/2026)
+  'report.a.overCapacity': '{name}: {n} heads for {max} places, housing overcrowded',
+  'report.s.sites': 'By site',
+  'report.siteLine': '{name}: {heads} heads, {deaths} death(s), {eggs} eggs, {kg} kg of feed',
 };

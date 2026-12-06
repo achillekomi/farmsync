@@ -414,7 +414,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
 
   // Deleting asks why.
   await c.locator('#back').click();
-  await c.getByRole('link', { name: /^Parcelles et bâtiments/ }).click();
+  await c.getByRole('link', { name: /^Parcelles et logements/ }).click();
   await c.locator('.row', { hasText: 'Champ 2' }).click();
   await sheet(c).getByRole('button', { name: 'Supprimer' }).click();
   await sheet(c).getByRole('button', { name: 'Supprimer' }).click();
@@ -715,7 +715,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(b.locator('[data-heads]')).toHaveText('11');
 
   // ---------- still offline, the manager moves 4 chicks to another henhouse, then the rest ----------
-  await b.getByRole('button', { name: 'Changer de poulailler' }).click();
+  await b.getByRole('button', { name: 'Changer de logement' }).click();
   await sheet(b).locator('select[name=to_plot_id]').selectOption({ label: 'Poulailler 2' });
   await sheet(b).locator('input[name=heads]').fill('4');
   await expect(sheet(b).locator('input[name=code]')).toBeVisible();
@@ -723,7 +723,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await sheet(b).getByRole('button', { name: 'Enregistrer le changement' }).click();
   await expect(b.locator('#toast')).toContainText('4 têtes déplacées vers Poulailler 2');
   await expect(b.locator('[data-heads]')).toHaveText('7');
-  await b.getByRole('button', { name: 'Changer de poulailler' }).click();
+  await b.getByRole('button', { name: 'Changer de logement' }).click();
   await expect(sheet(b).locator('input[name=code]')).toBeHidden(); // no number: the whole batch
   await sheet(b).locator('select[name=to_plot_id]').selectOption({ label: 'Poulailler 1' });
   await sheet(b).getByRole('button', { name: 'Enregistrer le changement' }).click();
@@ -737,6 +737,15 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await B.setOffline(false);
   await synced(b);
   await local(b, () => (location.hash = '#/animals')); // several screens deep: back to the list
+
+  // ---------- the farm site by site, housing by housing ----------
+  await b.getByRole('link', { name: /Sites et logements/ }).click();
+  await expect(b.locator('#title')).toHaveText('Sites et logements');
+  await expect(b.locator('.group-title').filter({ hasText: 'Site principal' })).toHaveCount(1);
+  await expect(b.locator('[data-housing]').filter({ hasText: 'Poulailler 2' })).toContainText('Poulailler');
+  await expect(b.locator('[data-housing]').filter({ hasText: 'Poulailler 2' })).toContainText(/\d+ têtes/);
+  await shot(b, '39b-manager-sites');
+  await local(b, () => (location.hash = '#/animals'));
 
   // ---------- Saturday: the owner counts, checks the bags and sees what does not add up ----------
   await syncNow(c);

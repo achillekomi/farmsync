@@ -44,6 +44,16 @@ export function plotOf(d, batch) {
   const whole = movesOf(d, batch.id).filter((m) => !m.heads);
   return whole.length ? whole[whole.length - 1].to_plot_id : batch.plot_id || null;
 }
+// The moves of an animal to another housing, oldest first.
+export const animalMovesOf = (d, animalId) =>
+  (d.rows.animal_moves || []).filter((m) => m.animal_id === animalId).sort((a, b) => a.date.localeCompare(b.date) || (a.created_at || 0) - (b.created_at || 0));
+// The housing of a batch or an animal on a day (today when no day is given): the one of
+// its last move up to that day, else where it was placed.
+export function housingOf(d, target, row, day = null) {
+  const moves = target === 'batches' ? movesOf(d, row.id).filter((m) => !m.heads) : animalMovesOf(d, row.id);
+  const before = day ? moves.filter((m) => m.date <= day) : moves;
+  return before.length ? before[before.length - 1].to_plot_id : row.plot_id || null;
+}
 
 // The status of an animal: what the owner set, unless an event took it out of the herd.
 export function animalStatus(d, animal) {
