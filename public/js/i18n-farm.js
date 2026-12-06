@@ -149,8 +149,8 @@ export const fr = {
   'table.suppliers.hint': 'Provenderie, vendeurs d’intrants…',
   'table.workers': 'Ouvriers',
   'table.workers.hint': 'Ouvriers et gardien (ils n’utilisent pas l’application ; le gérant note leurs jours).',
-  'table.plots': 'Parcelles et logements',
-  'table.plots.hint': 'Champs, planches, et logements des animaux : poulaillers, enclos, porcherie…',
+  'table.plots': 'Sites et logements',
+  'table.plots.hint': 'Les zones de la ferme, avec leurs poulaillers, enclos, champs…',
   'table.crops': 'Cultures',
   'table.crops.hint': 'Délai jusqu’à la première récolte, et si elle est arrosée avec l’eau pompée.',
   'table.diseases': 'Maladies et causes',
@@ -390,6 +390,11 @@ export const fr = {
   'enum.sheepfold': 'Bergerie ou chèvrerie',
   'enum.rabbitry': 'Clapier',
   'enum.cage': 'Cage',
+  'settings.plotsCount': '{n} parcelle(s) ou logement(s)',
+  'settings.addInSite': 'Ajouter dans {site}',
+  'settings.plotsBySiteHint': 'Chaque site de la ferme avec ses logements et ses parcelles. Touchez le nom d’un site pour le renommer, le bouton + pour ajouter un site.',
+  'settings.housingNotEmpty': 'Ce logement a encore {n} tête(s) : changez-les de logement avant de le supprimer',
+  'settings.siteNotEmpty': 'Ce site a encore {n} parcelle(s) ou logement(s) : supprimez-les ou rangez-les dans un autre site d’abord',
 };
 
 export const en = {
@@ -536,8 +541,8 @@ export const en = {
   'table.suppliers.hint': 'Feed mill, input sellers…',
   'table.workers': 'Workers',
   'table.workers.hint': 'Workers and guard (they don’t use the app; the manager records their days).',
-  'table.plots': 'Plots and housings',
-  'table.plots.hint': 'Fields, beds, and animal housings: henhouses, pens, pig house…',
+  'table.plots': 'Sites and housings',
+  'table.plots.hint': 'The zones of the farm, with their henhouses, pens, fields…',
   'table.crops': 'Crops',
   'table.crops.hint': 'Time to first harvest, and whether it is watered with pumped water.',
   'table.diseases': 'Diseases and causes',
@@ -777,4 +782,9 @@ export const en = {
   'enum.sheepfold': 'Sheep or goat house',
   'enum.rabbitry': 'Rabbit hutches',
   'enum.cage': 'Cage',
+  'settings.plotsCount': '{n} plot(s) or housing(s)',
+  'settings.addInSite': 'Add to {site}',
+  'settings.plotsBySiteHint': 'Each site of the farm with its housings and plots. Tap a site’s name to rename it, the + button to add a site.',
+  'settings.housingNotEmpty': 'This housing still has {n} head(s): move them before deleting it',
+  'settings.siteNotEmpty': 'This site still has {n} plot(s) or housing(s): delete them or put them in another site first',
 };
