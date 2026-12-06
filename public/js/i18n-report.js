@@ -249,6 +249,20 @@ export const fr = {
   'report.a.overCapacity': '{name} : {n} têtes pour {max} places, logement trop chargé',
   'report.s.sites': 'Par site',
   'report.siteLine': '{name} : {heads} têtes, {deaths} mort(s), {eggs} œufs, {kg} kg d’aliment',
+  // The staff's cost (06/12/2026)
+  'report.staffWeek': 'Personnel : {n} ({days} journée(s) et salaires mensuels), payé {paid}, reste dû {owed}',
+  'acc.lStaff': 'Personnel (coût du mois) : {n}, {days} journée(s), payé {paid}, reste dû {owed}',
+  'acc.staff': 'Personnel (coût du mois)',
+  'acc.kpiResult': 'Résultat',
+  'acc.kpiStaff': 'Personnel',
+  'acc.bySite': 'Par site',
+  'acc.siteSold': 'Ventes',
+  'acc.siteCost': 'Dépenses',
+  'acc.bySiteHint': 'Dépenses des animaux de chaque site, avec sa part du personnel et du carburant ; le chiffre à droite du nom est le résultat.',
+  'acc.lSite': '{name} : dépenses {cost}, ventes {sold}, résultat {result}',
+  'acc.staffMonths': 'Personnel, 6 derniers mois',
+  'acc.staffShare': 'Ce mois-ci, le personnel représente {n} % des dépenses.',
+  'acc.staffDetail': '{days} journée(s) · payé {paid} · reste dû {owed}',
 };
 
 export const en = {
@@ -498,4 +512,18 @@ export const en = {
   'report.a.overCapacity': '{name}: {n} heads for {max} places, housing overcrowded',
   'report.s.sites': 'By site',
   'report.siteLine': '{name}: {heads} heads, {deaths} death(s), {eggs} eggs, {kg} kg of feed',
+  // The staff's cost (06/12/2026)
+  'report.staffWeek': 'Staff: {n} ({days} day(s) and monthly wages), paid {paid}, still owed {owed}',
+  'acc.lStaff': 'Staff (cost of the month): {n}, {days} day(s), paid {paid}, still owed {owed}',
+  'acc.staff': 'Staff (cost of the month)',
+  'acc.kpiResult': 'Result',
+  'acc.kpiStaff': 'Staff',
+  'acc.bySite': 'By site',
+  'acc.siteSold': 'Sales',
+  'acc.siteCost': 'Spending',
+  'acc.bySiteHint': 'Spending on the animals of each site, with its share of staff and fuel; the figure next to the name is the result.',
+  'acc.lSite': '{name}: spending {cost}, sales {sold}, result {result}',
+  'acc.staffMonths': 'Staff, last 6 months',
+  'acc.staffShare': 'This month, staff is {n} % of spending.',
+  'acc.staffDetail': '{days} day(s) · paid {paid} · still owed {owed}',
 };

@@ -74,6 +74,55 @@ function cashChart(series, t) {
   </svg>`;
 }
 
+// The key figures of the month, big, at the top.
+function kpis(a, t) {
+  const result = a.totals.income - a.totals.spending;
+  const tile = (label, value, cls = '') => `<div class="acc-kpi ${cls}"><small>${esc(label)}</small><b>${money(value)}</b></div>`;
+  return `<div class="acc-kpis">${tile(t('acc.income'), a.totals.income, 'in')}${tile(t('acc.spending'), a.totals.spending, 'out')}${tile(t('acc.kpiResult'), result, result < 0 ? 'neg' : 'pos')}${a.staff ? tile(t('acc.kpiStaff'), a.staff.cost) : ''}</div>`;
+}
+
+// Each site: what it cost and what it sold, on the same scale, and its result.
+function siteChart(sites, t) {
+  const max = Math.max(1, ...sites.flatMap((x) => [x.cost, x.sold]));
+  const w = (v) => (v > 0 ? Math.max(2, (v / max) * 100).toFixed(1) : 0);
+  return `<div class="c-sites">${sites
+    .map((x) => `<div class="c-site" data-site-chart><div class="c-site-head"><span>${esc(x.site ? x.site.name : t('sites.loose'))}</span><b class="${x.result < 0 ? 'neg' : 'pos'}">${money(x.result)}</b></div>
+      <div class="c-hrow"><span class="c-hlabel">${esc(t('acc.siteSold'))}</span><span class="c-htrack"><span class="c-in c-hbar" style="width:${w(x.sold)}%"></span></span><span class="c-hval">${money(x.sold)}</span></div>
+      <div class="c-hrow"><span class="c-hlabel">${esc(t('acc.siteCost'))}</span><span class="c-htrack"><span class="c-out c-hbar" style="width:${w(x.cost)}%"></span></span><span class="c-hval">${money(x.cost)}</span></div></div>`)
+    .join('')}</div>
+  <p class="hint">${esc(t('acc.bySiteHint'))}</p>`;
+}
+
+// What the staff cost month by month, and its share of the month's spending.
+function staffChart(a, series, t) {
+  const W = 340;
+  const H = 130;
+  const top = 18;
+  const base = 104;
+  const max = Math.max(1, ...series.map((s) => s.staff || 0));
+  const step = (W - 20) / series.length;
+  const bw = Math.min(26, step - 10);
+  const marks = series
+    .map((s, i) => {
+      const v = s.staff || 0;
+      const h = ((base - top) * v) / max;
+      const x = 20 + i * step + (step - bw) / 2;
+      const r = Math.min(4, h);
+      const last = i === series.length - 1;
+      return `${v > 0 ? `<path class="c-staff${last ? ' now' : ''}" d="M${x},${base} v${-(h - r)} q0,${-r} ${r},${-r} h${bw - 2 * r} q${r},0 ${r},${r} v${h - r} z"><title>${esc(`${monthName(s.month, t)} : ${formatMoney(v)}`)}</title></path>` : ''}
+        <text x="${x + bw / 2}" y="${base + 16}" text-anchor="middle" class="c-axis">${esc(abbr(s.month, t))}</text>`;
+    })
+    .join('');
+  const pct = a.totals.spending ? (a.staff.cost / a.totals.spending) * 100 : null;
+  const share = pct === null ? null : pct > 0 && pct < 1 ? '< 1' : Math.round(pct);
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="${esc(t('acc.staffMonths'))}">
+    <line x1="16" x2="${W - 4}" y1="${base}" y2="${base}" class="c-base"/>
+    <text x="16" y="12" class="c-axis">${esc(short(max))} F</text>
+    ${marks}
+  </svg>
+  ${share === null ? '' : `<p class="hint">${esc(t('acc.staffShare', { n: share }))}</p>`}`;
+}
+
 // The report itself: summary, charts, tables, the operations of the month.
 export function accountsHtml(a, series, t) {
   const line = (label, value, cls = '') => `<div class="acc-line ${cls}"><span>${esc(label)}</span><span>${value}</span></div>`;
@@ -81,6 +130,7 @@ export function accountsHtml(a, series, t) {
   const table = (rows) => (rows.length ? rows.map((x) => line(x.label, money(x.amount))).join('') : none);
   return `<div class="acc-paper">
       <div class="receipt-head"><b>${esc(a.farm)}</b><small>${esc(t('acc.title'))} · ${esc(monthName(a.month, t))}</small></div>
+      ${kpis(a, t)}
       <h4>${esc(t('acc.summary'))}</h4>
       ${line(t('acc.sales'), `${money(a.totals.sales)}${a.totals.salesOnCredit ? `<small>${esc(t('acc.salesCredit', { n: formatMoney(a.totals.salesOnCredit) }))}</small>` : ''}`)}
       ${line(t('acc.repayments'), money(a.totals.repayments))}
@@ -88,8 +138,11 @@ export function accountsHtml(a, series, t) {
       ${line(t('acc.spending'), money(a.totals.spending), 'strong')}
       ${line(t('acc.result'), money(a.totals.income - a.totals.spending), 'strong')}
       ${a.margin === null ? '' : line(t('acc.margin'), money(a.margin))}
+      ${a.staff ? line(t('acc.staff'), `${money(a.staff.cost)}<small>${esc(t('acc.staffDetail', { days: String(a.staff.days).replace('.', ','), paid: formatMoney(a.staff.paid), owed: formatMoney(a.staff.owed) }))}</small>`) : ''}
       <h4>${esc(t('acc.chartMonths'))}</h4>
       ${barsChart(series, t)}
+      ${a.sites && a.sites.length ? `<h4>${esc(t('acc.bySite'))}</h4>${siteChart(a.sites, t)}` : ''}
+      ${a.staff && series.some((s) => s.staff) ? `<h4>${esc(t('acc.staffMonths'))}</h4>${staffChart(a, series, t)}` : ''}
       <h4>${esc(t('acc.spendingBy'))}</h4>
       ${a.spending.length ? categoryChart(a.spending) : none}
       <h4>${esc(t('acc.incomeBy'))}</h4>
@@ -123,6 +176,8 @@ h4{margin:18px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.04e
 .chart{width:100%;max-width:520px;height:auto;display:block}.c-in{fill:#1a7f5f;background:#1a7f5f}.c-out{fill:#c47d00;background:#c47d00}.c-base{stroke:#bbb}.c-axis{fill:#555;font-size:11px}.c-val{fill:#111;font-size:12px;font-weight:600}.c-line{fill:none;stroke:#1a7f5f;stroke-width:2}.c-dot{fill:#1a7f5f;stroke:#fff;stroke-width:2}
 .c-legend{display:flex;gap:16px;font-size:13px;color:#555;margin:4px 0}.c-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
 .c-hbars{display:grid;gap:6px;max-width:520px}.c-hrow{display:grid;grid-template-columns:minmax(70px,34%) 1fr auto;align-items:center;gap:8px;font-size:13px}.c-htrack{height:12px}.c-hbar{display:block;height:12px;border-radius:0 4px 4px 0}
+.acc-kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 6px}.acc-kpi{border:1px solid #ddd;border-radius:10px;padding:8px 10px}.acc-kpi small{display:block;font-size:12px;color:#555}.acc-kpi b{font-size:19px;font-variant-numeric:tabular-nums}.acc-kpi.in b,.pos{color:#1a7f5f}.acc-kpi.out b{color:#c47d00}.acc-kpi.neg b,.neg{color:#b3261e}
+.c-sites{display:grid;gap:12px;max-width:520px}.c-site{display:grid;gap:4px}.c-site-head{display:flex;justify-content:space-between;font-weight:600}.c-staff{fill:#8a9a93}.c-staff.now{fill:#1a7f5f}
 *{-webkit-print-color-adjust:exact;print-color-adjust:exact}@media print{body{padding:0}h4,.chart,.c-hbars,.acc-line{break-inside:avoid}}`;
 
 export function accountsPage(a, series, t) {

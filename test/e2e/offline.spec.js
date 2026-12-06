@@ -1127,6 +1127,13 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await tab(c, 'Finances');
   await expect(c.locator('[data-cash]')).toHaveText('15 500 F'); // 31 500 − 14 000 of fuel − 2 000 of wages
   await expect(c.locator('.content')).toContainText('Paie · Yao');
+  // What the staff cost this month, on its own line.
+  await expect(c.locator('[data-staff-cost]')).toContainText('Personnel, ce mois-ci');
+  await expect(c.locator('[data-staff-cost]')).toContainText('Payé 2 000 F');
+  await c.locator('[data-staff-cost]').scrollIntoViewIfNeeded();
+  await shot(c, '31b-owner-staff-cost');
+  // The monthly financial report opens from Finances.
+  await expect(c.locator('[data-report-link]')).toContainText('Rapport financier du mois');
   await tab(c, 'Aujourd’hui');
   await c.getByRole('link', { name: /^Eau et carburant/ }).click();
   await expect(c.locator('[data-fuel]')).toHaveText('17 L');
@@ -1195,13 +1202,17 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(c.locator('.content')).toContainText('Indiquez l’e-mail du comptable'); // none set yet
   await c.locator('[data-month]').click();
   await sheet(c).locator('[data-v]').first().click(); // this month: what was recorded above
-  await expect(c.locator('.acc-paper svg.chart')).toHaveCount(2);
+  await expect(c.locator('.acc-paper svg.chart')).toHaveCount(3); // months, staff, cash
+  await expect(c.locator('.acc-kpis')).toContainText('Résultat');
+  await expect(c.locator('[data-site-chart]').first()).toBeVisible();
   await expect(c.locator('.acc-ops tbody tr').first()).toBeVisible();
   const [file] = await Promise.all([c.waitForEvent('download'), c.locator('[data-excel]').click()]);
   expect(file.suggestedFilename()).toMatch(/^comptes-sepopo-farm-\d{4}-\d{2}\.csv$/);
   await shot(c, '32c-owner-accounts');
   await c.locator('.c-hbars, .acc-paper h4:has-text("Recettes par catégorie")').first().scrollIntoViewIfNeeded();
   await shot(c, '32d-owner-accounts-charts');
+  await c.locator('[data-site-chart]').first().scrollIntoViewIfNeeded();
+  await shot(c, '32f-owner-accounts-sites-staff');
   await c.emulateMedia({ media: 'print' });
   await c.screenshot({ path: `${SHOTS}/32e-owner-accounts-print.png`, fullPage: true });
   await c.emulateMedia({ media: 'screen' });

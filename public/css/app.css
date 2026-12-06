@@ -423,6 +423,18 @@ small.warn { color: var(--sun-ink); font-weight: 600; }
 .c-htrack { height: 12px; }
 .c-hbar { display: block; height: 12px; border-radius: 0 4px 4px 0; }
 .c-hval { font-variant-numeric: tabular-nums; }
+.acc-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 6px; }
+.acc-kpi { border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
+.acc-kpi small { display: block; font-size: 12px; color: var(--ink-2); }
+.acc-kpi b { font-size: 19px; font-variant-numeric: tabular-nums; }
+.acc-kpi.in b { color: var(--chart-in); }
+.acc-kpi.out b { color: var(--chart-out); }
+.acc-kpi.neg b, .c-site-head b.neg { color: var(--danger); }
+.c-sites { display: grid; gap: 12px; }
+.c-site { display: grid; gap: 4px; }
+.c-site-head { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
+.chart .c-staff { fill: var(--ink-2); opacity: 0.45; }
+.chart .c-staff.now { fill: var(--chart-in); opacity: 1; }
 @media print {
   :root { --chart-in: #1a7f5f; --chart-out: #c47d00; --surface: #fff; --ink: #111; --ink-2: #555; --line: #bbb; }
   .acc-paper { box-shadow: none; padding: 0; color: #111; }
