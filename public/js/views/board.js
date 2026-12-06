@@ -18,6 +18,7 @@ import { cycleState } from '../../shared/fieldwork.js';
 import { alertsOf, margins, activityName, herdSummary, batchMoney, readyToSell, weeklyReport } from '../../shared/report.js';
 import { toolReturn } from '../../shared/roi.js';
 import { waterSummary } from './water.js';
+import { controlFarms } from './stock.js';
 import { ui } from './animals.js';
 
 // Keeps "50 000 F" on one line in the alert texts (escaped first).
@@ -82,6 +83,7 @@ function farmBoard(d, farm, day, report, many) {
     ${alerts.length
       ? `<div class="card rows" data-alerts>${alerts.map((a) => `<${a.href ? `a href="${esc(a.href)}"` : 'div'} class="row"><span class="label ${a.level === 'bad' ? 'late' : ''}">${icon(levelIcon[a.level])} ${keep(a.text)}</span>${a.href ? icon('chev') : ''}</${a.href ? 'a' : 'div'}>`).join('')}</div>`
       : `<p class="hint" style="margin:0 4px">${esc(t('board.nothing'))}</p>`}
+    ${controlFarms(d).some((f) => f.id === farm.id) ? `<a class="card row" href="#/control" data-control style="margin-top:8px">${icon('check')}<span class="label"><b style="font-weight:650">${esc(t('control.screen'))}</b><small>${esc(t('control.screenHint'))}</small></span>${icon('chev')}</a>` : ''}
 
     <div class="group-title">${esc(t('board.money'))}</div>
     <div class="stat"><a class="card" href="#/money"><b class="${cash < 0 ? 'neg' : ''}">${esc(formatMoney(cash))}</b><small>${esc(t('board.cash'))}</small></a>

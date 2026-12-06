@@ -14,7 +14,7 @@ import { mutate, uuid } from '../sync.js';
 import { can, TABLES, CORRECTABLE, ENUMS, USEFUL_LIFE, OWNER_ACCOUNT_KINDS } from '../../shared/tables.js';
 import { headcount, withdrawalUntil } from '../../shared/livestock.js';
 import { tripBalance } from '../../shared/stock.js';
-import { saleAmount, animalPurchases, saleCredit, ownersSale, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, ownerAdvances } from '../../shared/money.js';
+import { saleAmount, animalPurchases, saleCredit, ownersSale, receivables, balances, managerCash, cashDay, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, ownerAdvances } from '../../shared/money.js';
 import { newRecord, editRecord, detailRows } from '../ui/record.js';
 import { rowName } from '../ui/fields.js';
 import { photosHtml, wirePhotos, addPhotos } from '../ui/photos.js';
@@ -70,7 +70,7 @@ function startForm(d, kind) {
 
 export function moneyView(d, content) {
   const tiles = TILES.filter(([, table]) => farmsWhere(d, table).length);
-  setChrome({ title: t('nav.money'), tab: 'money', fab: tiles.length ? { label: t('money.record'), onClick: () => pickSheet(t('money.record'), tiles.map(([k]) => [k, t(`money.tile.${k}`)]), null, (k) => startForm(d, k)) } : null });
+  setChrome({ title: t(d.farms.some((f) => isOwner(f.id)) ? 'nav.money' : 'nav.cash'), tab: 'money', fab: tiles.length ? { label: t('money.record'), onClick: () => pickSheet(t('money.record'), tiles.map(([k]) => [k, t(`money.tile.${k}`)]), null, (k) => startForm(d, k)) } : null });
   if (!d.farms.length) {
     content.innerHTML = `<div class="empty">${icon('coins')}<strong>${esc(t('herd.waitingFarmTitle'))}</strong></div>`;
     return;
@@ -122,7 +122,10 @@ function farmMoney(d, farm, day, many) {
     ...otherPayments(d, farm.id).filter((p) => owner || managerAccount(d.byId.money_accounts.get(p.account_id))).map((p) => ['paid', { ...p, created_at: p.row.created_at }]),
   ]
     .sort((a, b) => b[1].date.localeCompare(a[1].date) || b[1].created_at - a[1].created_at)
-    .slice(0, 15);
+    // The owner: the latest entries; the manager: only today's (his cash of the day).
+    .filter(([, r]) => owner || r.date === day)
+    .slice(0, owner ? 15 : undefined);
+  if (!owner) return cashierHtml(d, farm, day, recent, owing, low, many);
   const charges = owner ? d.rows.fixed_charges.filter((c) => c.farm_id === farm.id) : [];
   const investments = owner ? d.rows.investments.filter((i) => i.farm_id === farm.id).sort((a, b) => b.date.localeCompare(a.date)) : [];
   return `${many ? `<h2 class="section">${esc(farm.name)}</h2>` : ''}
@@ -137,22 +140,82 @@ function farmMoney(d, farm, day, many) {
     <div class="card rows">${accounts.map((b) => `<div class="row"><span class="label">${esc(b.account.name)}</span><span class="value${b.balance < 0 ? ' neg' : ''}">${esc(formatMoney(b.balance))}</span></div>`).join('')}</div>
     <div class="group-title">${esc(t('money.owing'))}</div>
     ${owing.length ? `<div class="card rows">${owing.map((r) => `<a class="row" href="#/customer/${esc(r.customer.id)}"><span class="label">${esc(r.customer.name)}<small class="${r.alert ? 'late' : ''}">${esc(r.lastPurchase ? t('money.lastPurchase', { date: formatDate(r.lastPurchase) }) : t('money.openingCredit'))}${r.alert ? ` · ${esc(t('money.creditOld'))}` : ''}</small></span><span class="value"><b>${esc(formatMoney(r.credit))}</b></span>${icon('chev')}</a>`).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('money.nobodyOwes'))}</p>`}
-    ${owner ? `<div class="group-title">${esc(t('money.charges'))}</div>
-      <div class="card rows">${charges.map((c) => chargeRow(d, c, day)).join('')}<button class="row todo" data-add="charge:${esc(farm.id)}">${icon('plus')}<span class="label">${esc(t('money.newCharge'))}</span></button></div>
-      <div class="group-title">${esc(t('money.investments'))}</div>
-      <div class="card rows">${investments.map((i) => investmentRow(d, i, day)).join('')}<button class="row todo" data-add="investment:${esc(farm.id)}">${icon('plus')}<span class="label">${esc(t('money.newInvestment'))}</span></button></div>` : ''}
+    ${chargesCard(d, farm, day, charges, investments)}
     <div class="group-title">${esc(t('money.recent'))}</div>
     ${recent.length ? `<div class="card rows">${recent.map(([table, r]) => recentRow(d, table, r)).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('money.nothingYet'))}</p>`}`;
+}
+
+// The fixed charges and the investments, on a screen of their own: in Finances, one
+// card with what is left to pay this month.
+function chargesCard(d, farm, day, charges, investments) {
+  const late = charges.filter((c) => {
+    const st = chargeState(d, c, day);
+    return !st.auto && st.left > 0;
+  }).length;
+  const sub = t('money.chargesCardHint', { charges: charges.length, investments: investments.length });
+  return `<a class="card row" href="#/charges/${esc(farm.id)}" data-charges-link style="margin-top:12px">${icon('cal')}<span class="label"><b style="font-weight:650">${esc(t('money.chargesCard'))}</b><small>${esc(sub)}</small></span>${late ? `<span class="status refused">${esc(t('money.chargesLate', { n: late }))}</span>` : ''}${icon('chev')}</a>`;
+}
+
+// The screen of the fixed charges and the investments of a farm (the owner's).
+export function chargesView(d, farmId, content) {
+  const farm = d.farmMap.get(farmId);
+  setChrome({ title: t('money.chargesCard'), back: true });
+  if (!farm || !isOwner(farm.id)) {
+    content.innerHTML = `<div class="empty">${icon('coins')}<strong>${esc(t('money.chargesCard'))}</strong></div>`;
+    return;
+  }
+  const day = today();
+  const charges = d.rows.fixed_charges.filter((c) => c.farm_id === farm.id);
+  const investments = d.rows.investments.filter((i) => i.farm_id === farm.id).sort((a, b) => b.date.localeCompare(a.date));
+  content.innerHTML = `${d.farms.length > 1 ? `<p class="hint" style="margin:4px 4px 0">${esc(farm.name)}</p>` : ''}
+    <div class="group-title">${esc(t('money.charges'))}</div>
+    <div class="card rows">${charges.map((c) => chargeRow(d, c, day)).join('')}<button class="row todo" data-add="charge:${esc(farm.id)}">${icon('plus')}<span class="label">${esc(t('money.newCharge'))}</span></button></div>
+    <div class="group-title">${esc(t('money.investments'))}</div>
+    <div class="card rows">${investments.map((i) => investmentRow(d, i, day)).join('')}<button class="row todo" data-add="investment:${esc(farm.id)}">${icon('plus')}<span class="label">${esc(t('money.newInvestment'))}</span></button></div>`;
+  content.onclick = (e) => {
+    const rec = e.target.closest('[data-rec]');
+    if (rec) {
+      const [table, id] = rec.dataset.rec.split(':');
+      return moneyDetail(d, table, d.byId[table].get(id));
+    }
+    const add = e.target.closest('[data-add]');
+    if (add) {
+      const [kind, fid] = add.dataset.add.split(':');
+      return openForm(d, kind, fid);
+    }
+  };
 }
 
 // What the staff cost this month, what was paid and what is still owed (the owner's).
 function staffHtml(d, farm, day) {
   const s = staffCost(d, farm.id, `${day.slice(0, 8)}01`, day);
-  if (!s.cost && !s.paid && !s.owed) return '';
+  if (!s.cost && !s.paid && !s.owed) {
+    return d.rows.workers.some((w) => w.farm_id === farm.id)
+      ? `<a class="card row" href="#/staff" data-staff-cost style="margin-top:12px">${icon('people')}<span class="label"><b style="font-weight:650">${esc(t('staff.title'))}</b><small>${esc(t('money.staffHint'))}</small></span>${icon('chev')}</a>`
+      : '';
+  }
   return `<a class="card row" href="#/staff" data-staff-cost style="margin-top:12px">${icon('people')}<span class="label"><b style="font-weight:650">${esc(t('money.staff'))}</b>
     <small>${esc(t('money.staffLine', { days: formatNumber(s.days), daysCost: formatMoney(s.daysCost), monthly: formatMoney(s.monthly) }))}</small>
     <small>${esc(t('money.staffPaid', { paid: formatMoney(s.paid), owed: formatMoney(s.owed) }))}</small></span>
     <span class="value"><b>${esc(formatMoney(s.cost))}</b></span>${icon('chev')}</a>`;
+}
+
+// "My cash", the manager's Finances: his cash of the day (this morning, in, out, now),
+// what came in and went out today, and who owes money (to collect it). The rest of the
+// farm's money is the owner's.
+function cashierHtml(d, farm, day, recent, owing, low, many) {
+  const c = cashDay(d, farm.id, day);
+  const line = (key, n, sign = '') => `<div class="row"><span class="label">${esc(t(key))}</span><span class="value${n < 0 ? ' neg' : ''}">${sign}${esc(formatMoney(n))}</span></div>`;
+  return `${many ? `<h2 class="section">${esc(farm.name)}</h2>` : ''}
+    <div class="stat"><div class="card"><b data-cash class="${c.now < 0 ? 'neg' : ''}">${esc(formatMoney(c.now))}</b><small>${esc(t('cashier.now'))}</small></div></div>
+    ${low ? `<div class="callout bad">${esc(t('money.cashLow', { n: formatMoney(farm.cash_alert_threshold) }))}</div>` : ''}
+    <div class="group-title">${esc(t('cashier.day', { date: formatDate(day) }))}</div>
+    <div class="card rows" data-cash-day>${line('cashier.start', c.start)}${line('cashier.in', c.in, c.in ? '+ ' : '')}${line('cashier.out', c.out, c.out ? '− ' : '')}
+      <div class="row"><span class="label"><b>${esc(t('cashier.end'))}</b></span><span class="value${c.now < 0 ? ' neg' : ''}"><b>${esc(formatMoney(c.now))}</b></span></div></div>
+    <div class="group-title">${esc(t('cashier.today'))}</div>
+    ${recent.length ? `<div class="card rows">${recent.map(([table, r]) => recentRow(d, table, r)).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('cashier.nothingToday'))}</p>`}
+    <div class="group-title">${esc(t('money.owing'))}</div>
+    ${owing.length ? `<div class="card rows">${owing.map((r) => `<a class="row" href="#/customer/${esc(r.customer.id)}"><span class="label">${esc(r.customer.name)}<small class="${r.alert ? 'late' : ''}">${esc(r.lastPurchase ? t('money.lastPurchase', { date: formatDate(r.lastPurchase) }) : t('money.openingCredit'))}${r.alert ? ` · ${esc(t('money.creditOld'))}` : ''}</small></span><span class="value"><b>${esc(formatMoney(r.credit))}</b></span>${icon('chev')}</a>`).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('money.nobodyOwes'))}</p>`}`;
 }
 
 // The month site by site (the owner's: costs and results).

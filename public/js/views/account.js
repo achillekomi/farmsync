@@ -1,5 +1,6 @@
 // Account: profile, language, sync, storage, password or PIN, people, sign out.
 import { $, $$, esc, icon, initials } from '../ui/dom.js';
+import { canSetUp } from './settings.js';
 import { setChrome, syncSectionHtml, wireSync } from '../ui/shell.js';
 import { formSheet, closeSheet, openSheet } from '../ui/sheet.js';
 import { toast } from '../ui/toast.js';
@@ -35,6 +36,7 @@ export async function accountView(d, content, isCurrent, rerender, onSignedOut) 
     </div>
     <div class="group-title">${esc(t('nav.farms'))}</div>
     <div class="card rows">
+      ${d.farms.filter((f) => canSetUp(f.id)).map((f) => `<a class="row" href="#/settings/${esc(f.id)}" data-farm-settings>${icon('gear')}<span class="label">${esc(t('account.farmSettings'))}<small>${esc(f.name)}</small></span>${icon('chev')}</a>`).join('')}
       <a class="row" href="#/farms">${icon('farm')}<span class="label">${esc(t('account.farms'))}<small>${esc(t('account.farmsHint'))}</small></span>${icon('chev')}</a>
     </div>
     <div class="group-title">${esc(t('reports.title'))}</div>

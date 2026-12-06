@@ -2,7 +2,7 @@
 // investments; and the shared calculations (shared/money.js).
 import { describe, it, expect } from 'vitest';
 import { admin, person, push, pullAll, mut, del, uuid, ofTable, farmTeam, speciesId, catalogId, batch, animal } from './helpers.js';
-import { saleAmount, receivables, balances, managerCash, supplierDebt, dueDates, chargeState, investmentShare, ownerAdvances } from '../../shared/money.js';
+import { saleAmount, receivables, balances, managerCash, cashDay, supplierDebt, dueDates, chargeState, investmentShare, ownerAdvances } from '../../shared/money.js';
 import { headcount, animalStatus } from '../../shared/livestock.js';
 
 const codes = (r) => r.body.rejected.map((x) => x.code);
@@ -172,6 +172,10 @@ describe('money calculations', () => {
     expect(managerCash(d, F)).toBe(33000);
     expect(managerCash(d, F, '2026-11-21')).toBe(54000);
     expect(supplierDebt(d, F)).toBe(50000);
+    // The manager's cash of a day: this morning, in, out, at the end (not the debt account).
+    expect(cashDay(d, F, '2026-11-21')).toEqual({ start: 60000, in: 0, out: 6000, now: 54000 });
+    expect(cashDay(d, F, '2026-11-25')).toEqual({ start: 58000, in: 0, out: 25000, now: 33000 });
+    expect(cashDay(d, F, '2026-11-20').in).toBe(10000);
   });
 
   it('what the farm owes the owner: his payments and money brought in, less withdrawals, less what he leaves out', () => {

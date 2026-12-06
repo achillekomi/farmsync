@@ -180,7 +180,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(b.locator('#title')).toHaveText('Aujourd’hui');
   await synced(b);
   await tab(b, 'Élevage');
-  await expect(b.locator('#title')).toHaveText('SEPOPO Farm');
+  await expect(b.locator('#title')).toHaveText('Élevage');
   await expect(b.locator('.content')).toContainText('PC-2026-01');
   await expect(b.locator('.content')).not.toContainText('LOT-SECRET'); // only their farm
   await expect(b.locator('html')).toHaveAttribute('lang', 'fr');
@@ -760,7 +760,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await local(b, () => (location.hash = '#/animals')); // several screens deep: back to the list
 
   // ---------- the farm site by site, housing by housing ----------
-  await b.getByRole('link', { name: /Sites et logements/ }).click();
+  await b.getByRole('link', { name: 'Sites', exact: true }).click();
   await expect(b.locator('#title')).toHaveText('Sites et logements');
   await expect(b.locator('.group-title').filter({ hasText: 'Site principal' })).toHaveCount(1);
   await expect(b.locator('[data-housing]').filter({ hasText: 'Poulailler 2' })).toContainText('Poulailler');
@@ -911,8 +911,13 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(b.locator('[data-heads]')).toHaveText(String(headsBefore - 10)); // the sale lowers the batch
   await expect(b.locator('.content')).toContainText('25 000 F');
 
-  await tab(b, 'Finances');
+  await tab(b, 'Ma caisse');
+  await expect(b.locator('#title')).toHaveText('Ma caisse');
   await expect(b.locator('[data-cash]')).toHaveText('12 500 F');
+  // His cash of the day: this morning, in and out today, now; only today's entries.
+  await expect(b.locator('[data-cash-day]')).toContainText('Ce matin');
+  await expect(b.locator('[data-cash-day]')).toContainText('Entré aujourd’hui');
+  await expect(b.locator('.content')).toContainText('Les mouvements d’aujourd’hui');
   await expect(b.locator('.content')).not.toContainText('Charges fixes'); // the owner's only
   await expect(b.locator('.content')).not.toContainText('Payé par le propriétaire');
   await b.getByRole('link', { name: /Ama Restaurant/ }).click();
@@ -940,7 +945,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await shot(b, '23b-manager-receipt');
   await b.locator('#back').click();
   await expect(b.locator('[data-credit]')).toHaveText('2 000 F');
-  await tab(b, 'Finances');
+  await tab(b, 'Ma caisse');
   await b.getByRole('button', { name: 'Dépense' }).click();
   await sheet(b).locator('select[name=category_id]').selectOption({ label: 'Carburant' });
   await sheet(b).locator('input[name=amount]').fill('4000');
@@ -962,6 +967,8 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await sheet(c).locator('input[name=amount]').fill('50000');
   await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
   await expect(c.locator('[data-cash]')).toHaveText('61 500 F');
+  await c.locator('[data-charges-link]').click();
+  await expect(c.locator('#title')).toHaveText('Charges fixes et investissements');
   await c.getByRole('button', { name: 'Nouvelle charge fixe' }).click();
   await sheet(c).locator('input[name=name]').fill('Salaire du gardien');
   await sheet(c).locator('input[name=amount_per_month]').fill('30000');
@@ -975,13 +982,17 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await sheet(c).locator('select[name=category_id]').selectOption({ label: 'Salaires' });
   await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
   await expect(charge).toContainText('À jour');
-  await expect(c.locator('[data-cash]')).toHaveText('31 500 F');
   await c.getByRole('button', { name: 'Nouvel investissement' }).click();
   await sheet(c).locator('input[name=what]').fill('Pompe solaire');
   await sheet(c).locator('select[name=type]').selectOption('water_energy');
   await sheet(c).locator('input[name=amount]').fill('600000');
   await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
   await expect(c.locator('[data-rec^="investments:"]', { hasText: 'Pompe solaire' })).toContainText('10 000 F par mois sur 5 ans, reste 590 000 F');
+  await shot(c, '25d-owner-charges');
+  await c.locator('#back').click();
+  await expect(c.locator('#title')).toHaveText('Finances');
+  await expect(c.locator('[data-cash]')).toHaveText('31 500 F');
+  await expect(c.locator('[data-charges-link]')).toContainText('1 charge(s) fixe(s) · 1 investissement(s)');
   // The boar bought by the owner is in the money, not in the manager's cash.
   await expect(c.locator('.content')).toContainText('Achat d’animal · P24-02');
   await synced(c);
@@ -1015,7 +1026,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   });
   expect(ownerRows).toBe(0);
   // Nor the owner's bank and tontine: only the daily cash.
-  await tab(b, 'Finances');
+  await tab(b, 'Ma caisse');
   await expect(b.locator('[data-cash]')).toHaveText((await c.locator('[data-cash]').textContent()).trim());
   await expect(b.locator('.content')).not.toContainText('Banque');
   await expect(b.locator('.content')).not.toContainText('Tontine');
@@ -1167,12 +1178,25 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(b.locator('.content')).not.toContainText('2,4 L');
   await b.goBack();
 
+  // ---------- the farm's settings straight from Account; the livestock's small buttons ----------
+  await tab(c, 'Compte');
+  await c.locator('[data-farm-settings]').click();
+  await expect(c.locator('#title')).toHaveText('Réglages, SEPOPO Farm');
+  await c.locator('#back').click();
+  await expect(c.locator('#title')).toHaveText('Compte');
+  await tab(c, 'Élevage');
+  await expect(c.locator('[data-tools]')).toContainText('Sites');
+  await expect(c.locator('[data-tools]')).toContainText('Eau');
+  await shot(c, '39d-owner-animals-tools');
+
   // ---------- the owner's dashboard and the weekly report (the manager has none) ----------
   await tab(b, 'Aujourd’hui');
   await expect(b.locator('[data-board]')).toHaveCount(0);
+  await shot(b, '01c-manager-today-todo');
   await tab(c, 'Aujourd’hui');
   await c.locator('[data-board]').click();
   await expect(c.locator('#title')).toHaveText('Tableau de bord');
+  await expect(c.locator('[data-control]')).toContainText('Contrôle du samedi'); // the control is in the dashboard
   await expect(c.locator('.stat').first()).toContainText('15 500 F');
   await expect(c.locator('[data-margins]')).toContainText('Toute la ferme');
   const report = c.locator('[data-report]');
@@ -1295,6 +1319,28 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await shot(b, '34-manager-wrong-date');
   await b.locator('[data-clear-refused]').click();
   await expect(b.locator('.content')).not.toContainText('Changements refusés');
+
+  // ---------- Today reminds the manager of the eggs to record (a laying batch) ----------
+  await B.setOffline(true);
+  await local(b, async () => {
+    const { openDb, getAll, put } = await import('/js/db.js');
+    const { today } = await import('/js/format.js');
+    await openDb();
+    const farm = (await getAll('farms'))[0];
+    const batch = (await getAll('batches')).find((x) => x.code === 'PC-2026-01');
+    const d = new Date(`${today()}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 1);
+    await put('farms', { ...farm, module_layers: 1 });
+    await put('egg_collections', { id: crypto.randomUUID(), farm_id: farm.id, batch_id: batch.id, date: d.toISOString().slice(0, 10), eggs_collected: 10, eggs_broken: 0, deleted: 0, seq: 0 });
+  });
+  await tab(b, 'Stock');
+  await tab(b, 'Aujourd’hui');
+  const eggTodo = b.locator('[data-egg-batch]');
+  await expect(eggTodo).toContainText('Ramassage des œufs');
+  await expect(eggTodo).toContainText('PC-2026-01');
+  await eggTodo.click();
+  await expect(sheet(b)).toContainText('PC-2026-01');
+  await b.keyboard.press('Escape');
 
   expect(errors).toEqual([]);
   await A.close();

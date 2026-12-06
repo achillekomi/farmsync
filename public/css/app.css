@@ -338,6 +338,9 @@ small.warn { color: var(--sun-ink); font-weight: 600; }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 16px; }
 .tile-btn { display: flex; align-items: center; gap: 10px; padding: 14px; min-height: 56px; font: inherit; font-weight: 600; color: var(--ink); text-align: left; }
 .tile-btn .i { color: var(--primary); flex: none; }
+/* The small buttons above a list (Livestock): three a line, the icon above the name. */
+.tiles.tools { grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 12px; }
+.tiles.tools .tile-btn { text-decoration: none; flex-direction: column; justify-content: center; gap: 4px; padding: 10px 4px; min-height: 64px; font-size: 13px; text-align: center; line-height: 1.2; }
 .stat b.neg, .row .value.neg { color: var(--danger); }
 .row .value.pos { color: var(--primary); }
 .total { margin: 0 4px 14px; font-weight: 600; }
