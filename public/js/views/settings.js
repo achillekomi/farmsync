@@ -38,7 +38,8 @@ const CATALOGS = [
   ['customers', ['phone', 'opening_credit']],
   ['suppliers', ['phone']],
   ['workers', ['role', 'pay_type', 'daily_rate']],
-  ['plots', ['kind', 'area_m2']],
+  ['sites', ['note']],
+  ['plots', ['kind', 'site_id', 'capacity_heads', 'area_m2']],
   ['crops', ['crop_type', 'days_to_first_harvest', 'irrigated']],
   ['diseases', ['alert']],
   ['collar_colours', []],
@@ -178,6 +179,13 @@ function catalogView(d, farm, table, content) {
   $$('[data-row]', content).forEach((b) => (b.onclick = () => rowSheet(d, farm, table, d.byId[table].get(b.dataset.row))));
 }
 
+// What a new row proposes: a new plot goes into the farm's site when it has only one.
+function newDefault(d, farm, table, col) {
+  if (table !== 'plots' || col !== 'site_id') return null;
+  const sites = d.rows.sites.filter((x) => x.farm_id === farm.id);
+  return sites.length === 1 ? sites[0].id : null;
+}
+
 // Add or change one catalog row; the owner may delete it (with a reason).
 function rowSheet(d, farm, table, row) {
   const role = roleOn(farm.id);
@@ -186,7 +194,7 @@ function rowSheet(d, farm, table, row) {
   const canDelete = row && can(table, role, 'delete');
   const sh = formSheet(
     row ? titleOf(d, table, row) : t(`settings.new.${table}`),
-    `<fieldset ${canEdit ? '' : 'disabled'} style="border:0;padding:0;margin:0">${cols.map((c) => fieldHtml(d, table, c, row?.[c], farm.id)).join('')}</fieldset>
+    `<fieldset ${canEdit ? '' : 'disabled'} style="border:0;padding:0;margin:0">${cols.map((c) => fieldHtml(d, table, c, row ? row[c] : newDefault(d, farm, table, c), farm.id)).join('')}</fieldset>
      ${table === 'feed_formulas' ? `<p class="hint" data-total></p>` : ''}
      ${row ? historyHtml(d, table, row.id) : ''}`,
     canEdit ? t('common.save') : t('common.close'),
