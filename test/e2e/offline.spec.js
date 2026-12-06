@@ -427,6 +427,11 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
   await expect(c.locator('.card', { hasText: 'Enclos chèvres' })).toContainText('Ajouter dans Zone chèvres');
   await shot(c, '11b-owner-sites');
+  // A housing that still holds animals can't be deleted: they move first.
+  await c.locator('.row', { hasText: 'Poulailler 1' }).click();
+  await sheet(c).getByRole('button', { name: 'Supprimer' }).click();
+  await expect(c.locator('#toast')).toContainText('changez-les de logement avant de le supprimer');
+  await c.keyboard.press('Escape');
   await c.locator('.row', { hasText: 'Champ 2' }).click();
   await sheet(c).getByRole('button', { name: 'Supprimer' }).click();
   await sheet(c).getByRole('button', { name: 'Supprimer' }).click();

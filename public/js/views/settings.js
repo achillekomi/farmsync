@@ -11,6 +11,7 @@ import { TABLES, CATALOG_TABLES, FORMULA_COLS, can, canWriteCol, hiddenFor, form
 import { fieldHtml, readFields, displayValue, colLabel, rowName, siblingProblem } from '../ui/fields.js';
 import { deleteSheet, historyHtml } from './history.js';
 import { formatNumber } from '../format.js';
+import { headsByHousing } from '../../shared/sites.js';
 
 // Farm settings, in the order and groups the owner thinks of them.
 const SECTIONS = [
@@ -243,7 +244,15 @@ function rowSheet(d, farm, table, row, preset = {}) {
     canDelete ? `<button class="btn danger block" type="button" style="margin-top:8px" data-del>${esc(t('settings.delete'))}</button>` : ''
   );
   const delBtn = $('[data-del]', sh);
-  if (delBtn) delBtn.onclick = () => deleteSheet(table, row.id, titleOf(d, table, row), () => toast(t('settings.deleted')));
+  if (delBtn)
+    delBtn.onclick = () => {
+      // A housing that still holds animals, or a site that still has plots: empty it first.
+      const heads = table === 'plots' ? headsByHousing(d, farm.id).get(row.id) || 0 : 0;
+      if (heads) return toast(t('settings.housingNotEmpty', { n: formatNumber(heads) }));
+      const inSite = table === 'sites' ? d.rows.plots.filter((p) => p.site_id === row.id).length : 0;
+      if (inSite) return toast(t('settings.siteNotEmpty', { n: inSite }));
+      deleteSheet(table, row.id, titleOf(d, table, row), () => toast(t('settings.deleted')));
+    };
   if (table === 'feed_formulas') {
     const show = () => {
       const vals = Object.fromEntries(FORMULA_COLS.map((c) => [c, Number(($(`[name=${c}]`, sh).value || '0').replace(',', '.')) || 0]));

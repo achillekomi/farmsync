@@ -393,6 +393,8 @@ export const fr = {
   'settings.plotsCount': '{n} parcelle(s) ou logement(s)',
   'settings.addInSite': 'Ajouter dans {site}',
   'settings.plotsBySiteHint': 'Chaque site de la ferme avec ses logements et ses parcelles. Touchez le nom d’un site pour le renommer, le bouton + pour ajouter un site.',
+  'settings.housingNotEmpty': 'Ce logement a encore {n} tête(s) : changez-les de logement avant de le supprimer',
+  'settings.siteNotEmpty': 'Ce site a encore {n} parcelle(s) ou logement(s) : supprimez-les ou rangez-les dans un autre site d’abord',
 };
 
 export const en = {
@@ -783,4 +785,6 @@ export const en = {
   'settings.plotsCount': '{n} plot(s) or housing(s)',
   'settings.addInSite': 'Add to {site}',
   'settings.plotsBySiteHint': 'Each site of the farm with its housings and plots. Tap a site’s name to rename it, the + button to add a site.',
+  'settings.housingNotEmpty': 'This housing still has {n} head(s): move them before deleting it',
+  'settings.siteNotEmpty': 'This site still has {n} plot(s) or housing(s): delete them or put them in another site first',
 };
