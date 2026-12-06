@@ -32,6 +32,7 @@ import { reportsView } from './views/reports.js';
 import { accountsView } from './views/accounts.js';
 import { tripView } from './views/trips.js';
 import { advancesView } from './views/advances.js';
+import { openFindSheet } from './views/find.js';
 
 let renderId = 0;
 let lastTab = '#/today'; // where "Back" goes from a screen opened from a tab
@@ -57,7 +58,7 @@ function goBack() {
 const signedOut = () => showAuth(startApp);
 
 const mount = () =>
-  mountShell({ onBack: goBack });
+  mountShell({ onBack: goBack, onFind: async () => openFindSheet(await loadAll()) });
 
 function startApp() {
   applyLanguage(currentUser()?.lang || null);

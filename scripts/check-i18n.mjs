@@ -25,6 +25,16 @@ for (const v of [...Object.values(ENUMS).flat(), ...LANGS]) if (!has(`enum.${v}`
 const sources = ['shared/tables.js', 'shared/livestock.js', 'shared/stock.js', 'shared/money.js', 'shared/fieldwork.js', 'shared/report.js', 'shared/vet.js'].map((f) => readFileSync(f, 'utf8')).join('\n');
 for (const m of sources.matchAll(/code: '([a-z_]+)'/g)) if (!has(`err.${m[1]}`) && !has(`family.${m[1]}`) && !has(`fc.${m[1]}`)) errors.push(`missing err.${m[1]}`);
 
+// « Où trouver… ? »: every action has a title and words, and its path only known texts.
+const { ENTRIES, pathKeys } = await import('../public/js/find-index.js');
+const ids = new Set();
+for (const [id, hash, path] of ENTRIES) {
+  if (ids.has(id)) errors.push(`find-index: ${id} twice`);
+  ids.add(id);
+  for (const k of [`find.e.${id}`, `find.w.${id}`, ...pathKeys(path).filter((k) => k !== '@money')]) if (!has(k)) errors.push(`find-index ${id}: missing ${k}`);
+  if (hash && !/^#\/[a-z]/.test(hash)) errors.push(`find-index ${id}: bad screen ${hash}`);
+}
+
 const files = [];
 (function walk(dir) {
   for (const f of readdirSync(dir)) {
