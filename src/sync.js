@@ -350,7 +350,7 @@ export async function handlePush(body, env, ctx) {
         if (!target || target[TABLES[t].scope] !== farmId || ownersPart(role, t, target, priv) === 'row')
           return no('no_ref', `${label(c)} was not found on this farm`);
       }
-      const rowErr = def.check?.(merged);
+      const rowErr = def.check?.(merged) || (op === 'create' && def.createCheck?.(merged));
       if (rowErr) return fromRule(rowErr);
       if (def.siblings) {
         const key = merged[def.siblings.col];

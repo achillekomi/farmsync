@@ -101,11 +101,12 @@ describe('livestock records', () => {
       ev({ type: 'weighing', batch_id: b }),
       ev({ type: 'vaccine', batch_id: b, withdrawal_until: '2026-11-01' }),
       ev({ type: 'sale', batch_id: b, count: 2 }),
-      ev({ type: 'death', animal_id: pigId }), // one animal: no count needed
+      ev({ type: 'death', animal_id: pigId }), // a new death says why
+      ev({ type: 'death', animal_id: pigId, disease_id: await catalogId('diseases', farm_id, 'Cause inconnue') }), // one animal: no count needed
       ev({ type: 'care', batch_id: b, cost: 1500 }), // money paid: from which account?
       ev({ type: 'vaccine', batch_id: b, health_plan_id: await catalogId('health_plan', farm_id, 'Vaccin Newcastle'), cost: 2500, account_id: await catalogId('money_accounts', farm_id, 'Caisse espèces'), withdrawal_until: '2026-11-27' }),
     ]);
-    expect(codes(r)).toEqual(['one_target', 'one_target', 'count_required', 'count_required', 'weight_required', 'withdrawal_before', 'invalid', 'account_required']);
+    expect(codes(r)).toEqual(['one_target', 'one_target', 'count_required', 'count_required', 'weight_required', 'withdrawal_before', 'invalid', 'cause_required', 'account_required']);
     expect(r.body.applied.length).toBe(2);
   });
 

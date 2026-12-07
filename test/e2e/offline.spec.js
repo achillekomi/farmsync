@@ -1213,6 +1213,12 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(report).toContainText('Argent du gérant : 15 500 F');
   await expect(c.getByRole('link', { name: 'Partager sur WhatsApp' })).toHaveAttribute('href', /^https:\/\/wa\.me\/\?text=.+%E2%80%94%20semaine%20du/);
   await shot(c, '31-owner-board');
+  // The losses of the last 30 days: the manager's death, with its cause.
+  const losses = c.locator('[data-losses]');
+  await expect(losses).toContainText('Coup de chaleur');
+  await expect(report).toContainText('PERTES');
+  await losses.scrollIntoViewIfNeeded();
+  await shot(c, '31b-owner-losses');
   await report.scrollIntoViewIfNeeded();
   await shot(c, '32-owner-report');
 
