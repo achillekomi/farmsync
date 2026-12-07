@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { call, admin, person, push, pullAll, mut, del, uuid, ofTable, farmTeam, env, rnd, speciesId, batch } from './helpers.js';
+import { call, admin, person, push, pullAll, mut, del, uuid, ofTable, farmTeam, env, rnd, speciesId, batch, catalogId } from './helpers.js';
 
 const seqOf = async (table, id) => (await env.DB.prepare(`SELECT seq FROM ${table} WHERE id = ?`).bind(id).first())?.seq;
 const counter = async () => (await env.DB.prepare("SELECT value FROM counters WHERE name = 'seq'").first()).value;
@@ -147,7 +147,7 @@ describe('permissions', () => {
     const ev = uuid();
     const created = await push(manager, [
       mut('batches', id, batch(farm_id, await speciesId(farm_id), { code: 'PC-01' })),
-      mut('livestock_events', ev, { farm_id, batch_id: id, date: '2026-11-20', type: 'death', count: 2 }),
+      mut('livestock_events', ev, { farm_id, batch_id: id, date: '2026-11-20', type: 'death', count: 2, disease_id: await catalogId('diseases', farm_id, 'Vol') }),
     ]);
     expect(created.body.applied.length).toBe(2);
     const r = await push(manager, [mut('batches', id, { initial_headcount: 40 }), del('batches', id), mut('livestock_events', ev, { count: 1 })]);

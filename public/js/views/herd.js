@@ -298,7 +298,7 @@ function eventFields(d, target, row, type) {
     case 'birth':
       return [date, ['count', { required: true, label: t('event.youngBorn') }], ['note']];
     case 'death':
-      return [date, ...(heads ? [count(t('event.deadCount'))] : []), ['disease_id', { label: t('event.cause') }], ['symptoms'], ['note']];
+      return [date, ...(heads ? [count(t('event.deadCount'))] : []), ['disease_id', { label: t('event.cause'), required: true, hint: t('event.causeHint') }], ['symptoms'], ['note']];
     case 'illness':
       return [date, ...(heads ? [count(t('event.sickCount'))] : []), ['disease_id'], ['symptoms'], ['product_id', { filter: (i) => i.type === 'vet_product' }], ...paid, ['withdrawal_until'], ['note']];
     case 'vaccine':

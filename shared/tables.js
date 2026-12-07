@@ -26,6 +26,7 @@
 //   fillLater    per role, the only columns that role may change on a saved row, and
 //                only while they are still empty (the manager records a hatch, once)
 //   check        (row) => problem or null: a rule across the columns of one row
+//   createCheck  (row) => problem or null: a rule for new rows only (old rows stay correctable)
 //   siblings     { col, check(row, others) }: a rule across the rows sharing `col`
 //                Both return null or { code, message, ...details }: the code is
 //                translated on the phone, the English message is the server's reason.
@@ -513,6 +514,10 @@ export const TABLES = {
         if (r.withdrawal_until && r.date && r.withdrawal_until < r.date) return { code: 'withdrawal_before', message: 'The end of the withdrawal period is before the event' };
         return notFuture(r.date);
       },
+      // A new death says why (a disease, a predator, theft… or "Cause inconnue"), so the
+      // owner sees what the farm loses and why (shared/livestock.js lossSummary). Deaths
+      // saved before this rule keep no cause and can still be corrected.
+      createCheck: (r) => (r.type === 'death' && !r.disease_id ? { code: 'cause_required', message: 'Choose the cause of death' } : null),
     }
   ),
 

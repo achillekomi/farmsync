@@ -15,7 +15,8 @@ import { headcount, isActiveBatch } from '../../shared/livestock.js';
 import { receivables, managerCash, supplierDebt, saleAmount } from '../../shared/money.js';
 import { advancesCard } from './money.js';
 import { cycleState } from '../../shared/fieldwork.js';
-import { alertsOf, margins, activityName, herdSummary, batchMoney, readyToSell, weeklyReport } from '../../shared/report.js';
+import { alertsOf, margins, activityName, herdSummary, batchMoney, readyToSell, weeklyReport, lossSummary, causesText } from '../../shared/report.js';
+import { addDays } from '../../shared/livestock.js';
 import { toolReturn } from '../../shared/roi.js';
 import { waterSummary } from './water.js';
 import { controlFarms } from './stock.js';
@@ -96,6 +97,8 @@ function farmBoard(d, farm, day, report, many) {
     ${herd.length ? `<div class="card rows">${herd.map((h) => `<div class="row"><span class="label">${esc(h.species.name)}<small>${esc(t(`enum.${h.group}`))}</small></span><span class="value"><b>${esc(formatNumber(h.heads))}</b></span></div>`).join('')}</div>` : ''}
     ${batches.length ? `<div class="card rows" style="margin-top:8px">${batches.map((b) => batchRow(d, b, day)).join('')}</div>` : ''}
 
+    ${lossesHtml(d, farm, day)}
+
     ${farm.module_crops !== 0 && cycles.length ? `<div class="group-title">${esc(t('board.crops'))}</div><div class="card rows">${cycles.map((c) => {
       const st = cycleState(d, c, day);
       return `<a class="row" href="#/cycle/${esc(c.id)}"><span class="label">${esc(c.code)}<small class="${st.daysToHarvest !== null && st.daysToHarvest < 0 ? 'late' : ''}">${esc(st.expected ? t('crops.harvestOn', { date: formatDate(st.expected) }) : '')}</small></span><span class="value">${esc(st.kg ? t('stock.kg', { n: formatNumber(st.kg) }) : '')}</span>${icon('chev')}</a>`;
@@ -155,6 +158,22 @@ function roiHtml(d, farm, day) {
     ${r.missing.length ? `<p class="hint" style="margin:8px 4px 0">${esc(t('roi.missing', { list: r.missing.map((c) => t(`col.${c}`)).join(', ') }))}</p>` : ''}
     <p class="hint" style="margin:8px 4px 0">${esc(t('roi.hint'))}</p>
     <a class="btn quiet block" style="margin-top:8px" href="${setUp}">${esc(t('roi.edit'))}</a>`;
+}
+
+// Deaths by species (how many, the mortality, why, what they had cost) and stock lost,
+// over the last 30 days (shared/report.js lossSummary).
+function lossesHtml(d, farm, day) {
+  const l = lossSummary(d, farm.id, addDays(day, -29), day);
+  const title = `<div class="group-title">${esc(t('board.losses'))}</div>`;
+  if (!l.species.length && !l.stock.length) return `${title}<p class="hint" style="margin:0 4px" data-losses>${esc(t('board.noLoss'))}</p>`;
+  const row = (label, sub, value) =>
+    `<div class="row"><span class="label">${esc(label)}<small>${keep(sub)}</small></span><span class="value"><b class="${value ? 'neg' : ''}">${esc(formatMoney(value))}</b></span></div>`;
+  const lines = [
+    ...l.species.map((x) => row(x.species.name, t('board.lossSub', { n: formatNumber(x.deaths), pct: x.rate === null ? '–' : formatNumber(x.rate), causes: causesText(x.causes, t) }), x.value)),
+    ...l.stock.map((x) => row(t('board.stockLoss', { item: x.item.name }), t('board.stockLossSub', { n: x.n }), x.value)),
+  ];
+  return `${title}<div class="card rows" data-losses>${lines.join('')}</div>
+    <p class="hint" style="margin:8px 4px 0">${esc(t('board.lossHint'))}</p>`;
 }
 
 function batchRow(d, b, day) {

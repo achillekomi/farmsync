@@ -22,6 +22,7 @@ export const ENTRIES = [
   ['harvest', '#/crops', 'nav.crops | money.record > crops.harvest', 'harvests+ @crops'],
   ['board', '#/board', 'nav.today > board.open', '@owner'],
   ['margins', '#/board', 'nav.today > board.open | board.margins', '@owner'],
+  ['losses', '#/board', 'nav.today > board.open | board.losses', '@owner'],
   ['share', '#/board', 'nav.today > board.open | board.share', '@owner'],
   ['testMail', '#/board', 'nav.today > board.open | board.testMail', '@owner'],
   ['roi', '#/board', 'nav.today > board.open | roi.title', '@owner'],

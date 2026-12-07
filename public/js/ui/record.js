@@ -31,7 +31,7 @@ export function newRecord(d, opts) {
       const read = readFields(table, cols, f, null, required);
       const row = { ...TABLES[table].defaults, ...Object.fromEntries(Object.entries(read).filter(([, v]) => v !== null)), ...fixed, farm_id: farmId };
       const prepared = prepare ? await prepare(f, row, sh) : undefined;
-      const problem = TABLES[table].check?.(row) || siblingProblem(d, table, row, null);
+      const problem = TABLES[table].check?.(row) || TABLES[table].createCheck?.(row) || siblingProblem(d, table, row, null);
       if (problem) throw problem;
       const save = async () => {
         const id = uuid();

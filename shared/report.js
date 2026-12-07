@@ -5,8 +5,8 @@
 //
 // `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
 
-import { addDays, daysBetween, headcount, housingOf, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, growthCheck, caresDoneLate, caresWithoutPhoto, layingCheck, broodState, mortalityCheck, deathsWithoutPhoto, brokenCheck, entryChecks } from './livestock.js';
-import { stockLevel, averageCost, toKg, feedControl, isFeed, kgPerUnit, eggItem, tripAlerts, LATE_ENTRY_DAYS } from './stock.js';
+import { addDays, daysBetween, headcount, housingOf, isActiveBatch, isPresent, careDue, birthsToRegister, deathsSince, rationToday, ageOn, expectedWeight, eventsOf, headcountOn, growthCheck, caresDoneLate, caresWithoutPhoto, layingCheck, broodState, mortalityCheck, animalStatus, deathsWithoutPhoto, brokenCheck, entryChecks } from './livestock.js';
+import { stockLevel, averageCost, stockUnit, inStockUnit, toKg, feedControl, isFeed, kgPerUnit, eggItem, tripAlerts, LATE_ENTRY_DAYS } from './stock.js';
 import { saleAmount, animalPurchases, receivables, balances, managerCash, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, headsSold, ownerAdvances, dueDates } from './money.js';
 import { cycleState, rainBetween, fuelStock, pumpings, fuelControl, labourByActivity, workerState } from './fieldwork.js';
 import { weatherAlerts, weatherText } from './weather.js';
@@ -296,6 +296,95 @@ export function herdSummary(d, farmId, from, to) {
   return out.sort((a, b) => a.group.localeCompare(b.group) || a.species.name.localeCompare(b.species.name));
 }
 
+// ---------- losses ----------
+
+// Removal events, and when an animal left the herd (death, culling, consumed or given, sale).
+const GONE = ['death', 'culling', 'consumed_or_given'];
+function animalGoneOn(d, a) {
+  const dates = [
+    ...eventsOf(d, 'animals', a.id).filter((e) => GONE.includes(e.type)).map((e) => e.date),
+    ...(d.rows.sales || []).filter((s) => s.animal_id === a.id).map((s) => s.date),
+  ].sort();
+  if (dates.length) return dates[0];
+  // Taken out by the owner with no event: gone before anything we look at.
+  return animalStatus(d, a) === 'present' ? null : '0000-00-00';
+}
+const animalSince = (a) => a.purchase_date || a.birth_date || (a.created_at ? new Date(a.created_at).toISOString().slice(0, 10) : '0000-00-00');
+
+// What the farm lost between `from` and `to`. Per species: the dead, the mortality (the
+// dead over the heads it had: those alive at the start plus those born, bought or arrived
+// since), the dead by cause (null = no cause, deaths saved before it was asked), and the
+// value lost: what the dead had already cost (their share of their batch's purchase, feed
+// and care, or the animal's own; shared costs stay in the margins). Then the stock written
+// off as lost, at its average cost. The value is already in the margins (costs with no
+// sale): this only shows it apart.
+// { species: [{ species, deaths, exposed, rate, value, causes: [{ name, n }] }],
+//   stock: [{ item, n, value }], deaths, value }
+export function lossSummary(d, farmId, from, to) {
+  const before = addDays(from, -1);
+  const inPeriod = (r) => r.date >= from && r.date <= to;
+  const bySpecies = new Map();
+  const of = (spId) => {
+    if (!bySpecies.has(spId)) bySpecies.set(spId, { species: d.byId.species?.get(spId), deaths: 0, value: 0, causes: new Map() });
+    return bySpecies.get(spId);
+  };
+  const money = new Map();
+  for (const e of rowsOf(d, 'livestock_events', farmId).filter((x) => x.type === 'death' && inPeriod(x))) {
+    const target = e.batch_id ? 'batches' : 'animals';
+    const row = targetOf(d, e);
+    if (!row) continue;
+    const n = e.count || 1;
+    const s = of(row.species_id);
+    s.deaths += n;
+    const key = `${row.id}|${e.date}`;
+    if (!money.has(key)) money.set(key, recordMoney(d, target, row, e.date));
+    const m = money.get(key);
+    s.value += target === 'batches' ? Math.round((m.perHead || 0) * n) : m.cost;
+    const cause = e.disease_id ? d.byId.diseases?.get(e.disease_id)?.name || '?' : null;
+    s.causes.set(cause, (s.causes.get(cause) || 0) + n);
+  }
+  const species = [];
+  for (const [spId, s] of bySpecies) {
+    if (!s.species) continue;
+    let exposed = 0;
+    for (const b of rowsOf(d, 'batches', farmId).filter((x) => x.species_id === spId)) {
+      if (b.arrival_date && b.arrival_date > to) continue;
+      exposed += b.arrival_date && b.arrival_date >= from ? b.initial_headcount || 0 : headcountOn(d, b, before);
+      exposed += eventsOf(d, 'batches', b.id).filter((e) => ['birth', 'purchase'].includes(e.type) && inPeriod(e)).reduce((n, e) => n + (e.count || 0), 0);
+    }
+    for (const a of rowsOf(d, 'animals', farmId).filter((x) => x.species_id === spId)) {
+      const gone = animalGoneOn(d, a);
+      if (animalSince(a) <= to && (!gone || gone >= from)) exposed += 1;
+    }
+    const causes = [...s.causes].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n || (a.name === null) - (b.name === null));
+    species.push({ species: s.species, deaths: s.deaths, exposed, rate: exposed ? round((s.deaths / exposed) * 100, 10) : null, value: s.value, causes });
+  }
+  species.sort((a, b) => b.value - a.value || b.deaths - a.deaths);
+  const items = new Map();
+  for (const m of rowsOf(d, 'stock_movements', farmId).filter((x) => x.type === 'loss' && inPeriod(x))) {
+    const item = d.byId.items?.get(m.item_id);
+    if (!item) continue;
+    if (!items.has(item.id)) items.set(item.id, { item, n: 0, value: 0 });
+    const it = items.get(item.id);
+    const q = inStockUnit(d, stockUnit(d, item), m);
+    const per = averageCost(d, item);
+    it.n += 1;
+    if (q !== null && per !== null) it.value += Math.round(q * per);
+  }
+  const stock = [...items.values()].sort((a, b) => b.value - a.value);
+  return {
+    species,
+    stock,
+    deaths: species.reduce((n, s) => n + s.deaths, 0),
+    value: species.reduce((n, s) => n + s.value, 0) + stock.reduce((n, s) => n + s.value, 0),
+  };
+}
+// "Newcastle 4, Serpent 2, sans cause 1"
+export const causesText = (causes, t) => causes.map((c) => `${c.name ?? t('loss.noCause')} ${c.n}`).join(', ');
+// "Poulet de chair : 6 mort(s) (1,2 %) : Newcastle 4, Serpent 2, valeur 9 000 F"
+export const lossLine = (x, t) =>
+  t('report.lossLine', { name: x.species.name, n: fmtNumber(x.deaths), pct: x.rate === null ? '–' : fmtNumber(x.rate), causes: causesText(x.causes, t), value: fmtMoney(x.value) });
+
 // ---------- the alerts ----------
 
 // Everything that needs the owner's eye, as { level, text, href } lines.
@@ -507,6 +596,13 @@ export function weeklyReport(d, farm, day, t) {
   const vials = doseChecks(d, farm.id, from, day).filter((c) => c.lost > 0);
   const vialLines = vials.length ? [t('report.vialsLost', { n: vials.length, list: vials.map((c) => `${c.item.name} ${fmtNumber(c.lost)}`).join(', ') })] : [];
   S(t('report.s.herd'), [...herd, ...ready, ...late, ...vialLines]);
+  // What died or was lost this week: why, and what it had already cost.
+  const loss = lossSummary(d, farm.id, from, day);
+  S(t('report.s.losses'), [
+    ...loss.species.map((x) => lossLine(x, t)),
+    ...loss.stock.map((x) => t('report.stockLossLine', { item: x.item.name, n: x.n, value: fmtMoney(x.value) })),
+    ...(loss.value ? [t('report.lossTotal', { n: fmtMoney(loss.value) })] : []),
+  ]);
   // Site by site, when the farm has more than one site with animals.
   const bySite = housingReport(d, farm.id, from, day).sites.filter((x) => x.site && (x.totals.heads || x.totals.deaths || x.totals.eggs));
   if (bySite.length > 1)
