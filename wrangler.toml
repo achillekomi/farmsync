@@ -12,11 +12,12 @@ preview_urls = false
 routes = [
   { pattern = "sepopo.efermes.com", custom_domain = true },
   { pattern = "pama.efermes.com", custom_domain = true },
+  { pattern = "coco.efermes.com", custom_domain = true },
 ]
 
 # The app's displayed name on each farm address (icon, tab); others show "FarmSync".
 [vars]
-APP_NAMES = { "sepopo.efermes.com" = "SEPOPO Farm", "pama.efermes.com" = "Ferme PAMÂ" }
+APP_NAMES = { "sepopo.efermes.com" = "SEPOPO Farm", "pama.efermes.com" = "Ferme PAMÂ", "coco.efermes.com" = "HANCHIA COCO & Associés" }
 # The farm each farm address is limited to (its id in D1, table farms): there, everyone,
 # admins included, sees and changes only that farm (src/auth.js farmOfHost). The
 # workers.dev address keeps every farm of the person, e.g. to create a new farm.

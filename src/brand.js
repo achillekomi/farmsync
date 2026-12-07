@@ -27,7 +27,8 @@ export async function brandedAsset(req, env, url) {
   if (url.pathname === '/manifest.webmanifest') {
     const m = await res.json();
     m.name = name;
-    m.short_name = name.length > 12 ? name.replace(/\s+/g, '') .slice(0, 12) : name;
+    // Home-screen label: at most 12 characters, without spaces nor a cut-off "&" at the end.
+    m.short_name = name.length > 12 ? name.replace(/\s+/g, '').slice(0, 12).replace(/[^\p{L}\p{N}]+$/u, '') : name;
     const headers = new Headers(res.headers);
     headers.delete('content-length');
     headers.delete('etag');
