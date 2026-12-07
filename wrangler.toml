@@ -23,7 +23,7 @@ APP_NAMES = { "sepopo.efermes.com" = "SEPOPO Farm", "pama.efermes.com" = "Ferme 
 # workers.dev address keeps every farm of the person, e.g. to create a new farm.
 # `wrangler dev` gives every request the first route's host: `npm run dev` and the end-to-end
 # tests empty this map (--var FARM_HOSTS:{}).
-FARM_HOSTS = { "sepopo.efermes.com" = "29231104-73a1-48c5-b220-ea4d22097099", "pama.efermes.com" = "8c287dc1-72b2-4808-b63f-9b4456004a83" }
+FARM_HOSTS = { "sepopo.efermes.com" = "29231104-73a1-48c5-b220-ea4d22097099", "pama.efermes.com" = "8c287dc1-72b2-4808-b63f-9b4456004a83", "coco.efermes.com" = "c9b44008-27a3-475f-a36e-5c8a42bb5801" }
 
 # Copies shared/ (the table registry and field rules) into public/shared/ so the
 # phone loads the very same files as the Worker. Runs before `wrangler dev` and `wrangler deploy`.
