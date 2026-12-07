@@ -9,6 +9,7 @@ describe('App name per address', () => {
     expect(appName(env, 'SEPOPO.efermes.com')).toBe('SEPOPO Farm');
     expect(appName(env, 'pama.efermes.com')).toBe('Ferme PAMÂ');
     expect(appName(env, 'coco.efermes.com')).toBe('HANCHIA COCO & Associés');
+    expect(appName(env, 'erma.efermes.com')).toBe('ERMA Ferme');
     expect(appName(env, 'farmsync.achille2000.workers.dev')).toBe('FarmSync');
     expect(appName({}, 'sepopo.efermes.com')).toBe('FarmSync');
     expect(appName({ APP_NAMES: 'not json' }, 'x')).toBe('FarmSync');
@@ -28,6 +29,9 @@ describe('App name per address', () => {
     expect(coco.short_name).toBe('HANCHIACOCO');
     const cocoPage = await (await exports.default.fetch('https://coco.efermes.com/')).text();
     expect(cocoPage).toContain('<title>HANCHIA COCO &amp; Associés</title>');
+    const erma = await (await exports.default.fetch('https://erma.efermes.com/manifest.webmanifest')).json();
+    expect(erma.name).toBe('ERMA Ferme');
+    expect(erma.short_name).toBe('ERMA Ferme');
     const other = await (await exports.default.fetch('https://farm.test/')).text();
     expect(other).toContain('<title>FarmSync</title>');
   });
