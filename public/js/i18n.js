@@ -131,6 +131,8 @@ const fr = {
   'farms.location': 'Lieu',
   'farms.locationHint': 'Village, région',
   'farms.language': 'Langue par défaut',
+  'farms.country': 'Pays',
+  'farms.countryHint': 'Au Cameroun, la ferme reçoit MTN Mobile Money et Orange Money, les mois de semis de la zone forestière et les cultures du Sud (macabo, plantain, cacao…).',
   'farms.emptyTitle': 'Pas encore de ferme',
   'farms.emptyText': 'Ajoutez les fermes sur lesquelles vos équipes travaillent.',
 
@@ -356,6 +358,8 @@ const en = {
   'farms.location': 'Location',
   'farms.locationHint': 'Village, region',
   'farms.language': 'Default language',
+  'farms.country': 'Country',
+  'farms.countryHint': 'In Cameroon, the farm gets MTN Mobile Money and Orange Money, the sowing months of the forest zone and the crops of the South (cocoyam, plantain, cocoa…).',
   'farms.emptyTitle': 'No farms yet',
   'farms.emptyText': 'Add the farms your teams work on.',
   'account.language': 'Language',
