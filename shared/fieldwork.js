@@ -7,6 +7,7 @@
 import { addDays, daysBetween } from './livestock.js';
 import { toKg } from './stock.js';
 import { dueDates } from './money.js';
+import { attendanceCost } from './worktasks.js';
 
 const rowsOf = (d, table, farmId) => (d.rows[table] || []).filter((r) => r.farm_id === farmId);
 const round = (n, p = 100) => Math.round(n * p) / p;
@@ -272,16 +273,18 @@ export function daysSincePumping(d, farm, day) {
 export function workerState(d, worker, day) {
   const days = (d.rows.attendance || []).filter((a) => a.worker_id === worker.id && a.date <= day);
   const daysWorked = days.reduce((n, a) => n + (a.days || 0), 0);
-  const attendanceCost = Math.round(daysWorked * (worker.daily_rate || 0));
+  // Days on a task count once the owner has approved it (shared/worktasks.js).
+  const waiting = days.filter((a) => a.task_id && !d.byId.work_tasks?.get(a.task_id)?.review).reduce((n, a) => n + (a.days || 0), 0);
+  const labourCost = days.reduce((n, a) => n + attendanceCost(d, a, worker), 0);
   const charges = (d.rows.fixed_charges || []).filter((c) => c.worker_id === worker.id);
   const chargeIds = new Set(charges.map((c) => c.id));
   const monthlyDue = charges.reduce((n, c) => n + dueDates(c, day).length * c.amount_per_month, 0);
   const payments = (d.rows.payments || []).filter((p) => p.worker_id === worker.id && p.date <= day);
   const viaCharges = [...(d.rows.cash_entries || []), ...(d.rows.owner_expenses || [])].filter((r) => chargeIds.has(r.fixed_charge_id) && r.date <= day && (!r.direction || r.direction === 'out'));
   const paid = [...payments, ...viaCharges].reduce((n, p) => n + p.amount, 0);
-  const due = (worker.opening_amount_due || 0) + attendanceCost + monthlyDue;
+  const due = (worker.opening_amount_due || 0) + labourCost + monthlyDue;
   const lastDay = days.map((a) => a.date).sort().pop() || null;
-  return { daysWorked, attendanceCost, monthlyDue, hasCharges: charges.length > 0, paid, due, left: due - paid, lastDay, payments };
+  return { daysWorked, waiting, attendanceCost: labourCost, monthlyDue, hasCharges: charges.length > 0, paid, due, left: due - paid, lastDay, payments };
 }
 
 // Attendance of a day on a farm, for the "who worked today" list.
@@ -295,7 +298,7 @@ export function labourByActivity(d, farmId, from, to) {
     const key = a.species_id ? `species:${a.species_id}` : a.crop_id ? `crop:${a.crop_id}` : 'general';
     const cur = out.get(key) || { days: 0, cost: 0 };
     cur.days += a.days || 0;
-    cur.cost += Math.round((a.days || 0) * (w?.daily_rate || 0));
+    cur.cost += attendanceCost(d, a, w);
     out.set(key, cur);
   }
   return out;

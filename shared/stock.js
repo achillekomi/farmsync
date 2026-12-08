@@ -156,11 +156,36 @@ export const movementsOf = (d, itemId) =>
 // The level of an item on `day` (or today), in its stock unit, with the counts and how
 // far each was from the computed level. Movements in a unit that can't be converted are
 // left out and counted in `skipped`.
+// The stock is also kept as lots, oldest first: { store, date, qty } (store: the plot
+// of kind 'store' it is in, null when none was said). What leaves a store comes out of
+// its oldest lots; what leaves without a store, out of the oldest lots anywhere. A
+// transfer moves lots (with their date) to another store; a count of one store only
+// corrects that store.
 export function stockLevel(d, item, day = null) {
   const su = stockUnit(d, item);
   let level = 0;
   let skipped = 0;
   const counts = [];
+  const lots = [];
+  const inStore = (store) => lots.filter((l) => l.store === store).reduce((n, l) => n + l.qty, 0);
+  // Takes q out of a store's (or any store's) oldest lots; returns the pieces taken.
+  const take = (store, q, date) => {
+    const out = [];
+    let left = q;
+    for (const l of lots) {
+      if (left <= 1e-9) break;
+      if ((store !== undefined && l.store !== store) || l.qty <= 0) continue;
+      const n = Math.min(l.qty, left);
+      l.qty -= n;
+      left -= n;
+      out.push({ date: l.date, qty: n });
+    }
+    if (left > 1e-9) {
+      lots.push({ store: store ?? null, date, qty: -left });
+      out.push({ date, qty: left });
+    }
+    return out;
+  };
   for (const m of movementsOf(d, item.id)) {
     if (day && m.date > day) break;
     const q = inStockUnit(d, su, m);
@@ -168,17 +193,31 @@ export function stockLevel(d, item, day = null) {
       skipped++;
       continue;
     }
-    if (ADD.includes(m.type)) level += q;
-    else if (REMOVE.includes(m.type)) level -= q;
-    else if (m.type === 'count') {
-      const gap = q - level;
-      counts.push({ movement: m, before: round(level), counted: q, gap: round(gap), pct: level > 0 ? Math.round((gap / level) * 100) : null, alert: level > 0 ? Math.abs(gap / level) > COUNT_GAP : q > 0 && gap !== 0 });
-      level = q;
+    const store = m.store_id || null;
+    if (ADD.includes(m.type)) {
+      level += q;
+      lots.push({ store, date: m.date, qty: q });
+    } else if (REMOVE.includes(m.type)) {
+      level -= q;
+      take(m.store_id ? store : undefined, q, m.date);
+    } else if (m.type === 'transfer') {
+      for (const p of take(store, q, m.date)) lots.push({ store: m.to_store_id || null, date: p.date, qty: p.qty });
+      lots.sort((a, b) => a.date.localeCompare(b.date));
+    } else if (m.type === 'count') {
+      const before = m.store_id ? inStore(store) : level;
+      const gap = q - before;
+      counts.push({ movement: m, store, before: round(before), counted: q, gap: round(gap), pct: before > 0 ? Math.round((gap / before) * 100) : null, alert: before > 0 ? Math.abs(gap / before) > COUNT_GAP : q > 0 && gap !== 0 });
+      if (gap < 0) take(m.store_id ? store : undefined, -gap, m.date);
+      else if (gap > 0) lots.push({ store, date: m.date, qty: gap });
+      level += gap;
     }
   }
   const usual = su.kg && su.perUsual ? round(level / su.perUsual) : round(level);
   const low = item.stock_alert_threshold != null && usual <= item.stock_alert_threshold;
-  return { level: round(level), unit: su, usual, low, counts, skipped };
+  const live = lots.filter((l) => Math.abs(l.qty) > 1e-6).map((l) => ({ ...l, qty: round(l.qty) }));
+  const stores = new Map();
+  for (const l of live) stores.set(l.store, round((stores.get(l.store) || 0) + l.qty));
+  return { level: round(level), unit: su, usual, low, counts, skipped, lots: live, stores };
 }
 
 // Average cost of one stock unit (kg or usual unit), from the entries with a cost;

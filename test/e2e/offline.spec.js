@@ -92,7 +92,7 @@ const arrived = addDays(todayIso, -9); // broilers 1 day old on arrival: 10 days
 const local = (page, fn, arg) => page.evaluate(fn, arg);
 
 test('phones offline and online: nothing is lost, errors get reported and corrected', async ({ browser }) => {
-  test.setTimeout(300000);
+  test.setTimeout(480000);
   const errors = [];
   const A = await browser.newContext();
   const B = await browser.newContext();
@@ -1076,6 +1076,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(sheet(b).locator('select[name=item_id] option:checked')).toHaveText('Maïs grain');
   await expect(sheet(b).locator('select[name=unit_id] option:checked')).toHaveText('bassine');
   await sheet(b).locator('input[name=quantity]').fill('6');
+  await sheet(b).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'bassines.bmp')); // the harvest's photo
   await confirm();
   await expect(b.locator('[data-harvested]')).toHaveText('120 kg'); // 6 basins of 20 kg
   await expect(b.locator('.content')).not.toContainText('La date de première récolte est passée');
@@ -1403,6 +1404,191 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await search.press('Enter');
   await expect(b.locator('#title')).toHaveText('Élevage');
   await expect(b.locator('#toast')).toContainText('Ensuite : Ajouter un événement › Vaccin');
+
+  // ---------- day labourers' task: photos with the phone's position, paid after the owner's approval ----------
+  await b.clock.setSystemTime(new Date()); // the phone's date put right again
+  await B.grantPermissions(['geolocation']);
+  await B.setGeolocation({ latitude: 6.5372, longitude: 1.2135 }); // on the farm
+  await B.setOffline(true);
+  await tab(b, 'Aujourd’hui');
+  await b.locator('[data-work^="tasks:"]').click();
+  await expect(b.locator('#title')).toHaveText('Tâches des journaliers');
+  await b.locator('[data-new]').click();
+  await sheet(b).locator('input[name=title]').fill('Sarcler la parcelle B');
+  await sheet(b).locator('select[name=cycle_id]').selectOption({ label: `MAIS-${todayIso.slice(0, 4)}-1` }); // the maize field: its crop goes with it
+  await sheet(b).locator('input[name=quantity]').fill('2000');
+  await sheet(b).locator('input[name=unit]').fill('m²');
+  await sheet(b).locator('input[name=price]').fill('12000');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b)).toContainText('Prenez la photo avant de commencer');
+  await sheet(b).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'avant.bmp'));
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('#title')).toHaveText('Sarcler la parcelle B');
+  await expect(b.locator('.content')).toContainText('En cours');
+  await b.getByRole('button', { name: 'Présences sur cette tâche' }).click();
+  await sheet(b).locator('[data-newname]').fill('Afi');
+  await sheet(b).locator('[data-addw]').click();
+  await sheet(b).locator('.row.roll', { hasText: 'Koffi' }).getByRole('button', { name: '½' }).click(); // already ½ day today
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b)).toContainText('Prenez la photo du groupe au travail');
+  await sheet(b).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'groupe.bmp'));
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('#toast')).toContainText('2 présence(s) enregistrée(s)');
+  await expect(b.locator('.content')).toContainText('Journaliers (1,5 jour(s))');
+  // The photo after is taken 2.5 km away.
+  await B.setGeolocation({ latitude: 6.56, longitude: 1.2135 });
+  await b.getByRole('button', { name: 'Tâche finie : photo après' }).click();
+  await sheet(b).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'apres.bmp'));
+  await sheet(b).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(b.locator('.content')).toContainText('en attente de la validation du propriétaire');
+  await shot(b, '41-manager-task');
+  await B.setOffline(false);
+  await synced(b);
+  await tab(b, 'Compte');
+  await expect(b.locator('.content')).not.toContainText('Changements refusés');
+
+  await syncNow(c);
+  await c.evaluate(() => (location.hash = '#/control'));
+  await expect(c.locator('[data-tasks]')).toContainText('Sarcler la parcelle B');
+  await c.locator('[data-tasks] .row').first().click();
+  await expect(c.locator('#title')).toHaveText('Sarcler la parcelle B');
+  await expect(c.locator('[data-flags]')).toContainText('Photo après : prise à 2');
+  await expect(c.locator('[data-flags]')).toContainText('Photos avant et après prises à');
+  await expect(c.locator('.content')).toContainText(/\d+ m de la ferme/);
+  await shot(c, '42-owner-task-review');
+  await c.getByRole('button', { name: 'Valider' }).click();
+  await sheet(c).getByRole('button', { name: 'Valider' }).click();
+  await expect(c.locator('.content')).toContainText('Tâche validée par le propriétaire');
+  // The agreed 12 000 F is shared by days: Afi 1 day = 8 000 F, Koffi ½ day = 4 000 F.
+  await c.locator('.row', { hasText: 'Afi' }).getByRole('button', { name: 'Payer' }).click();
+  await expect(sheet(c).locator('input[name=amount]')).toHaveValue('8 000');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('.row', { hasText: 'Afi' })).toContainText('Payé');
+  await expect(c.locator('.row', { hasText: 'Koffi' })).toContainText('reste 4 000 F');
+  await shot(c, '43-owner-task-approved');
+  await synced(c);
+  // The field's page counts its labour: 12 000 F on 2 500 m² = 48 000 F per hectare.
+  await tab(c, 'Cultures');
+  await c.getByText(`MAIS-${todayIso.slice(0, 4)}-1`).first().click();
+  await expect(c.locator('[data-labour]')).toContainText('Sarcler la parcelle B');
+  await expect(c.locator('[data-labour]')).toContainText('48 000 F');
+  await c.locator('[data-labour]').scrollIntoViewIfNeeded();
+  await shot(c, '44-owner-field-labour');
+
+  // ---------- harvests in store: two stores, a harvest with its photo, a transfer, a product that spoils ----------
+  await local(c, async () => {
+    const { openDb, getAll } = await import('/js/db.js');
+    await openDb();
+    location.hash = `#/settings/${(await getAll('farms')).find((f) => f.name === 'SEPOPO Farm').id}/plots`;
+  });
+  await expect(c.locator('#title')).toHaveText('Sites et logements');
+  for (const store of ['Grenier', 'Magasin Lomé']) {
+    await c.getByRole('button', { name: 'Ajouter dans Zone chèvres' }).click();
+    await sheet(c).locator('input[name=name]').fill(store);
+    await sheet(c).locator('select[name=kind]').selectOption('store');
+    await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(c.locator('.content')).toContainText(store);
+  }
+  // Maize grain keeps one day here (to see the alert).
+  await local(c, async () => {
+    const { openDb, getAll } = await import('/js/db.js');
+    const { mutate } = await import('/js/sync.js');
+    await openDb();
+    const grain = (await getAll('items')).find((i) => i.name === 'Maïs grain');
+    await mutate('items', grain.id, { keeps_days: 1 });
+  });
+  await synced(c);
+  await syncNow(b);
+  await tab(b, 'Cultures');
+  await b.getByText(`MAIS-${todayIso.slice(0, 4)}-1`).first().click();
+  await b.getByRole('button', { name: 'Récolte' }).click();
+  await sheet(b).locator('input[name=quantity]').fill('2');
+  await sheet(b).locator('select[name=store_id]').selectOption({ label: 'Grenier' });
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b)).toContainText('Prenez la photo de la récolte');
+  await sheet(b).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'tas.bmp'));
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('#toast')).toContainText('Récolte');
+  await tab(b, 'Stock');
+  await b.locator('.item', { hasText: 'Maïs grain' }).click();
+  await b.locator('[data-add]').click();
+  await sheet(b).getByRole('button', { name: 'Transfert entre magasins' }).click();
+  await sheet(b).locator('input[name=quantity]').fill('1');
+  await sheet(b).locator('select[name=store_id]').selectOption({ label: 'Grenier' });
+  await sheet(b).locator('select[name=to_store_id]').selectOption({ label: 'Magasin Lomé' });
+  await sheet(b).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'sac.bmp'));
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('[data-stores]')).toContainText('Grenier');
+  await expect(b.locator('[data-stores]')).toContainText(/Magasin Lomé.*20 kg/);
+  await expect(b.locator('[data-stores]')).toContainText('Les plus anciens se gardent jusqu’au');
+  await b.locator('[data-stores]').scrollIntoViewIfNeeded();
+  await shot(b, '45-manager-stock-by-store');
+  await tab(b, 'Aujourd’hui');
+  await expect(b.locator('[data-spoil]').first()).toContainText('Maïs grain');
+  await b.evaluate(() => document.querySelector('[data-spoil]')?.scrollIntoView({ block: 'center' }));
+  await shot(b, '46-manager-spoil-alert');
+  await synced(b);
+  // The owner sees the harvest photographed 2.5 km away in the Saturday control.
+  await syncNow(c);
+  await c.evaluate(() => (location.hash = '#/control'));
+  await expect(c.locator('[data-harvest-control]')).toContainText('photo de la récolte prise à');
+  await c.evaluate(() => document.querySelector('[data-harvest-control]')?.scrollIntoView({ block: 'center' }));
+  await shot(c, '47-owner-harvest-control');
+
+  // ---------- sale prices: the owner's reference, a market price, a sale under it with its reason ----------
+  await tab(c, 'Stock');
+  await c.locator('.item', { hasText: 'Maïs grain' }).click();
+  await expect(c.locator('[data-prices]')).toContainText('4 000 F'); // the product's own reference
+  await c.getByRole('button', { name: 'Fixer un prix de référence' }).click();
+  await expect(sheet(c).locator('select[name=unit_id] option:checked')).toHaveText('bassine');
+  await sheet(c).locator('input[name=price]').fill('5000');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('#toast')).toContainText('Prix de référence enregistré');
+  await expect(c.locator('[data-prices]')).toContainText('5 000 F');
+  await expect(c.locator('[data-prices]')).toContainText('Fixé par le propriétaire');
+  await c.getByRole('button', { name: 'Noter un prix du marché' }).click();
+  await sheet(c).locator('input[name=price]').fill('6000');
+  await sheet(c).locator('input[name=place]').fill('Badja');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('#toast')).toContainText('Prix du marché noté');
+  await expect(c.locator('[data-curve]')).toContainText('6 000 F');
+  await expect(c.locator('#toast.show')).toHaveCount(0, { timeout: 6000 });
+  await c.evaluate(() => document.querySelector('[data-prices]')?.scrollIntoView({ block: 'start' }));
+  await shot(c, '48-owner-item-prices');
+  await synced(c);
+
+  await syncNow(b);
+  await tab(b, 'Ma caisse');
+  await b.locator('[data-tile=sale]').click();
+  await sheet(b).locator('select[name=item_id]').selectOption({ label: 'Maïs grain' });
+  await expect(sheet(b).locator('input[name=unit_price]')).toHaveValue('5 000');
+  await expect(sheet(b).locator('[data-ref]')).toHaveText('Prix de référence : 5 000 F');
+  await expect(sheet(b).locator('textarea[name=low_price_reason], input[name=low_price_reason]')).toBeHidden();
+  await sheet(b).locator('input[name=quantity]').fill('1');
+  await sheet(b).locator('input[name=unit_price]').fill('4000');
+  await expect(sheet(b).locator('[data-ref]')).toContainText('20 % en dessous');
+  await sheet(b).locator('select[name=store_id]').selectOption({ label: 'Grenier' });
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b).locator('.form-error')).toHaveText('Prix sous la référence (5 000 F) : dites pourquoi');
+  await sheet(b).locator('[name=low_price_reason]').fill('Maïs un peu mouillé');
+  await sheet(b).locator('[name=low_price_reason]').scrollIntoViewIfNeeded();
+  await shot(b, '49-manager-sale-under-price');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('#toast')).toContainText('Vente enregistrée');
+  await synced(b);
+
+  // The owner sees it, with the reason, in the Saturday control.
+  await syncNow(c);
+  await c.evaluate(() => (location.hash = '#/control'));
+  await expect(c.locator('[data-low-prices]')).toContainText('Maïs grain vendu 4 000 F au lieu de 5 000 F (-20 %)');
+  await expect(c.locator('[data-low-prices]')).toContainText('Raison : Maïs un peu mouillé');
+  await c.evaluate(() => document.querySelector('[data-low-prices]')?.scrollIntoView({ block: 'center' }));
+  await shot(c, '50-owner-sales-under-price');
 
   expect(errors).toEqual([]);
   await A.close();

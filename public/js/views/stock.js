@@ -1,6 +1,7 @@
 // The "Stock" tab: every product with its level (computed from the movements), an item's
 // movements, adding a movement, and feed made on the farm. The owner's count gaps and
 // feed control live on the Saturday control screen (control.js).
+import { pricesHtml, wirePrices } from './prices.js';
 import { $, $$, esc, icon } from '../ui/dom.js';
 import { setChrome } from '../ui/shell.js';
 import { openSheet, pickSheet } from '../ui/sheet.js';
@@ -23,10 +24,11 @@ import { reportsBlockHtml, wireReports } from './reports.js';
 import { ui } from './animals.js';
 import { tripItem, tripSheet, tripsHtml } from './trips.js';
 import { lotsInStock, EXPIRY_WARN_DAYS } from '../../shared/vet.js';
+import { storesOf, isStore, byStore } from '../../shared/stores.js';
 
 export const stockUi = { all: false };
 // Movement types in the order people think of them.
-const TYPES = ['entry', 'exit', 'loss', 'consumed_or_given', 'count', 'opening_inventory'];
+const TYPES = ['entry', 'exit', 'loss', 'consumed_or_given', 'count', 'opening_inventory', 'transfer'];
 
 const farmsWhere = (d, table, op) => d.farms.filter((f) => can(table, roleOn(f.id), op));
 const shownFarms = (d) => (ui.farm && d.farms.some((f) => f.id === ui.farm) ? d.farms.filter((f) => f.id === ui.farm) : d.farms);
@@ -130,12 +132,23 @@ export function movementSheet(d, farmId, type, itemId = null) {
   const lots = type === 'entry' || type === 'opening_inventory';
   if (lots) fields.push(['lot_number', { hint: t('stock.lotHint') }], ['expiry_date', { max: '9999-12-31' }]);
   if (type === 'entry') fields.push(['supplier_id'], ['account_id', { label: t('stock.paidWith'), hint: t('stock.paidWithHint'), filter: payAccount(farmId) }]);
+  // Stores (magasins, greniers): where it goes in or comes out; a transfer names both.
+  const stores = storesOf(d, farmId);
+  if (stores.length || type === 'transfer') {
+    fields.push(['store_id', { label: t(type === 'transfer' ? 'stores.from' : ['entry', 'opening_inventory'].includes(type) ? 'stores.into' : type === 'count' ? 'stores.counted' : 'stores.outOf'), filter: isStore, required: type === 'transfer', hint: type === 'count' ? t('stores.countHint') : undefined }]);
+    if (type === 'transfer') fields.push(['to_store_id', { label: t('stores.to'), filter: isStore, required: true, hint: stores.length < 2 ? t('stores.needTwo') : undefined }]);
+  }
+  if (type === 'loss') fields.push(['loss_cause']);
   fields.push(['note']);
   // A loss, something consumed or given, or feed or eggs taken out with no batch: no bag
   // and no batch prove it, so the manager photographs it and says why (the owner sees
   // every one in his control; he may skip the photo).
   const side = ['exit', 'loss', 'consumed_or_given'].includes(type);
-  const mustProve = side && !can('stock_movements', roleOn(farmId), 'update');
+  const manager = !can('stock_movements', roleOn(farmId), 'update');
+  const mustProve = side && manager;
+  // A transfer, and a loss of a harvest (weevils, mould…), are photographed too.
+  const proofFor = (item) => isWatched(d, item) || type === 'transfer' || (type === 'loss' && item?.type === 'harvest');
+  const storeProof = (row) => type === 'transfer' || (type === 'loss' && (d.byId.items.get(row.item_id)?.type === 'harvest' || !!row.store_id));
   const held = { file: null };
   const proofLabel = t('stock.proofPhoto');
   newRecord(d, {
@@ -148,8 +161,8 @@ export function movementSheet(d, farmId, type, itemId = null) {
     extra:
       type === 'count'
         ? '<p class="hint" data-level style="margin:-6px 4px 12px"></p>'
-        : side
-          ? proofHtml(proofLabel, t(mustProve ? 'stock.proofHint' : 'stock.proofOptional'), !isWatched(d, item0))
+        : side || type === 'transfer'
+          ? proofHtml(proofLabel, t(manager ? 'stock.proofHint' : 'stock.proofOptional'), !proofFor(item0))
           : '',
     saved: t('stock.saved'),
     prepare: (f, row) => {
@@ -162,7 +175,8 @@ export function movementSheet(d, farmId, type, itemId = null) {
         if (!String(row.note || '').trim()) throw Object.assign(new Error('note'), { code: 'side_note_required' });
         if (!held.file) throw Object.assign(new Error('photo'), { code: 'side_photo_required' });
       }
-      return held.file && isWatched(d, d.byId.items.get(row.item_id)) ? [held.file] : [];
+      if (manager && storeProof(row) && !held.file) throw Object.assign(new Error('photo'), { code: 'side_photo_required' });
+      return held.file && (isWatched(d, d.byId.items.get(row.item_id)) || storeProof(row)) ? [held.file] : [];
     },
     after: async (id, row, files) => {
       if (files?.length) await addPhotos('stock_movements', { id, farm_id: farmId }, files, null);
@@ -177,7 +191,7 @@ export function movementSheet(d, farmId, type, itemId = null) {
         const item = d.byId.items.get(sel.value);
         for (const c of ['lot_number', 'expiry_date']) $(`[name=${c}]`, sh)?.closest('.field')?.classList.toggle('hidden', item?.type !== 'vet_product');
         if (level) level.textContent = item ? t('stock.expected', { level: levelText(d, item, stockLevel(d, item)) }) : '';
-        box?.classList.toggle('hidden', !isWatched(d, item));
+        box?.classList.toggle('hidden', !proofFor(item));
       };
       sel.addEventListener('change', () => {
         const item = d.byId.items.get(sel.value);
@@ -385,6 +399,8 @@ export function itemView(d, id, content) {
     ${tripItem(item) && can('town_trips', role, 'create') ? `<button class="btn block" style="margin-top:10px" data-trip>${icon('share')}${esc(t('trip.newButton'))}</button>` : ''}
     ${tripsHtml(d, item)}
     ${lotsHtml(d, item)}
+    ${storesHtml(d, item)}
+    ${pricesHtml(d, item)}
     ${owner && lv.counts.length ? `<div class="group-title">${esc(t('stock.counts'))}</div><div class="card rows">${lv.counts
       .slice()
       .reverse()
@@ -397,6 +413,7 @@ export function itemView(d, id, content) {
   if (add) add.onclick = () => addChooser(d, id, item.farm_id);
   const trip = $('[data-trip]', content);
   if (trip) trip.onclick = () => tripSheet(d, item);
+  wirePrices(d, item, content);
   $$('[data-move]', content).forEach((b) => (b.onclick = () => openMovement(d, b.dataset.src, b.dataset.move)));
 }
 
@@ -420,6 +437,10 @@ export function movementRow(d, m, { withItem = false } = {}) {
   if (m.source === 'egg_collections') bits.splice(0, 1, t('stock.eggsIn', { n: formatNumber(m.eggs_collected - (m.eggs_broken || 0)) }), t('stock.fromBatch', { name: target || '?' }));
   else if (m.source === 'broods') bits.splice(0, 1, t('stock.eggsSet', { n: formatNumber(m.eggs_set) }), ...(target ? [t('stock.fromBatch', { name: target })] : []));
   else if (target) bits.push(t('stock.for', { name: target }));
+  const storeName = (id) => d.byId.plots.get(id)?.name || '?';
+  if (m.type === 'transfer') bits.push(`${storeName(m.store_id)} → ${storeName(m.to_store_id)}`);
+  else if (m.store_id) bits.push(storeName(m.store_id));
+  if (m.loss_cause) bits.push(t(`enum.${m.loss_cause}`));
   if (m.bag_number) bits.push(t('stock.bagNo', { n: m.bag_number }));
   const photos = photosOf(d, m.id).length;
   if (photos) bits.push(t('stock.photos', { n: photos }));
@@ -431,6 +452,23 @@ export function movementRow(d, m, { withItem = false } = {}) {
   const flag = d.rows.correction_requests.some((r) => r.record_id === m.id && r.status === 'open');
   return `<button class="row" data-move="${esc(m.id)}"${m.source ? ` data-src="${m.source}"` : ''}><span class="label"><b>${esc(t(`enum.${m.type}`))}</b> ${esc(formatDate(m.date))}${flag ? ` ${icon('flag')}` : ''}
     <small>${esc(bits.join(' · '))}</small></span>${d.pending.has(m.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}</button>`;
+}
+
+// What each store holds of a product, and for a product that keeps a few days, the
+// day its oldest lot passes (shared/stores.js).
+function storesHtml(d, item) {
+  const list = byStore(d, item);
+  if (!list.length || (list.length === 1 && !list[0].storeId && !item.keeps_days)) return '';
+  const day = today();
+  const unit = () => (stockUnit(d, item).kg ? 'kg' : unitName(d, item.usual_unit_id));
+  return `<div class="group-title">${esc(t('stores.title'))}</div><div class="card rows" data-stores>${list
+    .map((s) => {
+      const oldest = s.lots[0];
+      const until = item.keeps_days && oldest ? addDays(oldest.date, item.keeps_days) : null;
+      const cls = until && until < day ? 'late' : until && until <= addDays(day, 2) ? 'warn' : '';
+      return `<div class="row"><span class="label">${esc(s.store?.name || t('stores.none'))}${until ? `<small class="${cls}">${esc(t(until < day ? 'stores.spoiledSince' : 'stores.keepsUntil', { date: formatDate(until) }))}</small>` : ''}</span><span class="value">${esc(`${formatNumber(s.qty)} ${unit()}`.trim())}</span></div>`;
+    })
+    .join('')}</div>`;
 }
 
 // A health product's lots still in stock, the earliest expiry first (used first).

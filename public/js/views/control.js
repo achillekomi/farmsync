@@ -7,7 +7,7 @@ import { setChrome } from '../ui/shell.js';
 import { openSheet, closeSheet, pickSheet } from '../ui/sheet.js';
 import { toast } from '../ui/toast.js';
 import { t } from '../i18n.js';
-import { today, formatNumber, formatDate } from '../format.js';
+import { today, formatNumber, formatDate, formatMoney } from '../format.js';
 import { currentUser } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
 import { ENUMS } from '../../shared/tables.js';
@@ -16,7 +16,10 @@ import { feedControl, bagsOf, bagState, handoverPlan, nextBagNumber, BAG_KG } fr
 import { controlFarms, movementSheet, movementDetail, qtyText } from './stock.js';
 import { controlSheet, eventDetail, eggDetail } from './herd.js';
 import { ui } from './animals.js';
-import { entryAlerts } from '../../shared/report.js';
+import { entryAlerts, lowPriceSales } from '../../shared/report.js';
+import { tasksToReview, taskState } from '../../shared/worktasks.js';
+import { spoilAlerts, storeLossAlerts, harvestChecks } from '../../shared/stores.js';
+import { moneyDetail } from './money.js';
 
 // Four weeks back: last Saturday's control and anything left from the ones before.
 const SINCE_DAYS = 28;
@@ -27,6 +30,47 @@ function entriesBlock(d, farm) {
   if (!list.length) return '';
   return `<div class="group-title">${esc(t('control.entries'))}</div>
     <div class="card rows" data-entries>${list.map((a) => `<a class="row" href="${esc(a.href)}"><span class="label">${icon('alert')} ${esc(a.text)}</span>${icon('chev')}</a>`).join('')}</div>`;
+}
+
+// Day labourers' tasks finished and waiting for the owner, each opening the task.
+function tasksBlock(d, farm) {
+  const list = tasksToReview(d, farm.id);
+  if (!list.length) return '';
+  return `<div class="group-title">${esc(t('tasks.toReview'))}</div>
+    <div class="card rows" data-tasks>${list
+      .map((x) => {
+        const n = taskState(d, x).flags.length;
+        return `<a class="row" href="#/task/${esc(x.id)}"><span class="label">${esc(x.title)}<small>${esc(formatDate(x.date))}${n ? ` · ${esc(t('tasks.flagsN', { n }))}` : ''}</small></span>${icon('chev')}</a>`;
+      })
+      .join('')}</div>`;
+}
+
+// Harvests and stores: products about to spoil, losses in a store, harvests without
+// their photo or photographed far away, fields that gave much less than expected.
+function harvestBlock(d, farm, day) {
+  const unit = (a) => (a.unit?.kg ? 'kg' : '');
+  const lines = [
+    ...spoilAlerts(d, farm.id, day).map((a) => [`#/item/${a.item.id}`, t(`stores.${a.code}`, { name: a.item.name, qty: formatNumber(a.qty), unit: unit(a), date: formatDate(a.until) }), a.store?.name || '']),
+    ...storeLossAlerts(d, farm.id, day).map((a) => [`#/item/${a.item.id}`, t('stores.lossLine', { name: a.item.name, qty: formatNumber(a.lost), unit: unit(a), pct: a.pct, store: a.store?.name || '?' }), '']),
+    ...harvestChecks(d, farm.id, addDays(day, -SINCE_DAYS)).map((a) =>
+      a.code === 'low_yield'
+        ? [`#/cycle/${a.cycle.id}`, t('stores.lowYieldLine', { code: a.cycle.code, n: formatNumber(a.perHa, 0), expected: formatNumber(a.expected, 0), pct: a.pct }), '']
+        : [`#/cycle/${a.harvest.cycle_id}`, t(`stores.${a.code}`, { name: d.byId.items.get(a.harvest.item_id)?.name || '?', m: formatNumber(a.m ?? 0, 0) }), formatDate(a.date)]
+    ),
+  ];
+  if (!lines.length) return '';
+  return `<div class="group-title">${esc(t('stores.control'))}</div>
+    <div class="card rows" data-harvest-control>${lines.map(([href, text, sub]) => `<a class="row" href="${esc(href)}"><span class="label">${icon('alert')} ${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${icon('chev')}</a>`).join('')}</div>`;
+}
+
+// Sales well under the reference price, with the manager's reason (shared/prices.js).
+function priceBlock(d, farm, day) {
+  const list = lowPriceSales(d, farm.id, addDays(day, -SINCE_DAYS), day);
+  if (!list.length) return '';
+  return `<div class="group-title">${esc(t('prices.control'))}</div>
+    <div class="card rows" data-low-prices>${list
+      .map((x) => `<button class="row" data-sale="${esc(x.sale.id)}"><span class="label">${icon('alert')} ${esc(t('prices.lowLine', { item: x.item.name, price: formatMoney(x.sale.unit_price), ref: formatMoney(x.ref.price), pct: x.pct }))}<small${x.reason ? '' : ' class="late"'}>${esc(`${formatDate(x.sale.date)} · ${x.reason ? t('prices.why', { reason: x.reason }) : t('prices.noReason')}`)}</small></span>${icon('chev')}</button>`)
+      .join('')}</div>`;
 }
 
 export function controlView(d, content) {
@@ -50,6 +94,9 @@ export function controlView(d, content) {
         </div>
         <div class="group-title">${esc(t('control.toCheck'))}</div>
         ${alerts.length ? `<div class="card rows">${alerts.map((a, i) => alertRow(d, a, `${farm.id}:${i}`)).join('')}</div>` : `<div class="callout">${esc(t('control.nothing'))}</div>`}
+        ${tasksBlock(d, farm)}
+        ${harvestBlock(d, farm, day)}
+        ${priceBlock(d, farm, day)}
         ${entriesBlock(d, farm)}
         <div class="group-title">${esc(t('bags.title'))}</div>
         ${bags.length ? `<div class="card rows">${bags.map((b) => bagRow(d, b)).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('bags.none'))}</p>`}`;
@@ -64,6 +111,7 @@ export function controlView(d, content) {
         openAlert(d, alertsOf[fid][Number(i)]);
       })
   );
+  $$('[data-sale]', content).forEach((b) => (b.onclick = () => moneyDetail(d, 'sales', d.byId.sales.get(b.dataset.sale))));
   $$('[data-bag]', content).forEach((b) => (b.onclick = () => bagSheet(d, d.byId.feed_bags.get(b.dataset.bag))));
   $$('[data-handover]', content).forEach((b) => (b.onclick = () => handoverSheet(d, b.dataset.handover)));
   $$('[data-count]', content).forEach((b) => (b.onclick = () => countChooser(d, b.dataset.count)));

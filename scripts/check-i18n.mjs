@@ -14,7 +14,7 @@ for (const [k, v] of Object.entries(DICTS.fr)) if (!v) errors.push(`fr ${k} is e
 // Labels built from the registry (forms and lists): every catalog column, choice and table.
 const { TABLES, CATALOG_TABLES, ENUMS, LANGS } = await import('../shared/tables.js');
 const has = (k) => k in DICTS.fr;
-const RECORDS = ['batches', 'animals', 'livestock_events', 'control_weighings', 'matings', 'couple_checks', 'egg_collections', 'broods', 'batch_moves', 'stock_movements', 'town_trips', 'feed_batches_made', 'feed_bags', 'sales', 'repayments', 'cash_entries', 'vet_visits', 'owner_expenses', 'fixed_charges', 'investments', 'crop_cycles', 'harvests', 'rainfall', 'soil_tests', 'fuel_log', 'attendance', 'payments'];
+const RECORDS = ['batches', 'animals', 'livestock_events', 'control_weighings', 'matings', 'couple_checks', 'egg_collections', 'broods', 'batch_moves', 'stock_movements', 'town_trips', 'feed_batches_made', 'feed_bags', 'sales', 'repayments', 'cash_entries', 'vet_visits', 'owner_expenses', 'fixed_charges', 'investments', 'crop_cycles', 'harvests', 'rainfall', 'soil_tests', 'fuel_log', 'attendance', 'payments', 'work_tasks', 'market_prices'];
 for (const table of [...CATALOG_TABLES, 'farms', ...RECORDS]) {
   for (const col of Object.keys(TABLES[table].cols))
     if (col !== 'farm_id' && col !== 'timezone' && !has(`col.${table}.${col}`) && !has(`col.${col}`)) errors.push(`no label for ${table}.${col} (col.${col})`);

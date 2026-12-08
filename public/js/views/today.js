@@ -19,6 +19,8 @@ import { rainSheet, harvestSheet } from './crops.js';
 import { pumpingSheet, waterSummary } from './water.js';
 import { attendanceSheet } from './staff.js';
 import { attendanceOn } from '../../shared/fieldwork.js';
+import { taskStatus } from '../../shared/worktasks.js';
+import { spoilAlerts } from '../../shared/stores.js';
 import { alertsOf } from '../../shared/report.js';
 import { boardFarms } from './board.js';
 import { weatherAlerts, weatherText, hasPosition } from '../../shared/weather.js';
@@ -100,6 +102,12 @@ const shownFarms = (d) => (ui.farm && d.farms.some((f) => f.id === ui.farm) ? d.
 const nameOf = (target, row) => (target === 'batches' ? row.code : row.tag);
 const hrefOf = (target, row) => `#/${target === 'batches' ? 'batch' : 'animal'}/${row.id}`;
 
+// Day labourers' tasks under way and waiting for the owner.
+function tasksLine(d, farmId) {
+  const st = d.rows.work_tasks.filter((x) => x.farm_id === farmId && !x.review).map((x) => taskStatus(d, x));
+  return t('today.tasksLine', { open: st.filter((s) => s === 'in_progress').length, review: st.filter((s) => s === 'to_review').length });
+}
+
 // Rain, pumping, the roll call and harvests: one tap from Today, with a line each for
 // the crops, the water and fuel, and the staff.
 function farmWorkHtml(d, farm, day) {
@@ -109,6 +117,7 @@ function farmWorkHtml(d, farm, day) {
     crops && can('rainfall', role, 'create') && ['rain', 'crops.rain', 'cloud'],
     can('fuel_log', role, 'create') && ['pump', 'water.pumping', 'drop'],
     can('attendance', role, 'create') && d.rows.workers.some((w) => w.farm_id === farm.id) && ['roll', 'staff.rollCall', 'people'],
+    can('work_tasks', role, 'create') && ['tasks', 'tasks.title', 'list'],
     crops && can('harvests', role, 'create') && d.rows.crop_cycles.some((c) => c.farm_id === farm.id && c.status === 'in_progress') && ['harvest', 'crops.harvest', 'basket'],
   ].filter(Boolean);
   const cycles = d.rows.crop_cycles.filter((c) => c.farm_id === farm.id && c.status === 'in_progress').length;
@@ -117,6 +126,7 @@ function farmWorkHtml(d, farm, day) {
   const links = [
     crops && can('crop_cycles', role, 'read') && `<a class="row" href="#/crops">${icon('basket')}<span class="label">${esc(t('crops.title'))}<small>${esc(t('today.cyclesOpen', { n: cycles }))}</small></span>${icon('chev')}</a>`,
     can('fuel_log', role, 'read') && `<a class="row" href="#/water">${icon('drop')}<span class="label">${esc(t('water.title'))}<small class="${water.low ? 'late' : ''}">${esc(water.text)}</small></span>${icon('chev')}</a>`,
+    can('work_tasks', role, 'read') && `<a class="row" href="#/tasks">${icon('list')}<span class="label">${esc(t('tasks.title'))}<small>${esc(tasksLine(d, farm.id))}</small></span>${icon('chev')}</a>`,
     can('attendance', role, 'read') && `<a class="row" href="#/staff">${icon('people')}<span class="label">${esc(t('staff.title'))}<small>${esc(t('today.daysToday', { n: formatNumber(present) }))}</small></span>${icon('chev')}</a>`,
   ].filter(Boolean);
   if (!links.length) return '';
@@ -186,6 +196,14 @@ export function todayView(d, content) {
           <span class="status pending">${esc(t('today.toCount'))}</span>${icon('chev')}</button>`
       )
     );
+    // Harvests that keep a few days (plantain…): sell or eat the oldest first.
+    if (can('stock_movements', roleOn(farm.id), 'read'))
+      todo.push(
+        ...spoilAlerts(d, farm.id, day).map(
+          (a) => `<a class="row" href="#/item/${esc(a.item.id)}" data-spoil><span class="label">${esc(t(`stores.${a.code}`, { name: a.item.name, qty: formatNumber(a.qty), unit: a.unit.kg ? 'kg' : '', date: formatDate(a.until) }))}<small>${esc([a.store?.name, t('stores.sellFirst')].filter(Boolean).join(' · '))}</small></span>
+          <span class="status ${a.code === 'spoiled' ? 'refused' : 'pending'}">${esc(t(a.code === 'spoiled' ? 'stores.tagSpoiled' : 'stores.tagSoon'))}</span>${icon('chev')}</a>`
+        )
+      );
     // The owner's Saturday control is counted in the dashboard card; a card of its own
     // only for who has the control without the dashboard.
     const control = controlFarms(d).some((f) => f.id === farm.id) && !boardFarms(d).some((f) => f.id === farm.id) ? feedControl(d, farm.id, addDays(day, -28), day).length : null;
@@ -215,6 +233,7 @@ export function todayView(d, content) {
         if (k === 'rain') rainSheet(d, farmId);
         else if (k === 'pump') pumpingSheet(d, farm);
         else if (k === 'roll') attendanceSheet(d, farmId);
+        else if (k === 'tasks') location.hash = '#/tasks';
         else harvestSheet(d, farmId);
       })
   );
