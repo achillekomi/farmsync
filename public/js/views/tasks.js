@@ -100,6 +100,7 @@ function placeText(d, p, farm) {
 
 function flagText(d, f) {
   const kind = f.kind ? t(`tasks.photo.${f.kind}`) : '';
+  if (f.code === 'harvest_per_day_low') return t('tasks.flag.harvest_per_day_low', { n: formatNumber(f.perDay), usual: formatNumber(f.usual) });
   return t(`tasks.flag.${f.code}`, { kind, m: formatNumber(f.m ?? 0, 0), minutes: f.minutes, pct: f.pct, usual: f.code === 'cost_over_usual' ? formatMoney(Math.round(f.usual)) : formatNumber(f.usual ?? 0, 3) });
 }
 
@@ -126,6 +127,8 @@ export function taskView(d, id, content) {
     owner && st.totalDays && [t('tasks.cost'), formatMoney(st.cost)],
     owner && st.totalDays && task.quantity && [t('tasks.perUnit', { unit: task.unit || '' }), formatMoney(Math.round(st.perUnit.cost))],
     owner && st.usual && [t('tasks.usual', { n: st.usual.n }), formatMoney(Math.round(st.usual.cost))],
+    st.harvest && [t('stores.harvested'), t('stores.harvestedLine', { kg: formatNumber(st.harvest.kg), n: st.harvest.perDay === null ? '—' : formatNumber(st.harvest.perDay) })],
+    st.harvest?.usual && [t('stores.usualPerDay'), t('stores.kgPerDay', { n: formatNumber(st.harvest.usual) })],
     task.note && [t('col.note'), task.note],
   ].filter(Boolean);
   const photoBlock = (kind) => {
@@ -184,7 +187,7 @@ export function taskView(d, id, content) {
 
 // A proof photo in a sheet: the GPS is watched while the sheet is open, and the time
 // and position are taken when the photo is chosen (a late fix is added at saving).
-function proofSlot(sh, kind, held = { file: null, fields: null }) {
+export function proofSlot(sh, kind, held = { file: null, fields: null }) {
   const at = startGps();
   setTimeout(at.stop, GPS_MAX_MS);
   // Before wireProof's own handler, which empties the input.

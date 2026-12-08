@@ -1076,6 +1076,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(sheet(b).locator('select[name=item_id] option:checked')).toHaveText('Maïs grain');
   await expect(sheet(b).locator('select[name=unit_id] option:checked')).toHaveText('bassine');
   await sheet(b).locator('input[name=quantity]').fill('6');
+  await sheet(b).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'bassines.bmp')); // the harvest's photo
   await confirm();
   await expect(b.locator('[data-harvested]')).toHaveText('120 kg'); // 6 basins of 20 kg
   await expect(b.locator('.content')).not.toContainText('La date de première récolte est passée');
@@ -1475,6 +1476,68 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(c.locator('[data-labour]')).toContainText('48 000 F');
   await c.locator('[data-labour]').scrollIntoViewIfNeeded();
   await shot(c, '44-owner-field-labour');
+
+  // ---------- harvests in store: two stores, a harvest with its photo, a transfer, a product that spoils ----------
+  await local(c, async () => {
+    const { openDb, getAll } = await import('/js/db.js');
+    await openDb();
+    location.hash = `#/settings/${(await getAll('farms')).find((f) => f.name === 'SEPOPO Farm').id}/plots`;
+  });
+  await expect(c.locator('#title')).toHaveText('Sites et logements');
+  for (const store of ['Grenier', 'Magasin Lomé']) {
+    await c.getByRole('button', { name: 'Ajouter dans Zone chèvres' }).click();
+    await sheet(c).locator('input[name=name]').fill(store);
+    await sheet(c).locator('select[name=kind]').selectOption('store');
+    await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(c.locator('.content')).toContainText(store);
+  }
+  // Maize grain keeps one day here (to see the alert).
+  await local(c, async () => {
+    const { openDb, getAll } = await import('/js/db.js');
+    const { mutate } = await import('/js/sync.js');
+    await openDb();
+    const grain = (await getAll('items')).find((i) => i.name === 'Maïs grain');
+    await mutate('items', grain.id, { keeps_days: 1 });
+  });
+  await synced(c);
+  await syncNow(b);
+  await tab(b, 'Cultures');
+  await b.getByText(`MAIS-${todayIso.slice(0, 4)}-1`).first().click();
+  await b.getByRole('button', { name: 'Récolte' }).click();
+  await sheet(b).locator('input[name=quantity]').fill('2');
+  await sheet(b).locator('select[name=store_id]').selectOption({ label: 'Grenier' });
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b)).toContainText('Prenez la photo de la récolte');
+  await sheet(b).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'tas.bmp'));
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('#toast')).toContainText('Récolte');
+  await tab(b, 'Stock');
+  await b.locator('.item', { hasText: 'Maïs grain' }).click();
+  await b.locator('[data-add]').click();
+  await sheet(b).getByRole('button', { name: 'Transfert entre magasins' }).click();
+  await sheet(b).locator('input[name=quantity]').fill('1');
+  await sheet(b).locator('select[name=store_id]').selectOption({ label: 'Grenier' });
+  await sheet(b).locator('select[name=to_store_id]').selectOption({ label: 'Magasin Lomé' });
+  await sheet(b).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'sac.bmp'));
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('[data-stores]')).toContainText('Grenier');
+  await expect(b.locator('[data-stores]')).toContainText(/Magasin Lomé.*20 kg/);
+  await expect(b.locator('[data-stores]')).toContainText('Les plus anciens se gardent jusqu’au');
+  await b.locator('[data-stores]').scrollIntoViewIfNeeded();
+  await shot(b, '45-manager-stock-by-store');
+  await tab(b, 'Aujourd’hui');
+  await expect(b.locator('[data-spoil]').first()).toContainText('Maïs grain');
+  await b.evaluate(() => document.querySelector('[data-spoil]')?.scrollIntoView({ block: 'center' }));
+  await shot(b, '46-manager-spoil-alert');
+  await synced(b);
+  // The owner sees the harvest photographed 2.5 km away in the Saturday control.
+  await syncNow(c);
+  await c.evaluate(() => (location.hash = '#/control'));
+  await expect(c.locator('[data-harvest-control]')).toContainText('photo de la récolte prise à');
+  await c.evaluate(() => document.querySelector('[data-harvest-control]')?.scrollIntoView({ block: 'center' }));
+  await shot(c, '47-owner-harvest-control');
 
   expect(errors).toEqual([]);
   await A.close();

@@ -78,7 +78,7 @@ export const ENUMS = {
   species_group: ['poultry', 'small_ruminants', 'pigs', 'rabbits', 'other'],
   tracking: ['batch', 'individual', 'both'],
   // A plot is a field, beds, or a housing (logement) where animals live (HOUSING_KINDS).
-  plot_kind: ['field', 'garden_beds', 'building', 'pen', 'henhouse', 'pigsty', 'sheepfold', 'rabbitry', 'cage'],
+  plot_kind: ['field', 'garden_beds', 'building', 'pen', 'henhouse', 'pigsty', 'sheepfold', 'rabbitry', 'cage', 'store'],
   made_or_bought: ['made', 'bought'],
   worker_role: ['manager', 'worker', 'guard'],
   pay_type: ['daily', 'monthly'],
@@ -92,11 +92,12 @@ export const ENUMS = {
   event_type: ['birth', 'death', 'illness', 'vaccine', 'deworming', 'care', 'weighing', 'purchase', 'culling', 'consumed_or_given', 'headcount'],
   check_result: ['ok', 'refused'],
   // Stock ledger: levels are always computed from these rows (shared/stock.js).
-  stock_type: ['entry', 'exit', 'opening_inventory', 'loss', 'count', 'consumed_or_given'],
+  stock_type: ['entry', 'exit', 'opening_inventory', 'loss', 'count', 'consumed_or_given', 'transfer'],
+  loss_cause: ['weevils', 'mould', 'rats', 'rot', 'theft', 'other_cause'],
   bag_state: ['full', 'opened', 'empty_returned', 'missing'],
   // The two photos of a feed exit: the bag on the scale, then the feeders. A weighing's
   // photos are 'scale' too (one per animal weighed): the server reads the weight on them.
-  photo_kind: ['scale', 'feeders', 'before', 'after', 'group'],
+  photo_kind: ['scale', 'feeders', 'before', 'after', 'group', 'harvest'],
   task_review: ['approved', 'refused'],
   cash_direction: ['in', 'out'],
   investment_type: ['building', 'tools', 'water_energy', 'breeding_animals', 'plantation', 'vehicle', 'other'],
@@ -162,6 +163,8 @@ const record = (cols, extra = {}) => ({
   ...extra,
   required: ['farm_id', ...(extra.required || [])],
 });
+// A store column points to a plot of kind 'store' (magasin, grenier).
+const storeProblem = (plot) => (plot && plot.kind !== 'store' ? { code: 'not_a_store', message: 'Choose a store (magasin, grenier)' } : null);
 // A record is about one batch or one animal, never both.
 const oneTarget = (r) =>
   !r.batch_id === !r.animal_id ? { code: 'one_target', message: 'Choose either a batch or an animal' } : null;
@@ -298,6 +301,8 @@ export const TABLES = {
       dose_per_head: R.num(0, 1000),
       doses_per_vial: R.int(1, 100000),
       use_within_hours: R.int(1, 720),
+      // Harvests: days a product keeps once in store (plantain 7, maize grain 180…).
+      keeps_days: R.int(1, 3650),
     },
     { required: ['name', 'type'], money: ['reference_price'] }
   ),
@@ -318,7 +323,7 @@ export const TABLES = {
   ),
   crops: catalog(
     // crop_type drives the weather advice (shared/crop-advice.js); empty: guessed from the name.
-    { name: name(60), days_to_first_harvest: R.int(0, 2000), harvest_unit_id: ref('units'), irrigated: R.bool(), crop_type: R.enum(ENUMS.crop_type) },
+    { name: name(60), days_to_first_harvest: R.int(0, 2000), harvest_unit_id: ref('units'), irrigated: R.bool(), crop_type: R.enum(ENUMS.crop_type), yield_kg_per_ha: R.num(0, 1000000) },
     { defaults: { irrigated: 0 } }
   ),
   // Sites: zones inside a farm (« Zone volailles », « Site nord »…). Each plot and each
@@ -658,10 +663,15 @@ export const TABLES = {
       gps_lat: R.num(-90, 90),
       gps_lng: R.num(-180, 180),
       gps_accuracy: R.num(0, 1000000),
+      // The store it went into or came out of; a transfer goes to `to_store_id`.
+      store_id: ref('plots'),
+      to_store_id: ref('plots'),
+      loss_cause: R.enum(ENUMS.loss_cause),
       note: R.text(500),
     },
     {
       required: ['date', 'type', 'item_id', 'quantity'],
+      createRefCheck: (r, ref) => storeProblem(ref('store_id')) || storeProblem(ref('to_store_id')),
       money: ['total_cost'],
       serverCols: ['received_at'],
       immutableAfterCreate: ['farm_id', 'feed_batch_id', 'group_id', 'captured_at', 'gps_lat', 'gps_lng', 'gps_accuracy'],
@@ -676,6 +686,9 @@ export const TABLES = {
         if ((r.lot_number || r.expiry_date) && !['entry', 'opening_inventory'].includes(r.type)) return { code: 'expiry_entry_only', message: 'The lot and expiry date go with what comes into the stock' };
         if ((r.batch_id || r.animal_id) && r.type !== 'exit') return { code: 'target_exit_only', message: 'Only an exit goes to a batch or an animal' };
         if (r.type !== 'count' && !(r.quantity > 0)) return { code: 'quantity_required', message: 'Give a quantity above 0' };
+        if (r.type === 'transfer' && (!r.store_id || !r.to_store_id || r.store_id === r.to_store_id)) return { code: 'transfer_stores', message: 'Choose the store it leaves and another store it goes to' };
+        if (r.to_store_id && r.type !== 'transfer') return { code: 'transfer_only', message: 'Only a transfer goes to another store' };
+        if (r.loss_cause && r.type !== 'loss') return { code: 'loss_cause_only', message: 'Only a loss has a cause' };
         return notFuture(r.date);
       },
     }
@@ -974,12 +987,13 @@ export const TABLES = {
 
   // A harvest of a cycle: it comes into stock by itself (shared/stock.js counts it).
   harvests: record(
-    { date: R.date(), cycle_id: ref('crop_cycles'), item_id: ref('items'), quantity: R.num(0.01, 10000000), unit_id: ref('units'), note: R.text(500) },
+    { date: R.date(), cycle_id: ref('crop_cycles'), item_id: ref('items'), quantity: R.num(0.01, 10000000), unit_id: ref('units'), store_id: ref('plots'), task_id: ref('work_tasks'), note: R.text(500) },
     {
       required: ['date', 'cycle_id', 'item_id', 'quantity'],
       parent: { table: 'crop_cycles', col: 'cycle_id', cascade: true },
-      indexes: ['farm_id', 'cycle_id', 'item_id'],
+      indexes: ['farm_id', 'cycle_id', 'item_id', 'task_id'],
       check: (r) => notFuture(r.date),
+      createRefCheck: (r, ref) => storeProblem(ref('store_id')),
     }
   ),
 

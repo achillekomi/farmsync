@@ -18,6 +18,7 @@ import { controlSheet, eventDetail, eggDetail } from './herd.js';
 import { ui } from './animals.js';
 import { entryAlerts } from '../../shared/report.js';
 import { tasksToReview, taskState } from '../../shared/worktasks.js';
+import { spoilAlerts, storeLossAlerts, harvestChecks } from '../../shared/stores.js';
 
 // Four weeks back: last Saturday's control and anything left from the ones before.
 const SINCE_DAYS = 28;
@@ -43,6 +44,24 @@ function tasksBlock(d, farm) {
       .join('')}</div>`;
 }
 
+// Harvests and stores: products about to spoil, losses in a store, harvests without
+// their photo or photographed far away, fields that gave much less than expected.
+function harvestBlock(d, farm, day) {
+  const unit = (a) => (a.unit?.kg ? 'kg' : '');
+  const lines = [
+    ...spoilAlerts(d, farm.id, day).map((a) => [`#/item/${a.item.id}`, t(`stores.${a.code}`, { name: a.item.name, qty: formatNumber(a.qty), unit: unit(a), date: formatDate(a.until) }), a.store?.name || '']),
+    ...storeLossAlerts(d, farm.id, day).map((a) => [`#/item/${a.item.id}`, t('stores.lossLine', { name: a.item.name, qty: formatNumber(a.lost), unit: unit(a), pct: a.pct, store: a.store?.name || '?' }), '']),
+    ...harvestChecks(d, farm.id, addDays(day, -SINCE_DAYS)).map((a) =>
+      a.code === 'low_yield'
+        ? [`#/cycle/${a.cycle.id}`, t('stores.lowYieldLine', { code: a.cycle.code, n: formatNumber(a.perHa, 0), expected: formatNumber(a.expected, 0), pct: a.pct }), '']
+        : [`#/cycle/${a.harvest.cycle_id}`, t(`stores.${a.code}`, { name: d.byId.items.get(a.harvest.item_id)?.name || '?', m: formatNumber(a.m ?? 0, 0) }), formatDate(a.date)]
+    ),
+  ];
+  if (!lines.length) return '';
+  return `<div class="group-title">${esc(t('stores.control'))}</div>
+    <div class="card rows" data-harvest-control>${lines.map(([href, text, sub]) => `<a class="row" href="${esc(href)}"><span class="label">${icon('alert')} ${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${icon('chev')}</a>`).join('')}</div>`;
+}
+
 export function controlView(d, content) {
   setChrome({ title: t('control.screen'), back: true });
   const all = controlFarms(d);
@@ -65,6 +84,7 @@ export function controlView(d, content) {
         <div class="group-title">${esc(t('control.toCheck'))}</div>
         ${alerts.length ? `<div class="card rows">${alerts.map((a, i) => alertRow(d, a, `${farm.id}:${i}`)).join('')}</div>` : `<div class="callout">${esc(t('control.nothing'))}</div>`}
         ${tasksBlock(d, farm)}
+        ${harvestBlock(d, farm, day)}
         ${entriesBlock(d, farm)}
         <div class="group-title">${esc(t('bags.title'))}</div>
         ${bags.length ? `<div class="card rows">${bags.map((b) => bagRow(d, b)).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('bags.none'))}</p>`}`;

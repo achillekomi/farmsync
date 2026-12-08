@@ -20,6 +20,7 @@ import { pumpingSheet, waterSummary } from './water.js';
 import { attendanceSheet } from './staff.js';
 import { attendanceOn } from '../../shared/fieldwork.js';
 import { taskStatus } from '../../shared/worktasks.js';
+import { spoilAlerts } from '../../shared/stores.js';
 import { alertsOf } from '../../shared/report.js';
 import { boardFarms } from './board.js';
 import { weatherAlerts, weatherText, hasPosition } from '../../shared/weather.js';
@@ -195,6 +196,14 @@ export function todayView(d, content) {
           <span class="status pending">${esc(t('today.toCount'))}</span>${icon('chev')}</button>`
       )
     );
+    // Harvests that keep a few days (plantain…): sell or eat the oldest first.
+    if (can('stock_movements', roleOn(farm.id), 'read'))
+      todo.push(
+        ...spoilAlerts(d, farm.id, day).map(
+          (a) => `<a class="row" href="#/item/${esc(a.item.id)}" data-spoil><span class="label">${esc(t(`stores.${a.code}`, { name: a.item.name, qty: formatNumber(a.qty), unit: a.unit.kg ? 'kg' : '', date: formatDate(a.until) }))}<small>${esc([a.store?.name, t('stores.sellFirst')].filter(Boolean).join(' · '))}</small></span>
+          <span class="status ${a.code === 'spoiled' ? 'refused' : 'pending'}">${esc(t(a.code === 'spoiled' ? 'stores.tagSpoiled' : 'stores.tagSoon'))}</span>${icon('chev')}</a>`
+        )
+      );
     // The owner's Saturday control is counted in the dashboard card; a card of its own
     // only for who has the control without the dashboard.
     const control = controlFarms(d).some((f) => f.id === farm.id) && !boardFarms(d).some((f) => f.id === farm.id) ? feedControl(d, farm.id, addDays(day, -28), day).length : null;
