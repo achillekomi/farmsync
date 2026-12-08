@@ -1539,6 +1539,57 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await c.evaluate(() => document.querySelector('[data-harvest-control]')?.scrollIntoView({ block: 'center' }));
   await shot(c, '47-owner-harvest-control');
 
+  // ---------- sale prices: the owner's reference, a market price, a sale under it with its reason ----------
+  await tab(c, 'Stock');
+  await c.locator('.item', { hasText: 'Maïs grain' }).click();
+  await expect(c.locator('[data-prices]')).toContainText('4 000 F'); // the product's own reference
+  await c.getByRole('button', { name: 'Fixer un prix de référence' }).click();
+  await expect(sheet(c).locator('select[name=unit_id] option:checked')).toHaveText('bassine');
+  await sheet(c).locator('input[name=price]').fill('5000');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('#toast')).toContainText('Prix de référence enregistré');
+  await expect(c.locator('[data-prices]')).toContainText('5 000 F');
+  await expect(c.locator('[data-prices]')).toContainText('Fixé par le propriétaire');
+  await c.getByRole('button', { name: 'Noter un prix du marché' }).click();
+  await sheet(c).locator('input[name=price]').fill('6000');
+  await sheet(c).locator('input[name=place]').fill('Badja');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('#toast')).toContainText('Prix du marché noté');
+  await expect(c.locator('[data-curve]')).toContainText('6 000 F');
+  await expect(c.locator('#toast.show')).toHaveCount(0, { timeout: 6000 });
+  await c.evaluate(() => document.querySelector('[data-prices]')?.scrollIntoView({ block: 'start' }));
+  await shot(c, '48-owner-item-prices');
+  await synced(c);
+
+  await syncNow(b);
+  await tab(b, 'Ma caisse');
+  await b.locator('[data-tile=sale]').click();
+  await sheet(b).locator('select[name=item_id]').selectOption({ label: 'Maïs grain' });
+  await expect(sheet(b).locator('input[name=unit_price]')).toHaveValue('5 000');
+  await expect(sheet(b).locator('[data-ref]')).toHaveText('Prix de référence : 5 000 F');
+  await expect(sheet(b).locator('textarea[name=low_price_reason], input[name=low_price_reason]')).toBeHidden();
+  await sheet(b).locator('input[name=quantity]').fill('1');
+  await sheet(b).locator('input[name=unit_price]').fill('4000');
+  await expect(sheet(b).locator('[data-ref]')).toContainText('20 % en dessous');
+  await sheet(b).locator('select[name=store_id]').selectOption({ label: 'Grenier' });
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b).locator('.form-error')).toHaveText('Prix sous la référence (5 000 F) : dites pourquoi');
+  await sheet(b).locator('[name=low_price_reason]').fill('Maïs un peu mouillé');
+  await sheet(b).locator('[name=low_price_reason]').scrollIntoViewIfNeeded();
+  await shot(b, '49-manager-sale-under-price');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('#toast')).toContainText('Vente enregistrée');
+  await synced(b);
+
+  // The owner sees it, with the reason, in the Saturday control.
+  await syncNow(c);
+  await c.evaluate(() => (location.hash = '#/control'));
+  await expect(c.locator('[data-low-prices]')).toContainText('Maïs grain vendu 4 000 F au lieu de 5 000 F (-20 %)');
+  await expect(c.locator('[data-low-prices]')).toContainText('Raison : Maïs un peu mouillé');
+  await c.evaluate(() => document.querySelector('[data-low-prices]')?.scrollIntoView({ block: 'center' }));
+  await shot(c, '50-owner-sales-under-price');
+
   expect(errors).toEqual([]);
   await A.close();
   await B.close();

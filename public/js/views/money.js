@@ -14,6 +14,8 @@ import { mutate, uuid } from '../sync.js';
 import { can, TABLES, CORRECTABLE, ENUMS, USEFUL_LIFE, OWNER_ACCOUNT_KINDS } from '../../shared/tables.js';
 import { headcount, withdrawalUntil } from '../../shared/livestock.js';
 import { tripBalance } from '../../shared/stock.js';
+import { referencePrice, tooLow, gapPct, lowPrice } from '../../shared/prices.js';
+import { storesOf, isStore } from '../../shared/stores.js';
 import { saleAmount, animalPurchases, saleCredit, ownersSale, receivables, balances, managerCash, cashDay, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, ownerAdvances } from '../../shared/money.js';
 import { newRecord, editRecord, detailRows } from '../ui/record.js';
 import { rowName } from '../ui/fields.js';
@@ -374,12 +376,21 @@ export function saleSheet(d, farmId, { batch_id = null, animal_id = null, trip =
   const townPrice = trip ? d.rows.sales.filter((x) => x.trip_id && x.item_id === trip.item_id && x.unit_id === trip.unit_id).sort((a, b) => b.date.localeCompare(a.date) || (b.created_at || 0) - (a.created_at || 0))[0]?.unit_price : null;
   const tripLeft = trip ? tripBalance(d, trip).left : null;
   const headUnit = d.rows.units.find((u) => u.farm_id === farmId && u.kg_equivalent == null && /^t[êe]te$/i.test(u.name))?.id || null;
+  // The reference price of the product in the unit chosen (shared/prices.js): the
+  // owner's price, else the last sales, else the market. Under it, the manager says why.
+  const refOf = (itemId, unitId) => referencePrice(d, itemId, unitId || null, day);
+  const unit0 = target ? headUnit : trip ? trip.unit_id : item?.usual_unit_id || null;
+  const ref0 = item ? refOf(item.id, unit0) : null;
+  // A product sold from the farm can say which store it comes out of.
+  const stores = !target && !trip ? storesOf(d, farmId) : [];
   const fields = [
     ['date', { value: day }],
     ['item_id', { required: true, value: item?.id || null, filter: target ? (i) => i.type === 'animal' : trip ? (i) => i.id === trip.item_id : null }],
     ['quantity', { label: t(target ? 'money.quantityHeadsOrKg' : 'col.quantity'), value: animal ? 1 : null, hint: trip ? t('trip.saleLeft', { n: `${formatNumber(Math.max(0, tripLeft))} ${d.byId.units.get(trip.unit_id)?.name || 'kg'}` }) : undefined }],
-    ['unit_id', { required: true, value: target ? headUnit : trip ? trip.unit_id : null }],
-    ['unit_price', { value: townPrice ?? item?.reference_price ?? null, hint: trip ? t('trip.priceHint') : undefined }],
+    ['unit_id', { required: true, value: unit0 }],
+    ['unit_price', { value: townPrice ?? ref0?.price ?? null, hint: trip ? t('trip.priceHint') : undefined }],
+    ['low_price_reason', { hint: t('prices.reasonHint') }],
+    ...(stores.length ? [['store_id', { label: t('stores.outOf'), filter: isStore }]] : []),
     ...(batch ? [['quantity_heads', { required: true, label: t('money.headsSold'), hint: t('money.headsLeft', { n: formatNumber(headcount(d, batch)) }) }]] : []),
     ['customer_id'],
     ['paid_now', { hint: t('money.paidNowHint') }],
@@ -398,7 +409,7 @@ export function saleSheet(d, farmId, { batch_id = null, animal_id = null, trip =
     fields,
     fixed: batch ? { batch_id } : animal ? { animal_id, quantity_heads: null } : trip ? { trip_id: trip.id, item_id: trip.item_id } : {},
     extra: `<label class="field"><span>${esc(t('money.newCustomer'))} <em class="optional">${esc(t('common.optional'))}</em></span><input class="input" name="new_customer" maxlength="80"></label>
-      <p class="total" data-total></p>${receipt.html}`,
+      <p class="total" data-total></p><p class="hint" data-ref></p>${receipt.html}`,
     saved: t('money.saleSaved'),
     mount: (sh) => {
       const q = $('[name=quantity]', sh);
@@ -415,18 +426,41 @@ export function saleSheet(d, farmId, { batch_id = null, animal_id = null, trip =
         const credit = amount - (parseMoney(paid.value) ?? 0);
         $('[data-total]', sh).innerHTML = amount ? `${esc(t('money.total', { n: formatMoney(amount) }))}${credit > 0 ? ` · <b class="late">${esc(t('money.credit', { n: formatMoney(credit) }))}</b>` : ''}` : '';
       };
+      // The reference under the price, and the reason asked only under it.
+      const itemSel = $('[name=item_id]', sh);
+      const refLine = $('[data-ref]', sh);
+      const reason = $('[name=low_price_reason]', sh).closest('.field');
+      $('.optional', reason)?.remove(); // asked only when needed, then required
+      p.closest('.field').after(refLine);
+      refLine.after(reason);
+      let priceTyped = townPrice != null;
+      const showRef = () => {
+        const ref = refOf(itemSel.value, unit.value);
+        const price = parseMoney(p.value);
+        const low = tooLow(price, ref);
+        refLine.textContent = ref ? `${t(`prices.ref.${ref.source}`, { n: formatMoney(ref.price), k: ref.n })}${low ? ` · ${t('prices.under', { pct: -gapPct(price, ref.price) })}` : ''}` : '';
+        refLine.classList.toggle('late', low);
+        reason.classList.toggle('hidden', !low);
+      };
+      const setPrice = () => {
+        const ref = refOf(itemSel.value, unit.value);
+        if (!priceTyped) p.value = ref ? formatMoney(ref.price).replace(/ F$/, '') : '';
+        showRef();
+        update();
+      };
       paid.addEventListener('input', () => ((touched = true), update()));
       q.addEventListener('input', () => {
         if (heads && unit.value === headUnit) heads.value = q.value;
         update();
       });
-      p.addEventListener('input', update);
-      $('[name=item_id]', sh).addEventListener('change', (e) => {
+      p.addEventListener('input', () => ((priceTyped = !!p.value), showRef(), update()));
+      itemSel.addEventListener('change', (e) => {
         const it = d.byId.items.get(e.target.value);
         if (it?.usual_unit_id) unit.value = it.usual_unit_id;
-        if (it?.reference_price != null) p.value = formatMoney(it.reference_price).replace(/ F$/, '');
-        update();
+        setPrice();
       });
+      unit.addEventListener('change', setPrice);
+      showRef();
       update();
       receipt.mount(sh);
     },
@@ -434,6 +468,9 @@ export function saleSheet(d, farmId, { batch_id = null, animal_id = null, trip =
       const name = (f.new_customer || '').trim();
       newCustomer = name && !row.customer_id ? { id: uuid(), name } : null;
       if (newCustomer) row.customer_id = newCustomer.id;
+      const ref = refOf(row.item_id, row.unit_id);
+      if (!tooLow(row.unit_price, ref)) delete row.low_price_reason;
+      else if (!row.low_price_reason) throw bad('low_price_reason_required', { ref: formatMoney(ref.price) });
       if (batch && row.quantity_heads > headcount(d, batch)) throw bad('more_than_heads', { n: headcount(d, batch) });
       const until = target && withdrawalUntil(d, batch ? 'batches' : 'animals', target, row.date);
       if (until) throw bad('withdrawal_active', { date: formatDate(until) });
@@ -602,6 +639,8 @@ export function moneyDetail(d, table, r) {
   else if (table === 'sales') {
     extra.push([t('money.amount'), formatMoney(saleAmount(r))]);
     if (saleCredit(r)) extra.push([t('money.creditShort'), formatMoney(saleCredit(r))]);
+    const low = lowPrice(d, r);
+    if (low) extra.push([t('prices.refShort'), `${formatMoney(low.ref.price)} (${low.pct} %)`]);
   }
   let action = '';
   // A sale with its amounts: its receipt, for WhatsApp or to print (views/receipt.js).

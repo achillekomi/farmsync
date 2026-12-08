@@ -1,6 +1,7 @@
 // The "Stock" tab: every product with its level (computed from the movements), an item's
 // movements, adding a movement, and feed made on the farm. The owner's count gaps and
 // feed control live on the Saturday control screen (control.js).
+import { pricesHtml, wirePrices } from './prices.js';
 import { $, $$, esc, icon } from '../ui/dom.js';
 import { setChrome } from '../ui/shell.js';
 import { openSheet, pickSheet } from '../ui/sheet.js';
@@ -399,6 +400,7 @@ export function itemView(d, id, content) {
     ${tripsHtml(d, item)}
     ${lotsHtml(d, item)}
     ${storesHtml(d, item)}
+    ${pricesHtml(d, item)}
     ${owner && lv.counts.length ? `<div class="group-title">${esc(t('stock.counts'))}</div><div class="card rows">${lv.counts
       .slice()
       .reverse()
@@ -411,6 +413,7 @@ export function itemView(d, id, content) {
   if (add) add.onclick = () => addChooser(d, id, item.farm_id);
   const trip = $('[data-trip]', content);
   if (trip) trip.onclick = () => tripSheet(d, item);
+  wirePrices(d, item, content);
   $$('[data-move]', content).forEach((b) => (b.onclick = () => openMovement(d, b.dataset.src, b.dataset.move)));
 }
 

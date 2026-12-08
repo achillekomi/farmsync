@@ -33,6 +33,7 @@ const CATALOGS = [
   ['feed_formulas', ['made_or_bought', 'for_whom']],
   ['health_plan', ['age_days', 'repeat_every_days', 'product_id']],
   ['items', ['type', 'usual_unit_id', 'reference_price']],
+  ['item_prices', ['unit_id', 'price']],
   ['units', ['kg_equivalent']],
   ['money_accounts', ['kind', 'opening_balance']],
   ['categories', ['direction']],

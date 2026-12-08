@@ -7,7 +7,7 @@ import { setChrome } from '../ui/shell.js';
 import { openSheet, closeSheet, pickSheet } from '../ui/sheet.js';
 import { toast } from '../ui/toast.js';
 import { t } from '../i18n.js';
-import { today, formatNumber, formatDate } from '../format.js';
+import { today, formatNumber, formatDate, formatMoney } from '../format.js';
 import { currentUser } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
 import { ENUMS } from '../../shared/tables.js';
@@ -16,9 +16,10 @@ import { feedControl, bagsOf, bagState, handoverPlan, nextBagNumber, BAG_KG } fr
 import { controlFarms, movementSheet, movementDetail, qtyText } from './stock.js';
 import { controlSheet, eventDetail, eggDetail } from './herd.js';
 import { ui } from './animals.js';
-import { entryAlerts } from '../../shared/report.js';
+import { entryAlerts, lowPriceSales } from '../../shared/report.js';
 import { tasksToReview, taskState } from '../../shared/worktasks.js';
 import { spoilAlerts, storeLossAlerts, harvestChecks } from '../../shared/stores.js';
+import { moneyDetail } from './money.js';
 
 // Four weeks back: last Saturday's control and anything left from the ones before.
 const SINCE_DAYS = 28;
@@ -62,6 +63,16 @@ function harvestBlock(d, farm, day) {
     <div class="card rows" data-harvest-control>${lines.map(([href, text, sub]) => `<a class="row" href="${esc(href)}"><span class="label">${icon('alert')} ${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${icon('chev')}</a>`).join('')}</div>`;
 }
 
+// Sales well under the reference price, with the manager's reason (shared/prices.js).
+function priceBlock(d, farm, day) {
+  const list = lowPriceSales(d, farm.id, addDays(day, -SINCE_DAYS), day);
+  if (!list.length) return '';
+  return `<div class="group-title">${esc(t('prices.control'))}</div>
+    <div class="card rows" data-low-prices>${list
+      .map((x) => `<button class="row" data-sale="${esc(x.sale.id)}"><span class="label">${icon('alert')} ${esc(t('prices.lowLine', { item: x.item.name, price: formatMoney(x.sale.unit_price), ref: formatMoney(x.ref.price), pct: x.pct }))}<small${x.reason ? '' : ' class="late"'}>${esc(`${formatDate(x.sale.date)} · ${x.reason ? t('prices.why', { reason: x.reason }) : t('prices.noReason')}`)}</small></span>${icon('chev')}</button>`)
+      .join('')}</div>`;
+}
+
 export function controlView(d, content) {
   setChrome({ title: t('control.screen'), back: true });
   const all = controlFarms(d);
@@ -85,6 +96,7 @@ export function controlView(d, content) {
         ${alerts.length ? `<div class="card rows">${alerts.map((a, i) => alertRow(d, a, `${farm.id}:${i}`)).join('')}</div>` : `<div class="callout">${esc(t('control.nothing'))}</div>`}
         ${tasksBlock(d, farm)}
         ${harvestBlock(d, farm, day)}
+        ${priceBlock(d, farm, day)}
         ${entriesBlock(d, farm)}
         <div class="group-title">${esc(t('bags.title'))}</div>
         ${bags.length ? `<div class="card rows">${bags.map((b) => bagRow(d, b)).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('bags.none'))}</p>`}`;
@@ -99,6 +111,7 @@ export function controlView(d, content) {
         openAlert(d, alertsOf[fid][Number(i)]);
       })
   );
+  $$('[data-sale]', content).forEach((b) => (b.onclick = () => moneyDetail(d, 'sales', d.byId.sales.get(b.dataset.sale))));
   $$('[data-bag]', content).forEach((b) => (b.onclick = () => bagSheet(d, d.byId.feed_bags.get(b.dataset.bag))));
   $$('[data-handover]', content).forEach((b) => (b.onclick = () => handoverSheet(d, b.dataset.handover)));
   $$('[data-count]', content).forEach((b) => (b.onclick = () => countChooser(d, b.dataset.count)));

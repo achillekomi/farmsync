@@ -143,6 +143,10 @@ export const fr = {
   'find.w.grind': 'broyeuse moulin mélange plantes',
   'find.e.trip': 'Noter une sortie pour vendre en ville',
   'find.w.trip': 'ville marché lomé transport',
+  'find.e.marketPrice': 'Noter un prix vu au marché',
+  'find.w.marketPrice': 'prix marché cours saison vendre garder',
+  'find.e.refPrice': 'Fixer le prix de référence d’un produit',
+  'find.w.refPrice': 'prix référence vente sous le prix raison',
 
   'find.e.sale': 'Noter une vente',
   'find.w.sale': 'vendre vente client crédit',
@@ -384,6 +388,10 @@ export const en = {
   'find.w.grind': 'grinder mill mix plants',
   'find.e.trip': 'Record a trip to sell in town',
   'find.w.trip': 'town market transport',
+  'find.e.marketPrice': 'Note a price seen at the market',
+  'find.w.marketPrice': 'price market season sell keep',
+  'find.e.refPrice': 'Set the reference price of a product',
+  'find.w.refPrice': 'price reference sale under reason',
 
   'find.e.sale': 'Record a sale',
   'find.w.sale': 'sell sale customer credit',
