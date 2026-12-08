@@ -47,6 +47,7 @@
 // of another; every check uses the role on the row's farm.
 
 import { R } from './validate.js';
+import { TIMEZONES } from './countries.js';
 
 export const ROLES = ['admin', 'owner', 'manager', 'viewer'];
 export const FARM_ROLES = ['owner', 'manager', 'viewer'];
@@ -218,7 +219,8 @@ export const TABLES = {
       // The languages offered on this farm ("fr,ee,en"); empty = all of them. A person
       // chooses among those of their farms (the owner's choice, 06/12/2026).
       languages: R.list(LANGS),
-      timezone: R.enum(['Africa/Lome']),
+      // The farm's country (shared/countries.js): business dates, phone numbers, currency.
+      timezone: R.enum(TIMEZONES),
       area_ha: R.num(0, 100000),
       owner_name: R.text(80),
       manager_name: R.text(80),
@@ -247,6 +249,8 @@ export const TABLES = {
       accountant_emails: R.emails(5),
       module_layers: R.bool(),
       module_crops: R.bool(),
+      // Off for a farm without animals (crops only): the Livestock tab is hidden.
+      module_livestock: R.bool(),
       // What the app brings (shared/roi.js): the "before" figures the owner declares.
       roi_start_date: R.date(),
       roi_tool_cost_year: R.money(),
@@ -257,7 +261,7 @@ export const TABLES = {
       roi_hen_value: R.money(),
     },
     required: ['name'],
-    defaults: { default_language: 'fr', timezone: 'Africa/Lome', module_layers: 0, module_crops: 1 },
+    defaults: { default_language: 'fr', timezone: 'Africa/Lome', module_layers: 0, module_crops: 1, module_livestock: 1 },
     money: ['cash_alert_threshold', 'roi_tool_cost_year', 'roi_hen_value'],
     serverCols: ['is_template'],
     permissions: { admin: 'crud', owner: 'ru', manager: 'r', viewer: 'r' },

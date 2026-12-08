@@ -54,12 +54,12 @@ const PROFILES = {
 
 const GUESS = [
   ['cereal', /\b(mais|riz|sorgho|mil|fonio|ble)\b/],
-  ['legume', /(niebe|haricot|arachide|soja|voandzou|pois)/],
-  ['tuber', /(manioc|igname|patate|taro|macabo|pomme de terre)/],
-  ['tree_crop', /(palmier|teck|anacard|cajou|mangu|agrume|orange|citron|banan|plantain|ananas|papay|cacao|cafe|coco|avocat)/],
+  ['legume', /(niebe|haricot|arachide|soja|voandzou|pois|egusi|pistache)/],
+  ['tuber', /(manioc|igname|patate|taro|macabo|pomme de terre|cocoyam)/],
+  ['tree_crop', /(palmier|teck|anacard|cajou|mangu|agrume|orange|citron|banan|plantain|ananas|papay|cacao|cafe|coco|avocat|hevea|poivre|safou|kola)/],
   [
     'vegetable',
-    /(tomate|piment|poivron|gombo|aubergine|gboma|ademe|amarante|chou|laitue|salade|oignon|ail|carotte|concombre|pasteque|courge|courgette|epinard|crincrin|basilic|persil|celeri|vernonia|legume|feuille|melon)/,
+    /(tomate|piment|poivron|gombo|aubergine|gboma|ademe|amarante|chou|laitue|salade|oignon|ail|carotte|concombre|pasteque|courge|courgette|epinard|crincrin|basilic|persil|celeri|vernonia|ndole|folong|njama|morelle|legume|feuille|melon)/,
   ],
 ];
 const plain = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();

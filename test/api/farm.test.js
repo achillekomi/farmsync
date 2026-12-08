@@ -35,6 +35,44 @@ describe('template farm', () => {
     expect(f).toMatchObject({ tank_count: 3, tank_capacity_l: 1000, cash_alert_threshold: 50000, pump_type: 'generator', is_template: 0, module_layers: 0 });
   });
 
+  it('a farm in Cameroon growing crops only: time zone Africa/Douala, no livestock module', async () => {
+    const a = await admin();
+    const id = uuid();
+    const r = await push(a, [mut('farms', id, { name: "Terre d'Evasion Moundi", timezone: 'Africa/Douala', module_livestock: 0, module_crops: 1 })]);
+    expect(r.body.rejected).toEqual([]);
+    const f = await env.DB.prepare('SELECT * FROM farms WHERE id = ?').bind(id).first();
+    expect(f).toMatchObject({ timezone: 'Africa/Douala', module_livestock: 0, module_crops: 1 });
+    expect(rejectedCode(await push(a, [mut('farms', id, { timezone: 'Europe/Paris' })]))).toBeTruthy();
+    // The farms so far keep their animals.
+    const other = uuid();
+    await push(a, [mut('farms', other, { name: 'Ferme C' })]);
+    expect(await env.DB.prepare('SELECT module_livestock, timezone FROM farms WHERE id = ?').bind(other).first()).toEqual({ module_livestock: 1, timezone: 'Africa/Lome' });
+  });
+
+  it('a farm created in Cameroon gets no Togo accounts, sowing months nor languages', async () => {
+    const a = await admin();
+    const id = uuid();
+    expect((await push(a, [mut('farms', id, { name: "Terre d'Evasion Moundi", location: 'Bertoua', timezone: 'Africa/Douala' })])).body.rejected).toEqual([]);
+    const f = await env.DB.prepare('SELECT * FROM farms WHERE id = ?').bind(id).first();
+    expect(f).toMatchObject({ timezone: 'Africa/Douala', sowing1_from: 3, sowing1_to: 4, sowing2_from: 8, sowing2_to: 9, languages: 'fr,en' });
+    const accounts = (await rowsOf('money_accounts', id)).map((r) => r.name);
+    expect(accounts).toEqual(expect.arrayContaining(['MTN Mobile Money', 'Orange Money', 'Caisse espèces']));
+    expect(accounts.some((n) => /flooz|t-money/i.test(n))).toBe(false);
+    const crops = await rowsOf('crops', id);
+    const units = new Map((await rowsOf('units', id)).map((u) => [u.id, u.name]));
+    const plantain = crops.find((c) => c.name === 'Plantain');
+    expect(plantain).toMatchObject({ crop_type: 'tree_crop' });
+    expect(units.get(plantain.harvest_unit_id)).toBe('régime');
+    expect(crops.some((c) => c.name === 'Macabo') && crops.some((c) => c.name === 'Maïs')).toBe(true);
+    expect(crops.every((c) => !c.id.startsWith('cc-'))).toBe(true);
+    // A farm in Togo keeps the template as it is.
+    const tg = uuid();
+    await push(a, [mut('farms', tg, { name: 'Ferme D' })]);
+    expect((await rowsOf('money_accounts', tg)).map((r) => r.name)).toContain('Flooz');
+    expect((await rowsOf('crops', tg)).some((c) => c.name === 'Macabo')).toBe(false);
+    expect(await env.DB.prepare('SELECT languages FROM farms WHERE id = ?').bind(tg).first()).toEqual({ languages: null });
+  });
+
   it('only admins see the template; nobody can be given access to it; it cannot be deleted', async () => {
     const a = await admin();
     const { owner } = await farmTeam(a);

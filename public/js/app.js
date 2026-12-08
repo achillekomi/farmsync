@@ -14,6 +14,7 @@ import { breedingView } from './views/breeding.js';
 import { broodsView, broodView } from './views/broods.js';
 import { sitesView } from './views/sites.js';
 import { cropFarms } from './views/crops.js';
+import { setFarmCountry } from './format.js';
 import { vetView } from './views/vet.js';
 import { todayView } from './views/today.js';
 import { stockView, itemView } from './views/stock.js';
@@ -81,6 +82,8 @@ async function render(navigated) {
   // The language can come from the farm when the person hasn't chosen one, and must be
   // one their farms offer.
   if (applyLanguage(pickLang(currentUser()?.lang, d.farms))) mount();
+  // Business dates and money in the farms' country (shared/countries.js).
+  setFarmCountry(d.farms);
   const content = $('#content');
   if (!content) return;
   const scroll = content.scrollTop;
@@ -105,6 +108,8 @@ async function render(navigated) {
   shownHash = hash;
   // The Crops tab, only for farms with the crops module.
   document.querySelector('[data-tab=crops]')?.classList.toggle('hidden', !cropFarms(d).length);
+  // The Livestock tab, hidden when every farm of the person grows crops only.
+  document.querySelector('[data-tab=animals]')?.classList.toggle('hidden', d.farms.length > 0 && d.farms.every((f) => f.module_livestock === 0));
   if (m) herdView(d, m[1] === 'batch' ? 'batches' : 'animals', m[2], content);
   else if (hash === '#/breeding') breedingView(d, content);
   else if (hash === '#/broods') broodsView(d, content);

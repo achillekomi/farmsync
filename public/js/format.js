@@ -2,15 +2,25 @@
 // Money is an integer in F CFA; business dates are YYYY-MM-DD in the farm's time zone.
 
 import { t, intlLocale } from './i18n.js';
+import { COUNTRIES, DEFAULT_COUNTRY, countryOf } from '../shared/countries.js';
 
-export const FARM_TZ = 'Africa/Lome';
+// The country of the farms shown (shared/countries.js): their time zone and money
+// symbol, set from the farms at each render (app.js); Togo when they differ or are unknown.
+export let FARM_TZ = COUNTRIES[DEFAULT_COUNTRY].timezone;
+let MONEY_SYMBOL = COUNTRIES[DEFAULT_COUNTRY].currency.symbol;
+export function setFarmCountry(farms) {
+  const countries = [...new Set((farms || []).map(countryOf))];
+  const p = COUNTRIES[countries.length === 1 ? countries[0] : DEFAULT_COUNTRY];
+  FARM_TZ = p.timezone;
+  MONEY_SYMBOL = p.currency.symbol;
+}
 
 // 125000 -> "125 000 F". Integers only: money is never a float.
 export function formatMoney(n) {
   if (n === null || n === undefined || n === '') return '';
   const v = Math.round(Number(n));
   const sign = v < 0 ? '-' : '';
-  return `${sign}${String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} F`;
+  return `${sign}${String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} ${MONEY_SYMBOL}`;
 }
 
 // "125 000", "125000 F", "125.000" -> 125000; null when it isn't a whole amount.
