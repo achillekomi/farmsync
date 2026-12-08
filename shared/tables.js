@@ -306,6 +306,20 @@ export const TABLES = {
     },
     { required: ['name', 'type'], money: ['reference_price'] }
   ),
+  // The owner's reference price of a product in one unit (a bag, a bunch, a kg…): a sale
+  // well under it needs the manager's reason (shared/prices.js). One price per unit.
+  item_prices: catalog(
+    { item_id: ref('items'), unit_id: ref('units'), price: R.money({ min: 1 }) },
+    {
+      required: ['item_id', 'unit_id', 'price'],
+      money: ['price'],
+      indexes: ['farm_id', 'item_id'],
+      siblings: {
+        col: 'farm_id',
+        check: (r, others) => (others.some((o) => o.item_id === r.item_id && o.unit_id === r.unit_id) ? { code: 'price_unit_taken', message: 'This product already has a price in this unit' } : null),
+      },
+    }
+  ),
   species: catalog(
     {
       name: name(60),
@@ -790,6 +804,11 @@ export const TABLES = {
       animal_id: ref('animals'),
       quantity_heads: R.int(1, 1000000),
       trip_id: ref('town_trips'),
+      // The store (magasin, grenier) the product came out of.
+      store_id: ref('plots'),
+      // Why it was sold under the reference price (shared/prices.js): asked by the phone,
+      // shown to the owner in the Saturday control. A sale is never refused for its price.
+      low_price_reason: R.text(300),
       note: R.text(500),
     },
     {
@@ -808,9 +827,18 @@ export const TABLES = {
         if (r.paid_now > amount) return { code: 'paid_more', amount, message: 'Paid now is more than the amount' };
         if (r.paid_now > 0 && !r.account_id) return { code: 'account_required', message: 'Say where the money went' };
         if (r.paid_now < amount && !r.customer_id) return { code: 'customer_required', message: 'A sale on credit needs a customer' };
+        if (r.store_id && (r.batch_id || r.animal_id || r.trip_id)) return { code: 'store_product', message: 'Only a product sold from the farm comes out of a store' };
         return notFuture(r.date);
       },
+      createRefCheck: (r, ref) => storeProblem(ref('store_id')),
     }
+  ),
+
+  // A price seen at the market (approximate): noted by the owner or the manager, it gives
+  // the curve of prices by month and the advice to sell now or keep (shared/prices.js).
+  market_prices: record(
+    { date: R.date(), item_id: ref('items'), unit_id: ref('units'), price: R.money({ min: 1 }), place: R.text(80), note: R.text(300) },
+    { required: ['date', 'item_id', 'unit_id', 'price'], money: ['price'], indexes: ['farm_id', 'item_id'], check: (r) => notFuture(r.date) }
   ),
 
   // A customer pays back (part of) their credit.

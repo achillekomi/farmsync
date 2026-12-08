@@ -80,6 +80,8 @@ export const ENTRIES = [
   ['feedMade', '#/stock', 'nav.stock | stock.add > made.new', 'feed_batches_made+'],
   ['grind', '#/stock', 'nav.stock | stock.add > grind.new', 'feed_batches_made+'],
   ['trip', '#/stock', 'nav.stock > find.step.item | trip.newButton', 'town_trips+'],
+  ['marketPrice', '#/stock', 'nav.stock > find.step.item | prices.noteMarket', 'market_prices+'],
+  ['refPrice', '#/stock', 'nav.stock > find.step.item | prices.setNew', 'item_prices+'],
 
   // Money
   ['sale', '#/money', '@money | money.record > money.tile.sale', 'sales+'],

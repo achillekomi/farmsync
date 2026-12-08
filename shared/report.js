@@ -13,6 +13,7 @@ import { weatherAlerts, weatherText } from './weather.js';
 import { vetUses, visitSpecies, otherPayments, vetDoubles, visitsWithoutPhoto, doseChecks, expiryAlerts, expiredUses } from './vet.js';
 import { wateringAfterRain } from './crop-advice.js';
 import { overCapacity, housingReport, siteShares } from './sites.js';
+import { lowPrice } from './prices.js';
 
 const rowsOf = (d, table, farmId) => (d.rows[table] || []).filter((r) => r.farm_id === farmId);
 const round = (n, p = 100) => Math.round(n * p) / p;
@@ -519,25 +520,23 @@ export function alertsOf(d, farm, day, t) {
   // Animals and products sold well under their reference price this week (the eggs
   // have their own follow-up of sales and prices).
   for (const x of lowPriceSales(d, farm.id, addDays(day, -6), day))
-    add(t('report.a.priceLow', { item: x.item.name, price: fmtMoney(x.sale.unit_price), ref: fmtMoney(x.item.reference_price), pct: x.pct, date: fmtDate(x.sale.date) }), null, 'warn');
+    add(t(x.reason ? 'report.a.priceLowWhy' : 'report.a.priceLow', { item: x.item.name, price: fmtMoney(x.sale.unit_price), ref: fmtMoney(x.ref.price), pct: x.pct, date: fmtDate(x.sale.date), reason: x.reason }), '#/control', 'warn');
   const reports = rowsOf(d, 'correction_requests', farm.id).filter((r) => r.status === 'open').length;
   if (reports) add(t('report.a.reports', { n: reports }), '#/reports', 'warn');
   return out;
 }
 
-// A sale this far under the item's reference price (same unit) is an alert (20 %).
-export const PRICE_GAP = 20;
-// Sales between `from` and `to` under the reference price of their item: the eggs are
-// left out. [{ sale, item, pct (negative) }]
+// Sales between `from` and `to` well under the reference price of their product and unit
+// (shared/prices.js): the eggs are left out (they have their own follow-up).
+// [{ sale, item, pct (negative), ref, reason }]
 export function lowPriceSales(d, farmId, from, to) {
   const eggs = eggItem(d, farmId)?.id;
   const out = [];
   for (const s of rowsOf(d, 'sales', farmId)) {
-    if (s.date < from || s.date > to || s.item_id === eggs || s.unit_price == null) continue;
+    if (s.date < from || s.date > to || s.item_id === eggs) continue;
     const item = d.byId.items.get(s.item_id);
-    if (!item?.reference_price || (s.unit_id || null) !== (item.usual_unit_id || null)) continue;
-    const pct = Math.round(((s.unit_price - item.reference_price) / item.reference_price) * 100);
-    if (pct < -PRICE_GAP) out.push({ sale: s, item, pct });
+    const low = item && lowPrice(d, s);
+    if (low) out.push({ sale: s, item, pct: low.pct, ref: low.ref, reason: s.low_price_reason || null });
   }
   return out.sort((a, b) => b.sale.date.localeCompare(a.sale.date));
 }

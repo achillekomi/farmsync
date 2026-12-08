@@ -19,7 +19,7 @@ export function rowName(d, table, row) {
   const item = (id) => d.byId.items?.get(id)?.name || '?';
   if (table === 'rations') return `${sp(row.species_id)}, ${row.stage}`;
   if (table === 'health_plan') return `${sp(row.species_id)}, ${row.intervention}`;
-  if (table === 'feed_formulas') return item(row.feed_id);
+  if (table === 'feed_formulas' || table === 'item_prices' || table === 'market_prices') return item(row.feed_id || row.item_id);
   if (table === 'batches' || table === 'crop_cycles') return row.code;
   if (table === 'animals') return row.tag;
   if (table === 'work_tasks') return row.title;

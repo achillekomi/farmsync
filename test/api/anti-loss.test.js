@@ -136,9 +136,9 @@ describe('laying sliding slowly', () => {
 });
 
 describe('sale prices', () => {
-  it('an animal sold more than 20 % under its reference price is an alert; eggs are left out', () => {
+  it('an animal sold more than 10 % under its reference price is an alert; eggs are left out', () => {
     const sale = (id, item, price, unit = 'head') => ({ id, farm_id: F, date: '2026-12-02', item_id: item, quantity: 10, unit_id: unit, unit_price: price, paid_now: 0 });
-    const d = data({ sales: [sale('low', 'hen', 2000), sale('ok', 'hen', 2500), sale('eggs', 'eggs', 100, 'tray'), sale('other', 'hen', 100, 'tray')] });
+    const d = data({ sales: [sale('low', 'hen', 2000), sale('ok', 'hen', 2800), sale('eggs', 'eggs', 100, 'tray'), sale('other', 'hen', 100, 'tray')] });
     d.byId.items.get('eggs').reference_price = 2500;
     expect(lowPriceSales(d, F, '2026-11-30', '2026-12-06').map((x) => [x.sale.id, x.pct])).toEqual([['low', -33]]);
     expect(alertsOf(d, farm, '2026-12-06', t).map((a) => a.text)).toContain('Poule de réforme vendu 2 000 F au lieu de 3 000 F (-33 %) le 02/12/2026');
