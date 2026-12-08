@@ -139,12 +139,12 @@ const ref = (table) => R.id({ ref: table });
 // Records the manager's report of a mistake can point to. Grows with each business table.
 // Records that can be paid by the owner himself (what the farm owes him, shared/money.js).
 export const ADVANCE_TABLES = ['owner_expenses', 'cash_entries', 'investments', 'fuel_log', 'payments', 'batches', 'animals', 'livestock_events', 'vet_visits', 'stock_movements'];
-export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'broods', 'batch_moves', 'animal_moves', 'stock_movements', 'town_trips', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'vet_visits', 'crop_cycles', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments', 'work_tasks'];
+export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'broods', 'batch_moves', 'animal_moves', 'stock_movements', 'town_trips', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'vet_visits', 'crop_cycles', 'harvests', 'rainfall', 'soil_tests', 'fuel_log', 'attendance', 'payments', 'work_tasks'];
 // What the server reads on a photo of the scale (src/scale.js): owner's control only.
 export const SCALE_READ_COLS = ['read_kg', 'read_status', 'read_at', 'read_tries'];
 
 // Records photos can be added to (a receipt, a bag on the scale…).
-export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'vet_visits', 'egg_collections', 'correction_requests', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'owner_expenses', 'investments', 'harvests', 'fuel_log', 'payments', 'work_tasks'];
+export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'vet_visits', 'egg_collections', 'correction_requests', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'owner_expenses', 'investments', 'harvests', 'soil_tests', 'fuel_log', 'payments', 'work_tasks'];
 
 // Business records: the manager adds them and never changes them afterwards (he
 // reports an error instead); the owner and the admin correct and delete, with history.
@@ -987,6 +987,28 @@ export const TABLES = {
   rainfall: record(
     { date: R.date(), strength: R.enum(ENUMS.rain_strength), mm: R.num(0, 1000), note: R.text(500) },
     { required: ['date', 'strength'], siblings: unique('date', 'rain_day_taken'), check: (r) => notFuture(r.date) }
+  ),
+
+  // A soil analysis of a plot: optional (every 3 to 5 years), never needed to grow a
+  // crop. The lab's main results and a photo of its bulletin. N, P and K are written as
+  // on the bulletin (labs use different units), the pH and organic matter as numbers.
+  soil_tests: record(
+    {
+      date: R.date(),
+      plot_id: ref('plots'),
+      lab: R.text(100),
+      ph: R.num(0, 14, { decimals: 1 }),
+      organic_matter: R.num(0, 1, { percent: true }),
+      nitrogen: R.text(40),
+      phosphorus: R.text(40),
+      potassium: R.text(40),
+      note: R.text(500),
+    },
+    {
+      required: ['date', 'plot_id'],
+      indexes: ['farm_id', 'plot_id'],
+      check: (r) => notFuture(r.date),
+    }
   ),
 
   // ---------- water and energy ----------

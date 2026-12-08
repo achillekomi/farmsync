@@ -6,7 +6,7 @@ import { pickSheet } from '../ui/sheet.js';
 import { t } from '../i18n.js';
 import { today, formatNumber, formatDate } from '../format.js';
 import { roleOn } from '../auth.js';
-import { can } from '../../shared/tables.js';
+import { can, isHousing } from '../../shared/tables.js';
 import { addDays } from '../../shared/livestock.js';
 import { cycleState, rainBetween } from '../../shared/fieldwork.js';
 import { newRecord, detailRows, editRecord } from '../ui/record.js';
@@ -15,6 +15,7 @@ import { historyHtml, deleteSheet } from './history.js';
 import { reportsBlockHtml, wireReports } from './reports.js';
 import { recordDetail } from './detail.js';
 import { ui } from './animals.js';
+import { addPhotos, proofHtml, wireProof } from '../ui/photos.js';
 
 export const cropFarms = (d) => d.farms.filter((f) => f.module_crops !== 0);
 const shownFarms = (d) => (ui.farm && cropFarms(d).some((f) => f.id === ui.farm) ? cropFarms(d).filter((f) => f.id === ui.farm) : cropFarms(d));
@@ -29,6 +30,7 @@ function withFarm(d, table, open) {
 }
 export const startRain = (d) => withFarm(d, 'rainfall', (id) => rainSheet(d, id));
 export const startHarvest = (d) => withFarm(d, 'harvests', (id) => harvestSheet(d, id));
+export const startSoilTest = (d) => withFarm(d, 'soil_tests', (id) => soilSheet(d, id));
 
 const kgText = (st) => [st.kg ? t('stock.kg', { n: formatNumber(st.kg) }) : '', ...st.other.map((o) => `${formatNumber(o.quantity)} ${o.unitName}`)].filter(Boolean).join(' + ');
 const withUnits = (d, st) => ({ ...st, other: st.other.map((o) => ({ ...o, unitName: name(d, 'units', o.unitId) || '?' })) });
@@ -39,6 +41,7 @@ export function cropsView(d, content) {
     ['cycle', t('crops.newCycle'), 'crop_cycles'],
     ['harvest', t('crops.harvest'), 'harvests'],
     ['rain', t('crops.rain'), 'rainfall'],
+    ['soil', t('soil.new'), 'soil_tests'],
   ].filter(([, , table]) => farmsWhere(d, table).length);
   setChrome({
     title: t('crops.title'),
@@ -48,7 +51,7 @@ export function cropsView(d, content) {
           label: t('money.record'),
           onClick: () =>
             pickSheet(t('money.record'), options.map(([k, l]) => [k, l]), null, (k) =>
-              k === 'cycle' ? withFarm(d, 'crop_cycles', (id) => cycleSheet(d, id)) : k === 'harvest' ? startHarvest(d) : startRain(d)
+              k === 'cycle' ? withFarm(d, 'crop_cycles', (id) => cycleSheet(d, id)) : k === 'harvest' ? startHarvest(d) : k === 'soil' ? startSoilTest(d) : startRain(d)
             ),
         }
       : null,
@@ -64,6 +67,7 @@ export function cropsView(d, content) {
       const week = rainBetween(d, farm.id, addDays(day, -6), day);
       const month = rainBetween(d, farm.id, `${day.slice(0, 8)}01`, day);
       const rainedToday = rains.some((r) => r.date === day);
+      const soils = d.rows.soil_tests.filter((r) => r.farm_id === farm.id).sort((a, b) => b.date.localeCompare(a.date));
       return `${farms.length > 1 ? `<h2 class="section">${esc(farm.name)}</h2>` : ''}
         <div class="stat"><div class="card"><b class="small" data-rain-week>${esc(rainText(week))}</b><small>${esc(t('crops.last7'))}</small></div>
           <div class="card"><b class="small">${esc(rainText(month))}</b><small>${esc(t('crops.thisMonth'))}</small></div></div>
@@ -72,7 +76,9 @@ export function cropsView(d, content) {
         ${open.length ? bySite(d, farm, open, day) : `<p class="hint" style="margin:0 4px">${esc(t('crops.noCycle'))}</p>`}
         ${done.length ? `<div class="group-title">${esc(t('crops.finished'))}</div><div class="list">${done.map((c) => cycleItem(d, c, day)).join('')}</div>` : ''}
         <div class="group-title">${esc(t('crops.rainDaysTitle'))}</div>
-        ${rains.length ? `<div class="card rows">${rains.slice(0, 20).map((r) => `<button class="row" data-rainrow="${esc(r.id)}"><span class="label">${esc(formatDate(r.date))}</span><span class="value">${esc(t(`enum.${r.strength}`))}${r.mm != null ? ` · ${esc(formatNumber(r.mm))} mm` : ''}</span>${d.pending.has(r.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}</button>`).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('crops.noRainYet'))}</p>`}`;
+        ${rains.length ? `<div class="card rows">${rains.slice(0, 20).map((r) => `<button class="row" data-rainrow="${esc(r.id)}"><span class="label">${esc(formatDate(r.date))}</span><span class="value">${esc(t(`enum.${r.strength}`))}${r.mm != null ? ` · ${esc(formatNumber(r.mm))} mm` : ''}</span>${d.pending.has(r.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}</button>`).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('crops.noRainYet'))}</p>`}
+        <div class="group-title">${esc(t('soil.title'))}</div>
+        ${soils.length ? `<div class="card rows">${soils.slice(0, 20).map((r) => soilRow(d, r)).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('soil.none'))}</p>`}`;
     })
     .join('');
   content.onclick = null;
@@ -81,7 +87,19 @@ export function cropsView(d, content) {
     const r = d.byId.rainfall.get(b.dataset.rainrow);
     recordDetail(d, 'rainfall', r, { title: t('crops.rainOf', { date: formatDate(r.date) }) });
   }));
+  wireSoil(d, content);
 }
+
+// ---------- soil analyses (optional) ----------
+
+const soilSummary = (r) => [r.ph != null ? `pH ${formatNumber(r.ph, 1)}` : '', r.organic_matter != null ? t('soil.om', { n: formatNumber(Math.round(r.organic_matter * 10000) / 100) }) : ''].filter(Boolean).join(' · ');
+const soilRow = (d, r) =>
+  `<button class="row" data-soil="${esc(r.id)}"><span class="label">${esc(formatDate(r.date))}<small>${esc([name(d, 'plots', r.plot_id), r.lab].filter(Boolean).join(' · '))}</small></span><span class="value">${esc(soilSummary(r))}</span>${d.pending.has(r.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}</button>`;
+const wireSoil = (d, content) =>
+  $$('[data-soil]', content).forEach((b) => (b.onclick = () => {
+    const r = d.byId.soil_tests.get(b.dataset.soil);
+    recordDetail(d, 'soil_tests', r, { title: t('soil.of', { date: formatDate(r.date) }) });
+  }));
 
 // Cycles under way, site by site (the main site first) when the farm has several sites.
 function bySite(d, farm, cycles, day) {
@@ -117,6 +135,7 @@ export function cycleView(d, id, content) {
   const role = roleOn(c.farm_id);
   const day = today();
   const st = withUnits(d, cycleState(d, c, day));
+  const soil = c.plot_id ? d.rows.soil_tests.filter((r) => r.plot_id === c.plot_id).sort((a, b) => b.date.localeCompare(a.date))[0] : null;
   content.innerHTML = `
     <div class="detail-title">${esc(c.code)}<small class="sub">${esc([name(d, 'crops', c.crop_id), name(d, 'plots', c.plot_id)].filter(Boolean).join(' · '))}</small></div>
     <div class="stat"><div class="card"><b>${esc(t('crops.days', { n: st.age }))}</b><small>${esc(t('crops.sinceSowing'))}</small></div>
@@ -127,6 +146,7 @@ export function cycleView(d, id, content) {
     ${can('harvests', role, 'create') && c.status === 'in_progress' ? `<button class="btn primary block big" style="margin-top:16px" data-harvest>${icon('plus')}${esc(t('crops.harvest'))}</button>` : ''}
     <div class="group-title">${esc(t('crops.harvests'))}</div>
     ${st.harvests.length ? `<div class="card rows">${st.harvests.slice().reverse().map((h) => `<button class="row" data-h="${esc(h.id)}"><span class="label">${esc(formatDate(h.date))}<small>${esc(name(d, 'items', h.item_id))}</small></span><span class="value">${esc(formatNumber(h.quantity))} ${esc(h.unit_id ? name(d, 'units', h.unit_id) : 'kg')}</span>${d.pending.has(h.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}</button>`).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('crops.noHarvest'))}</p>`}
+    ${soil ? `<div class="group-title">${esc(t('soil.last'))}</div><div class="card rows">${soilRow(d, soil)}</div>` : ''}
     <div class="group-title">${esc(t('herd.details'))}</div>
     <div class="card rows">${detailRows(d, 'crop_cycles', c, ['code', 'crop_id', 'plot_id', 'sowing_date', 'area_m2', 'beds', 'status', 'note'].filter((k) => c[k] != null && c[k] !== '' || can('crop_cycles', role, 'update')))}</div>
     ${reportsBlockHtml(d, 'crop_cycles', c.id, c.farm_id)}
@@ -138,6 +158,7 @@ export function cycleView(d, id, content) {
   on('[data-delete]', () => deleteSheet('crop_cycles', c.id, c.code, () => (location.hash = '#/crops')));
   $$('[data-h]', content).forEach((b) => (b.onclick = () => harvestDetail(d, d.byId.harvests.get(b.dataset.h))));
   $$('[data-edit]', content).forEach((b) => (b.onclick = () => editRecord(d, 'crop_cycles', c, [[b.dataset.edit, {}]])));
+  wireSoil(d, content);
   wireReports(d, content, 'crop_cycles', c);
 }
 
@@ -218,5 +239,36 @@ export function rainSheet(d, farmId) {
     title: t('crops.rain'),
     fields: [['date', { value: today() }], ['strength', { value: 'medium' }], ['mm', { hint: t('crops.mmHint') }], ['note']],
     saved: t('crops.rainSaved'),
+  });
+}
+
+// A soil analysis (optional): the plot, the lab's main results as on its bulletin, and a
+// photo of the bulletin, which is enough on its own.
+export function soilSheet(d, farmId) {
+  const held = { file: null };
+  const label = t('soil.photo');
+  newRecord(d, {
+    table: 'soil_tests',
+    farmId,
+    title: t('soil.new'),
+    intro: `<p class="hint" style="margin-top:-6px">${esc(t('soil.intro'))}</p>`,
+    fields: [
+      ['date', { value: today() }],
+      ['plot_id', { filter: (p) => !p.kind || !isHousing(p) }],
+      ['lab'],
+      ['ph'],
+      ['organic_matter'],
+      ['nitrogen', { hint: t('soil.asWritten') }],
+      ['phosphorus'],
+      ['potassium'],
+      ['note'],
+    ],
+    extra: proofHtml(label, t('soil.photoHint')),
+    mount: (sh) => wireProof(sh, held, label),
+    prepare: () => (held.file ? [held.file] : []),
+    saved: t('soil.saved'),
+    after: async (id, row, files) => {
+      if (files?.length) await addPhotos('soil_tests', { id, farm_id: farmId }, files, null);
+    },
   });
 }

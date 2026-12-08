@@ -544,7 +544,7 @@ export function lowPriceSales(d, farmId, from, to) {
 
 // ---------- the Sunday report ----------
 
-const TABLES_ENTERED = ['batches', 'animals', 'livestock_events', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'harvests', 'rainfall', 'fuel_log', 'attendance', 'payments', 'egg_collections', 'broods', 'batch_moves', 'animal_moves', 'vet_visits'];
+const TABLES_ENTERED = ['batches', 'animals', 'livestock_events', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'harvests', 'rainfall', 'soil_tests', 'fuel_log', 'attendance', 'payments', 'egg_collections', 'broods', 'batch_moves', 'animal_moves', 'vet_visits'];
 
 // The week's report for a farm: { farm, from, to, alerts, sections: [{ title, lines }],
 // entries, text }. The week is the 7 days ending on `day` (the Sunday).

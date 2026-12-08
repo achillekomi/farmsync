@@ -68,6 +68,7 @@ export const ENTRIES = [
   // Crops
   ['newCycle', '#/crops', 'nav.crops | money.record > crops.newCycle', 'crop_cycles+ @crops'],
   ['crops', '#/crops', 'nav.crops', 'crop_cycles @crops'],
+  ['soilTest', '#/crops', 'nav.crops | money.record > soil.new', 'soil_tests+ @crops'],
 
   // Stock
   ['stockIn', '#/stock', 'nav.stock | stock.add > stock.type.entry', 'stock_movements+'],

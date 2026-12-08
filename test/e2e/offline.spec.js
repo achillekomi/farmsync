@@ -1085,6 +1085,25 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(b.locator('#title')).toHaveText('Cultures et pluie');
   await expect(b.locator('.content')).toContainText(`MAIS-${todayIso.slice(0, 4)}-1`);
   await shot(b, '26b-manager-crops-tab');
+  // A soil analysis is optional: the plot, a few results as on the lab's bulletin and its photo.
+  await expect(b.locator('.content')).toContainText('Aucune analyse. Ce n’est pas obligatoire');
+  await fab(b);
+  await sheet(b).getByRole('button', { name: 'Analyse de sol' }).click();
+  await expect(sheet(b).locator('select[name=plot_id] option', { hasText: 'Poulailler' })).toHaveCount(0);
+  await sheet(b).locator('select[name=plot_id]').selectOption({ label: 'Champ 1' });
+  await sheet(b).locator('input[name=lab]').fill('ITRA Lomé');
+  await sheet(b).locator('input[name=ph]').fill('5,8');
+  await sheet(b).locator('input[name=organic_matter]').fill('2,1');
+  await sheet(b).locator('input[name=potassium]').fill('faible');
+  await sheet(b).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'bulletin.bmp'));
+  await shot(b, '26c-manager-soil-test');
+  await confirm();
+  await expect(b.locator('#toast')).toContainText('Analyse de sol enregistrée');
+  await expect(b.locator('[data-soil]')).toContainText('pH 5,8');
+  await expect(b.locator('[data-soil]')).toContainText('MO 2,1 %');
+  await expect(b.locator('[data-soil]')).toContainText('Champ 1');
+  await b.locator('[data-soil]').scrollIntoViewIfNeeded();
+  await shot(b, '26d-manager-soil-list');
 
   await tab(b, 'Aujourd’hui');
   await b.getByRole('link', { name: /^Eau et carburant/ }).click();
