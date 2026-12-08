@@ -24,7 +24,7 @@ import {
 import { check, isId } from '../shared/validate.js';
 import { signToken, profile, TOKEN_RENEW_BEFORE_MS } from './auth.js';
 import { NEXT_SEQ, CUR_SEQ, selectIn, selectInMany } from './http.js';
-import { countryOf, countrySettings, countryRows } from './countries.js';
+import { countryOf, countrySettings, countryRows } from '../shared/countries.js';
 
 export const MAX_MUTATIONS = 200;
 export const PULL_PAGE = 500;
@@ -274,7 +274,7 @@ export async function handlePush(body, env, ctx) {
   // A new farm gets its own copy of the template's catalogs, with new ids and its
   // references rewired to the copies. One counter bump per table; each row takes the
   // next value down from it.
-  // A farm outside Togo gets its country's accounts and crops (src/countries.js).
+  // A farm outside Togo gets its country's accounts and crops (shared/countries.js).
   const copyTemplate = (farmId) => {
     const country = countryOf(state.farms.get(farmId));
     const source = Object.fromEntries(CATALOG_TABLES.map((t) => [t, countryRows(country, t, template[t] || [], template.units || [])]));
@@ -307,7 +307,7 @@ export async function handlePush(body, env, ctx) {
       const tpl = m.table === 'farms' && state.farms.get(TEMPLATE_FARM_ID);
       if (tpl) for (const c of TEMPLATE_SETTINGS) if (merged[c] === undefined || merged[c] === null) merged[c] = tpl[c];
       for (const [c, v] of Object.entries(def.defaults || {})) if (merged[c] === undefined || merged[c] === null) merged[c] = v;
-      // A farm in Cameroon: its sowing months and languages, not Togo's (src/countries.js).
+      // A farm outside Togo: its country's sowing months and languages (shared/countries.js).
       if (m.table === 'farms') for (const [c, v] of Object.entries(countrySettings(countryOf(merged)))) if (fields[c] === undefined) merged[c] = v;
       const missing = (def.required || []).find((c) => merged[c] === undefined || merged[c] === null || merged[c] === '');
       if (missing) return no('invalid', `${label(missing)} is required`);

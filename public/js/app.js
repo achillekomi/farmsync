@@ -14,7 +14,7 @@ import { breedingView } from './views/breeding.js';
 import { broodsView, broodView } from './views/broods.js';
 import { sitesView } from './views/sites.js';
 import { cropFarms } from './views/crops.js';
-import { setFarmTz } from './format.js';
+import { setFarmCountry } from './format.js';
 import { vetView } from './views/vet.js';
 import { todayView } from './views/today.js';
 import { stockView, itemView } from './views/stock.js';
@@ -80,8 +80,8 @@ async function render(navigated) {
   // The language can come from the farm when the person hasn't chosen one, and must be
   // one their farms offer.
   if (applyLanguage(pickLang(currentUser()?.lang, d.farms))) mount();
-  // Business dates in the farms' time zone (Togo or Cameroon).
-  setFarmTz(d.farms);
+  // Business dates and money in the farms' country (shared/countries.js).
+  setFarmCountry(d.farms);
   const content = $('#content');
   if (!content) return;
   const scroll = content.scrollTop;

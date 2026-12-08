@@ -58,9 +58,8 @@ from a distance. French is the default language, Ewe (`ee`), Kabiyè (`kbp`) and
     corrects (owner's choice, 03/12/2026); never hand-edit those files. The Kabiyè start
     (04/12/2026) is a short draft by Claude, to be reviewed; everything else shows French.
     Money through `formatMoney()` (`125 000 F`, integers only). Business dates are
-    `YYYY-MM-DD` in the farm's time zone (`farms.timezone`: Africa/Lome, or Africa/Douala
-    in Cameroon; `setFarmTz` in `format.js`), shown dd/mm/yyyy. F CFA is the same
-    `formatMoney()` in both countries (XOF and XAF are at par). Inputs live in bottom sheets or the
+    `YYYY-MM-DD` in the farm's time zone (`farms.timezone`, which also tells its country;
+    `setFarmCountry` in `format.js`), shown dd/mm/yyyy. Inputs live in bottom sheets or the
     composer, never in the re-rendered `#content`. Escape all user content.
 11. **Never deploy** and never run `--remote` migrations without the owner's go-ahead.
     Never write a secret into a file, a test or a commit.
@@ -101,6 +100,17 @@ npm run deploy              # ONLY with the owner's go-ahead
 
 A phase is done only when `npm test`, `npm run e2e` and `npm run check` all pass and the
 screenshots in `test/e2e/screenshots/` (light and dark) have been looked at.
+
+## Checklist: adding a country
+
+1. A profile in `shared/countries.js`: time zone, phone code and local number shape,
+   currency symbol; for new farms, sowing months, languages, mobile money accounts and
+   crops. Its local numbers must not look like another country's.
+2. Its name in `fr` and `en` (`enum.<time zone>` in `public/js/i18n-farm.js`).
+3. Tests: its phone numbers (`test/api/auth.test.js`) and a farm created there
+   (`test/api/farm.test.js`).
+4. The weekly e-mail report (`shared/report.js fmtMoney`) and the accounting exports still
+   write `F`: change them first for a country outside the CFA franc.
 
 ## Checklist: adding a synced table
 

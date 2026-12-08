@@ -64,7 +64,7 @@ describe('template farm', () => {
     expect(plantain).toMatchObject({ crop_type: 'tree_crop' });
     expect(units.get(plantain.harvest_unit_id)).toBe('régime');
     expect(crops.some((c) => c.name === 'Macabo') && crops.some((c) => c.name === 'Maïs')).toBe(true);
-    expect(crops.every((c) => !c.id.startsWith('cm-'))).toBe(true);
+    expect(crops.every((c) => !c.id.startsWith('cc-'))).toBe(true);
     // A farm in Togo keeps the template as it is.
     const tg = uuid();
     await push(a, [mut('farms', tg, { name: 'Ferme D' })]);

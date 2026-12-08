@@ -2,6 +2,7 @@
 // text) or to print / save as a PDF (the phone's "Print" menu). Built only from the
 // rows already on the phone, so it also works offline. A sale paid into the owner's
 // accounts reaches a manager without its amounts: no receipt then.
+import { phoneWithCountry } from '../../shared/countries.js';
 import { esc, icon } from '../ui/dom.js';
 import { setChrome } from '../ui/shell.js';
 import { t } from '../i18n.js';
@@ -11,15 +12,14 @@ import { saleAmount, saleCredit, ownersSale, receivables } from '../../shared/mo
 // A short number for the receipt: the start of the sale's id.
 export const receiptNumber = (sale) => sale.id.replace(/-/g, '').slice(0, 8).toUpperCase();
 
-// A phone number as wa.me wants it: digits with the country code (Togo when 8 digits,
-// Cameroon when 9 digits starting with 6 or 2).
+// A phone number as wa.me wants it: digits with the country code (added to a local
+// number of a known country, shared/countries.js).
 export function waNumber(phone) {
   let n = String(phone || '').replace(/[^\d+]/g, '');
   if (n.startsWith('+')) n = n.slice(1);
   else if (n.startsWith('00')) n = n.slice(2);
   n = n.replace(/\D/g, '');
-  if (n.length === 8) n = `228${n}`;
-  else if (/^[26]\d{8}$/.test(n)) n = `237${n}`;
+  n = (phoneWithCountry(n) || n).replace('+', '');
   return n.length >= 8 ? n : '';
 }
 

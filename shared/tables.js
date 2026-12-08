@@ -45,6 +45,7 @@
 // of another; every check uses the role on the row's farm.
 
 import { R } from './validate.js';
+import { TIMEZONES } from './countries.js';
 
 export const ROLES = ['admin', 'owner', 'manager', 'viewer'];
 export const FARM_ROLES = ['owner', 'manager', 'viewer'];
@@ -212,8 +213,8 @@ export const TABLES = {
       // The languages offered on this farm ("fr,ee,en"); empty = all of them. A person
       // chooses among those of their farms (the owner's choice, 06/12/2026).
       languages: R.list(LANGS),
-      // Togo (UTC+0) or Cameroon (UTC+1): the farm's business dates (public/js/format.js).
-      timezone: R.enum(['Africa/Lome', 'Africa/Douala']),
+      // The farm's country (shared/countries.js): business dates, phone numbers, currency.
+      timezone: R.enum(TIMEZONES),
       area_ha: R.num(0, 100000),
       owner_name: R.text(80),
       manager_name: R.text(80),

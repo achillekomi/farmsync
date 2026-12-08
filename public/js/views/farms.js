@@ -1,5 +1,6 @@
 // Farms list (with the "Modèle" template for admins) and new farm. A farm's settings
 // and catalogs are in views/settings.js.
+import { TIMEZONES } from '../../shared/countries.js';
 import { esc, icon } from '../ui/dom.js';
 import { setChrome } from '../ui/shell.js';
 import { formSheet, closeSheet } from '../ui/sheet.js';
@@ -66,14 +67,14 @@ function farmSheet() {
      <label class="field"><span>${esc(t('farms.language'))}</span><select class="input" name="default_language">${langs
        .map(([k, v]) => `<option value="${k}" ${k === 'fr' ? 'selected' : ''}>${esc(v)}</option>`)
        .join('')}</select></label>
-     <label class="field"><span>${esc(t('farms.country'))}</span><select class="input" name="timezone">
-       <option value="Africa/Lome" selected>${esc(t('enum.Africa/Lome'))}</option>
-       <option value="Africa/Douala">${esc(t('enum.Africa/Douala'))}</option></select></label>
+     <label class="field"><span>${esc(t('farms.country'))}</span><select class="input" name="timezone">${TIMEZONES.map(
+       (z, i) => `<option value="${esc(z)}" ${i === 0 ? 'selected' : ''}>${esc(t(`enum.${z}`))}</option>`
+     ).join('')}</select></label>
      <p class="hint">${esc(t('farms.countryHint'))}</p>`,
     t('farms.add'),
     async (f) => {
       if (!f.name.trim()) throw Object.assign(new Error('Name'), { code: 'name_required' });
-      await mutate('farms', uuid(), { name: f.name.trim(), location: f.location.trim() || null, default_language: f.default_language, timezone: f.timezone === 'Africa/Douala' ? 'Africa/Douala' : 'Africa/Lome' });
+      await mutate('farms', uuid(), { name: f.name.trim(), location: f.location.trim() || null, default_language: f.default_language, timezone: TIMEZONES.includes(f.timezone) ? f.timezone : TIMEZONES[0] });
       closeSheet();
       toast(t('farms.added'));
     }
