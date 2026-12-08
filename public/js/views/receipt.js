@@ -11,13 +11,15 @@ import { saleAmount, saleCredit, ownersSale, receivables } from '../../shared/mo
 // A short number for the receipt: the start of the sale's id.
 export const receiptNumber = (sale) => sale.id.replace(/-/g, '').slice(0, 8).toUpperCase();
 
-// A phone number as wa.me wants it: digits with the country code (Togo when 8 digits).
+// A phone number as wa.me wants it: digits with the country code (Togo when 8 digits,
+// Cameroon when 9 digits starting with 6 or 2).
 export function waNumber(phone) {
   let n = String(phone || '').replace(/[^\d+]/g, '');
   if (n.startsWith('+')) n = n.slice(1);
   else if (n.startsWith('00')) n = n.slice(2);
   n = n.replace(/\D/g, '');
   if (n.length === 8) n = `228${n}`;
+  else if (/^[26]\d{8}$/.test(n)) n = `237${n}`;
   return n.length >= 8 ? n : '';
 }
 

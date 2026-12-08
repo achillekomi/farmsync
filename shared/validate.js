@@ -96,14 +96,16 @@ export function check(rule, value, label = 'value') {
 
 // ---------- sign-in identifiers ----------
 
-// Phone numbers are stored in E.164. A local 8-digit Togo number gets +228.
+// Phone numbers are stored in E.164. A local 8-digit Togo number gets +228; a local
+// 9-digit Cameroon number (6xx xx xx xx mobile, 2xx xx xx xx fixed) gets +237.
 // Returns null when the input can't be a phone number.
 export function normalizePhone(input) {
   if (typeof input !== 'string') return null;
   let s = input.trim().replace(/[\s().-]/g, '');
   if (s.startsWith('00')) s = `+${s.slice(2)}`;
   if (/^\d{8}$/.test(s)) s = `+228${s}`;
-  else if (/^228\d{8}$/.test(s)) s = `+${s}`;
+  else if (/^[26]\d{8}$/.test(s)) s = `+237${s}`;
+  else if (/^228\d{8}$/.test(s) || /^237[26]\d{8}$/.test(s)) s = `+${s}`;
   return PHONE_RE.test(s) ? s : null;
 }
 

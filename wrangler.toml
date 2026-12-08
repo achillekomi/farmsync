@@ -14,11 +14,15 @@ routes = [
   { pattern = "pama.efermes.com", custom_domain = true },
   { pattern = "coco.efermes.com", custom_domain = true },
   { pattern = "erma.efermes.com", custom_domain = true },
+  { pattern = "moundi.efermes.com", custom_domain = true },
 ]
 
 # The app's displayed name on each farm address (icon, tab); others show "FarmSync".
 [vars]
-APP_NAMES = { "sepopo.efermes.com" = "SEPOPO Farm", "pama.efermes.com" = "Ferme PAMÂ", "coco.efermes.com" = "HANCHIA COCO & Associés", "erma.efermes.com" = "ERMA Ferme" }
+APP_NAMES = { "sepopo.efermes.com" = "SEPOPO Farm", "pama.efermes.com" = "Ferme PAMÂ", "coco.efermes.com" = "HANCHIA COCO & Associés", "erma.efermes.com" = "ERMA Ferme", "moundi.efermes.com" = "Terre d'Evasion Moundi" }
+# The home-screen label (12 characters at most) of an address whose name is too long to
+# shorten well; the others get their name without spaces, cut at 12 characters.
+APP_SHORT_NAMES = { "moundi.efermes.com" = "Moundi" }
 # The farm each farm address is limited to (its id in D1, table farms): there, everyone,
 # admins included, sees and changes only that farm (src/auth.js farmOfHost). The
 # workers.dev address keeps every farm of the person, e.g. to create a new farm.

@@ -15,6 +15,16 @@ describe('registry and shared rules', () => {
     expect(normalizePhone('0022890123456')).toBe('+22890123456');
     expect(normalizePhone('22890123456')).toBe('+22890123456');
     expect(normalizePhone('123')).toBe(null);
+  });
+
+  it('normalises Cameroon phone numbers to E.164', () => {
+    expect(normalizePhone('6 77 12 34 56')).toBe('+237677123456');
+    expect(normalizePhone('222 12 34 56')).toBe('+237222123456');
+    expect(normalizePhone('+237 6 77 12 34 56')).toBe('+237677123456');
+    expect(normalizePhone('00237677123456')).toBe('+237677123456');
+    expect(normalizePhone('237677123456')).toBe('+237677123456');
+    // Togo numbers keep +228.
+    expect(normalizePhone('90 12 34 56')).toBe('+22890123456');
     expect(parseIdentifier(' Toto@Farm.TEST ')).toEqual({ kind: 'email', value: 'toto@farm.test' });
   });
 

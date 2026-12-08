@@ -3,7 +3,13 @@
 
 import { t, intlLocale } from './i18n.js';
 
-export const FARM_TZ = 'Africa/Lome';
+// The time zone of the farms shown (Africa/Lome, or Africa/Douala for a farm in
+// Cameroon); set from the farms at each render (app.js), Togo when unknown.
+export let FARM_TZ = 'Africa/Lome';
+export function setFarmTz(farms) {
+  const zones = [...new Set((farms || []).map((f) => f.timezone).filter(Boolean))];
+  FARM_TZ = zones.length === 1 ? zones[0] : 'Africa/Lome';
+}
 
 // 125000 -> "125 000 F". Integers only: money is never a float.
 export function formatMoney(n) {

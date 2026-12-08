@@ -2,7 +2,7 @@
 
 Rules for working on this repository. Read them before changing anything.
 
-FarmSync is an offline-first PWA for small farms in Togo: on-site managers record
+FarmSync is an offline-first PWA for small farms in Togo and Cameroon: on-site managers record
 everything on low-end phones with little or no signal; owners in the city control it
 from a distance. French is the default language, Ewe (`ee`), Kabiyè (`kbp`) and English are supported.
 
@@ -46,7 +46,8 @@ from a distance. French is the default language, Ewe (`ee`), Kabiyè (`kbp`) and
 8. **Files**: compressed on the phone (1600 px, JPEG 0.72), bytes pinned until uploaded,
    uploaded only after their row is on the server, downloaded only when the parent record
    is opened, 60 MB cache, 10 MB limit on both sides.
-9. **Auth**: e-mail or phone (E.164, local 8-digit numbers get +228) with a password
+9. **Auth**: e-mail or phone (E.164, local 8-digit numbers get +228, local 9-digit
+   numbers starting with 6 or 2 get +237) with a password
    (owners, admins) or a 4–6 digit PIN (managers, viewers). PBKDF2-SHA256 100,000
    iterations. Lock after 5 failures per account (15 min, doubling) and 30 per IP.
    30-day tokens carrying only user id + `token_version`. Offline sign-in against a
@@ -57,7 +58,9 @@ from a distance. French is the default language, Ewe (`ee`), Kabiyè (`kbp`) and
     corrects (owner's choice, 03/12/2026); never hand-edit those files. The Kabiyè start
     (04/12/2026) is a short draft by Claude, to be reviewed; everything else shows French.
     Money through `formatMoney()` (`125 000 F`, integers only). Business dates are
-    `YYYY-MM-DD` in Africa/Lome, shown dd/mm/yyyy. Inputs live in bottom sheets or the
+    `YYYY-MM-DD` in the farm's time zone (`farms.timezone`: Africa/Lome, or Africa/Douala
+    in Cameroon; `setFarmTz` in `format.js`), shown dd/mm/yyyy. F CFA is the same
+    `formatMoney()` in both countries (XOF and XAF are at par). Inputs live in bottom sheets or the
     composer, never in the re-rendered `#content`. Escape all user content.
 11. **Never deploy** and never run `--remote` migrations without the owner's go-ahead.
     Never write a secret into a file, a test or a commit.

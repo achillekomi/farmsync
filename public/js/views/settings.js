@@ -15,14 +15,14 @@ import { headsByHousing } from '../../shared/sites.js';
 
 // Farm settings, in the order and groups the owner thinks of them.
 const SECTIONS = [
-  ['general', ['name', 'location', 'area_ha', 'owner_name', 'manager_name', 'default_language', 'languages']],
+  ['general', ['name', 'location', 'area_ha', 'owner_name', 'manager_name', 'default_language', 'languages', 'timezone']],
   ['weather', ['latitude', 'longitude']],
   ['cropAdvice', ['sowing1_from', 'sowing1_to', 'sowing2_from', 'sowing2_to', 'sowing_rain_mm', 'dry_spell_days']],
   ['water', ['water_source', 'pump_type', 'tank_count', 'tank_capacity_l', 'livestock_water_share']],
   ['generator', ['generator_model', 'generator_fuel', 'generator_kva', 'pump_power_kw', 'generator_l_per_hour', 'pump_flow_m3_per_hour', 'hour_meter', 'fuel_gap_alert_ratio']],
   ['alerts', ['cash_alert_threshold', 'fuel_alert_threshold_l', 'usage_alert_ratio', 'laying_alert_threshold', 'egg_weight_kg']],
   ['report', ['report_recipients', 'report_from', 'accountant_emails']],
-  ['modules', ['module_layers', 'module_crops']],
+  ['modules', ['module_livestock', 'module_layers', 'module_crops']],
   ['roi', ['roi_start_date', 'roi_tool_cost_year', 'roi_base_egg_loss_trays', 'roi_base_feed_loss_bags', 'roi_base_mortality', 'roi_base_laying', 'roi_hen_value']],
 ];
 
