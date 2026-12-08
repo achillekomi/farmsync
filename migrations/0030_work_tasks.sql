@@ -11,6 +11,7 @@ CREATE TABLE work_tasks (
   title       TEXT NOT NULL,
   species_id  TEXT,
   crop_id     TEXT,
+  cycle_id    TEXT,
   plot_id     TEXT,
   quantity    REAL,
   unit        TEXT,
@@ -27,6 +28,7 @@ CREATE TABLE work_tasks (
 );
 CREATE INDEX idx_work_tasks_seq ON work_tasks (seq);
 CREATE INDEX idx_work_tasks_farm_seq ON work_tasks (farm_id, seq);
+CREATE INDEX idx_work_tasks_cycle ON work_tasks (cycle_id);
 
 ALTER TABLE attendance ADD COLUMN task_id TEXT;
 CREATE INDEX idx_attendance_task ON attendance (task_id);

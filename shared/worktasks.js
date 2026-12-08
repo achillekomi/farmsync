@@ -155,3 +155,17 @@ export function photoDistance(photo, farm) {
 
 // Tasks of a farm waiting for the owner (an "after" photo, not approved or refused).
 export const tasksToReview = (d, farmId) => (d.rows.work_tasks || []).filter((x) => x.farm_id === farmId && taskStatus(d, x) === 'to_review');
+
+// The labour of a crop cycle (one field, one season): its tasks, what the approved ones
+// cost, what is still waiting for the owner, and the cost per hectare of the field.
+export function cycleLabour(d, cycle) {
+  const tasks = (d.rows.work_tasks || []).filter((x) => x.cycle_id === cycle.id).sort((a, b) => a.date.localeCompare(b.date));
+  let approved = 0;
+  let waiting = 0;
+  for (const x of tasks) {
+    if (x.review === 'approved') approved += taskCost(d, x);
+    else if (!x.review) waiting += taskCost(d, x);
+  }
+  const ha = cycle.area_m2 > 0 ? cycle.area_m2 / 10000 : null;
+  return { tasks, approved, waiting, perHa: ha ? Math.round(approved / ha) : null };
+}

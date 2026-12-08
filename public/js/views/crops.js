@@ -4,7 +4,7 @@ import { $$, esc, icon } from '../ui/dom.js';
 import { setChrome } from '../ui/shell.js';
 import { pickSheet } from '../ui/sheet.js';
 import { t } from '../i18n.js';
-import { today, formatNumber, formatDate } from '../format.js';
+import { today, formatNumber, formatDate, formatMoney } from '../format.js';
 import { roleOn } from '../auth.js';
 import { can, isHousing } from '../../shared/tables.js';
 import { addDays } from '../../shared/livestock.js';
@@ -15,6 +15,8 @@ import { historyHtml, deleteSheet } from './history.js';
 import { reportsBlockHtml, wireReports } from './reports.js';
 import { recordDetail } from './detail.js';
 import { ui } from './animals.js';
+import { newTaskSheet } from './tasks.js';
+import { cycleLabour, taskCost, taskStatus } from '../../shared/worktasks.js';
 import { addPhotos, proofHtml, wireProof } from '../ui/photos.js';
 
 export const cropFarms = (d) => d.farms.filter((f) => f.module_crops !== 0);
@@ -146,6 +148,7 @@ export function cycleView(d, id, content) {
     ${can('harvests', role, 'create') && c.status === 'in_progress' ? `<button class="btn primary block big" style="margin-top:16px" data-harvest>${icon('plus')}${esc(t('crops.harvest'))}</button>` : ''}
     <div class="group-title">${esc(t('crops.harvests'))}</div>
     ${st.harvests.length ? `<div class="card rows">${st.harvests.slice().reverse().map((h) => `<button class="row" data-h="${esc(h.id)}"><span class="label">${esc(formatDate(h.date))}<small>${esc(name(d, 'items', h.item_id))}</small></span><span class="value">${esc(formatNumber(h.quantity))} ${esc(h.unit_id ? name(d, 'units', h.unit_id) : 'kg')}</span>${d.pending.has(h.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}</button>`).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('crops.noHarvest'))}</p>`}
+    ${labourHtml(d, c)}
     ${soil ? `<div class="group-title">${esc(t('soil.last'))}</div><div class="card rows">${soilRow(d, soil)}</div>` : ''}
     <div class="group-title">${esc(t('herd.details'))}</div>
     <div class="card rows">${detailRows(d, 'crop_cycles', c, ['code', 'crop_id', 'plot_id', 'sowing_date', 'area_m2', 'beds', 'status', 'note'].filter((k) => c[k] != null && c[k] !== '' || can('crop_cycles', role, 'update')))}</div>
@@ -160,6 +163,22 @@ export function cycleView(d, id, content) {
   $$('[data-edit]', content).forEach((b) => (b.onclick = () => editRecord(d, 'crop_cycles', c, [[b.dataset.edit, {}]])));
   wireSoil(d, content);
   wireReports(d, content, 'crop_cycles', c);
+  on('[data-new-task]', () => newTaskSheet(d, c.farm_id, { cycle_id: c.id, crop_id: c.crop_id, plot_id: c.plot_id }));
+}
+
+// The day labourers' work on this field: each task, its state and cost, the total
+// approved and its cost per hectare (shared/worktasks.js).
+function labourHtml(d, c) {
+  const role = roleOn(c.farm_id);
+  if (!can('work_tasks', role, 'read')) return '';
+  const lab = cycleLabour(d, c);
+  const add = can('work_tasks', role, 'create') && c.status === 'in_progress';
+  if (!lab.tasks.length && !add) return '';
+  return `<div class="group-title">${esc(t('tasks.labour'))}</div>
+    ${lab.tasks.length ? `<div class="card rows" data-labour>${lab.tasks.map((x) => `<a class="row" href="#/task/${esc(x.id)}"><span class="label">${esc(x.title)}<small>${esc(formatDate(x.date))} · ${esc(t(`tasks.status.${taskStatus(d, x)}`))}</small></span><span class="value">${esc(formatMoney(taskCost(d, x)))}</span>${icon('chev')}</a>`).join('')}
+      <div class="row"><span class="label"><b>${esc(t('tasks.labourApproved'))}</b>${lab.waiting ? `<small>${esc(t('tasks.labourWaiting', { n: formatMoney(lab.waiting) }))}</small>` : ''}</span><span class="value"><b>${esc(formatMoney(lab.approved))}</b></span></div>
+      ${lab.perHa !== null ? `<div class="row"><span class="label">${esc(t('tasks.perHa'))}</span><span class="value">${esc(formatMoney(lab.perHa))}</span></div>` : ''}</div>` : ''}
+    ${add ? `<button class="btn quiet block" style="margin-top:8px" data-new-task>${icon('plus')}${esc(t('tasks.newOnField'))}</button>` : ''}`;
 }
 
 export function harvestDetail(d, h) {

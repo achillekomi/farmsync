@@ -1414,7 +1414,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(b.locator('#title')).toHaveText('Tâches des journaliers');
   await b.locator('[data-new]').click();
   await sheet(b).locator('input[name=title]').fill('Sarcler la parcelle B');
-  await sheet(b).locator('select[name=crop_id]').selectOption({ label: 'Maïs' });
+  await sheet(b).locator('select[name=cycle_id]').selectOption({ label: `MAIS-${todayIso.slice(0, 4)}-1` }); // the maize field: its crop goes with it
   await sheet(b).locator('input[name=quantity]').fill('2000');
   await sheet(b).locator('input[name=unit]').fill('m²');
   await sheet(b).locator('input[name=price]').fill('12000');
@@ -1468,6 +1468,13 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(c.locator('.row', { hasText: 'Koffi' })).toContainText('reste 4 000 F');
   await shot(c, '43-owner-task-approved');
   await synced(c);
+  // The field's page counts its labour: 12 000 F on 2 500 m² = 48 000 F per hectare.
+  await tab(c, 'Cultures');
+  await c.getByText(`MAIS-${todayIso.slice(0, 4)}-1`).first().click();
+  await expect(c.locator('[data-labour]')).toContainText('Sarcler la parcelle B');
+  await expect(c.locator('[data-labour]')).toContainText('48 000 F');
+  await c.locator('[data-labour]').scrollIntoViewIfNeeded();
+  await shot(c, '44-owner-field-labour');
 
   expect(errors).toEqual([]);
   await A.close();

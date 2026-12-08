@@ -114,10 +114,12 @@ export function taskView(d, id, content) {
   const open = !task.review;
   const canPhoto = open && can('attachments', role, 'create');
   const canDays = open && can('attendance', role, 'create');
+  const cycle = task.cycle_id ? d.byId.crop_cycles.get(task.cycle_id) : null;
   const activity = task.crop_id ? rowName(d, 'crops', d.byId.crops.get(task.crop_id)) : task.species_id ? rowName(d, 'species', d.byId.species.get(task.species_id)) : '';
   const info = [
     [t('col.date'), formatDate(task.date)],
     activity && [t('tasks.activity'), activity],
+    cycle && [t('tasks.cycle'), cycle.code],
     task.plot_id && [t('col.plot_id'), rowName(d, 'plots', d.byId.plots.get(task.plot_id))],
     task.quantity != null && [t('tasks.quantity'), `${formatNumber(task.quantity)} ${task.unit || ''}`.trim()],
     task.price != null && [t('tasks.price'), formatMoney(task.price)],
@@ -204,7 +206,8 @@ function proofSlot(sh, kind, held = { file: null, fields: null }) {
   return { held, at, fields };
 }
 
-export function newTaskSheet(d, farmId) {
+// `values`: preset columns (the field and season, from a crop cycle's page).
+export function newTaskSheet(d, farmId, values = {}) {
   const farm = d.farmMap.get(farmId);
   const mine = d.rows.work_tasks.filter((x) => x.farm_id === farmId).sort(byDate);
   const titles = [...new Set(mine.map((x) => x.title))].slice(0, 40);
@@ -219,7 +222,12 @@ export function newTaskSheet(d, farmId) {
     fields: [
       ['date', { value: today() }],
       ['title', { suggest: titles, hint: t('tasks.titleHint') }],
-      ...(farm?.module_crops !== 0 ? [['crop_id', { label: t('money.activityCrop') }]] : []),
+      ...(farm?.module_crops !== 0
+        ? [
+            ['cycle_id', { label: t('tasks.cycle'), hint: t('tasks.cycleHint'), filter: (c) => c.status === 'in_progress' || c.id === values.cycle_id }],
+            ['crop_id', { label: t('money.activityCrop') }],
+          ]
+        : []),
       ['species_id', { label: t('money.activitySpecies'), hint: t('money.activityHint') }],
       ['plot_id'],
       ['quantity', { hint: t('tasks.quantityHint') }],
@@ -233,7 +241,11 @@ export function newTaskSheet(d, farmId) {
       slot?.at.stop();
       slot = proofSlot(sh, 'before', held);
     },
-    prepare: () => {
+    values,
+    // A task on a field is for its crop, and by default its plot.
+    prepare: (f, row) => {
+      const cycle = row.cycle_id && d.byId.crop_cycles.get(row.cycle_id);
+      if (cycle) Object.assign(row, { crop_id: cycle.crop_id, species_id: null, plot_id: row.plot_id || cycle.plot_id || null });
       if (!slot.held.file) throw Object.assign(new Error('photo'), { code: 'before_photo_required' });
     },
     summary: () => [[t('tasks.photo.before'), t('tasks.photoTaken')]],

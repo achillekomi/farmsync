@@ -1112,6 +1112,8 @@ export const TABLES = {
       title: R.text(80, { min: 1 }),
       species_id: ref('species'),
       crop_id: ref('crops'),
+      // The field and season it is for (MAIS-2026-1): its labour cost per hectare.
+      cycle_id: ref('crop_cycles'),
       plot_id: ref('plots'),
       quantity: R.num(0, 100000000),
       unit: R.text(30),
@@ -1123,6 +1125,11 @@ export const TABLES = {
     {
       required: ['date', 'title'],
       money: ['price'],
+      indexes: ['farm_id', 'cycle_id'],
+      createRefCheck: (r, ref) => {
+        const cycle = r.cycle_id && ref('cycle_id');
+        return cycle && r.crop_id && cycle.crop_id !== r.crop_id ? { code: 'cycle_crop', message: 'This crop is not the one of the chosen field' } : null;
+      },
       writableBy: { review: ['admin', 'owner'], review_note: ['admin', 'owner'] },
       check: (r) =>
         r.review === 'refused' && String(r.review_note || '').trim().length < 3

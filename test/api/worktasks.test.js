@@ -2,8 +2,8 @@
 // the owner approves or refuses, and the pay is owed (and can be paid) only after
 // approval. Photos keep their time and position. Shared calculations in shared/worktasks.js.
 import { describe, it, expect } from 'vitest';
-import { admin, push, pullAll, mut, uuid, ofTable, farmTeam, catalogId, person } from './helpers.js';
-import { taskState, attendanceCost, taskPayOf, distanceM, tasksToReview } from '../../shared/worktasks.js';
+import { env, admin, push, pullAll, mut, uuid, ofTable, farmTeam, catalogId, person } from './helpers.js';
+import { taskState, attendanceCost, taskPayOf, distanceM, tasksToReview, cycleLabour } from '../../shared/worktasks.js';
 import { workerState } from '../../shared/fieldwork.js';
 
 const codes = (r) => r.body.rejected.map((x) => x.code);
@@ -66,6 +66,20 @@ describe('day labourers’ tasks on the server', () => {
     expect(ofTable((await pullAll(manager)).rows, 'work_tasks').find((x) => x.id === task).review).toBe('approved');
   });
 
+  it('a task on a field (crop cycle) must be for that field’s crop', async () => {
+    const a = await admin();
+    const { farm_id, manager } = await farmTeam(a);
+    const maize = await catalogId('crops', farm_id, 'Maïs');
+    const other = (await env.DB.prepare('SELECT id FROM crops WHERE farm_id = ? AND id != ? AND deleted = 0').bind(farm_id, maize).first()).id;
+    const cycle = uuid();
+    const r = await push(manager, [
+      mut('crop_cycles', cycle, { farm_id, code: 'MAIS-T-1', crop_id: maize, sowing_date: '2026-11-01', area_m2: 5000 }),
+      mut('work_tasks', uuid(), { farm_id, date: '2026-12-01', title: 'Semis', cycle_id: cycle, crop_id: maize }),
+      mut('work_tasks', uuid(), { farm_id, date: '2026-12-01', title: 'Semis', cycle_id: cycle, crop_id: other }),
+    ]);
+    expect(codes(r)).toEqual(['cycle_crop']);
+  });
+
   it('another farm’s task can’t be used', async () => {
     const a = await admin();
     const one = await farmTeam(a);
@@ -102,6 +116,20 @@ describe('day labourers’ tasks: shared calculations', () => {
     expect(taskPayOf(d, t1, 'w2')).toEqual({ owed: 3000, paid: 0, left: 3000 });
     t1.review = 'refused';
     expect(workerState(dOf(rows), w2, '2026-12-05').due).toBe(0);
+  });
+
+  it('a field’s labour: approved cost, waiting, per hectare', () => {
+    const cycle = { id: 'c1', farm_id: 'f', area_m2: 5000 };
+    const rows = {
+      farms: [farm],
+      workers: [w1],
+      work_tasks: [
+        { id: 't1', farm_id: 'f', date: '2026-11-02', title: 'Semis', cycle_id: 'c1', price: 10000, review: 'approved' },
+        { id: 't2', farm_id: 'f', date: '2026-11-20', title: 'Sarcler', cycle_id: 'c1', price: 15000 },
+        { id: 't3', farm_id: 'f', date: '2026-11-21', title: 'Refusée', cycle_id: 'c1', price: 9000, review: 'refused' },
+      ],
+    };
+    expect(cycleLabour(dOf(rows), cycle)).toMatchObject({ approved: 10000, waiting: 15000, perHa: 20000 });
   });
 
   it('flags: missing photos, no position, far from the farm, old photo, photos apart, cost above usual', () => {
