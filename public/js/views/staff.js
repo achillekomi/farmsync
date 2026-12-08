@@ -51,6 +51,7 @@ export function staffView(d, content) {
         <div class="stat"><div class="card"><b data-present>${esc(formatNumber(todayRows.reduce((n, a) => n + a.days, 0)))}</b><small>${esc(t('staff.daysToday'))}</small></div></div>
         ${can('attendance', roleOn(farm.id), 'create') && workers.length ? `<button class="btn primary block big" data-roll="${esc(farm.id)}">${icon('check')}${esc(t('staff.rollCall'))}</button>` : ''}
         ${canPay && workers.length ? `<button class="btn quiet block" style="margin-top:8px" data-pay="${esc(farm.id)}">${esc(t('staff.pay'))}</button>` : ''}
+        ${can('work_tasks', roleOn(farm.id), 'read') ? `<a class="btn quiet block" style="margin-top:8px" href="#/tasks">${icon('list')}${esc(t('tasks.title'))}</a>` : ''}
         <div class="group-title">${esc(t('staff.workers'))}</div>
         ${workers.length ? `<div class="list">${rows.join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('staff.noWorkersText'))}</p>`}`;
     })
@@ -75,6 +76,7 @@ export function workerView(d, id, content) {
     <div class="stat"><div class="card"><b>${esc(formatNumber(month))}</b><small>${esc(t('staff.daysThisMonth'))}</small></div>
       ${showLeft(w, w.farm_id) ? `<div class="card"><b data-left class="${st.left > 0 ? 'neg' : ''}">${esc(formatMoney(st.left))}</b><small>${esc(t('staff.leftToPay'))}</small></div>` : ''}</div>
     ${showLeft(w, w.farm_id) ? `<p class="hint" style="margin:-6px 4px 0">${esc(t('staff.leftExplain', { due: formatMoney(st.due), paid: formatMoney(st.paid) }))}</p>` : ''}
+    ${st.waiting ? `<p class="hint" style="margin:6px 4px 0">${esc(t('staff.waitingTasks', { n: formatNumber(st.waiting) }))}</p>` : ''}
     ${can('payments', roleOn(w.farm_id), 'create') ? `<button class="btn primary block big" style="margin-top:16px" data-pay>${esc(t('staff.pay'))}</button>` : ''}
     <div class="group-title">${esc(t('staff.payments'))}</div>
     ${pays.length ? `<div class="card rows">${pays.map((p) => `<button class="row" data-p="${esc(p.id)}"><span class="label">${esc(formatDate(p.date))}${p.advance ? `<small>${esc(t('staff.advance'))}</small>` : ''}</span><span class="value">${esc(formatMoney(p.amount))}</span>${d.pending.has(p.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}</button>`).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('staff.noPayment'))}</p>`}
@@ -171,7 +173,8 @@ export function attendanceSheet(d, farmId) {
   };
 }
 
-export function paymentSheet(d, farmId, values = {}) {
+// `fixed`: columns set by the screen (the task a payment is for).
+export function paymentSheet(d, farmId, values = {}, fixed = {}) {
   const cash = d.rows.money_accounts.filter((a) => a.farm_id === farmId && a.kind === 'cash')[0]?.id || null;
   const owner = isOwner(farmId);
   newRecord(d, {
@@ -187,6 +190,7 @@ export function paymentSheet(d, farmId, values = {}) {
       ['note'],
     ],
     values,
+    fixed,
     saved: t('staff.paySaved'),
   });
 }

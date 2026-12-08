@@ -65,7 +65,7 @@ export async function addPhotos(table, record, files, input, fields = {}) {
 }
 
 // Opening a record is the signal to fetch its photos; other photos stay on the server.
-async function hydrateTiles(d, el) {
+export async function hydrateTiles(d, el) {
   for (const tile of $$('.tile[data-att]', el)) {
     const att = d.attachments.find((a) => a.id === tile.dataset.att);
     if (!att || !tile.dataset.img || tile.querySelector('img')) continue;
@@ -87,7 +87,7 @@ async function hydrateTiles(d, el) {
 
 // The owner and the admin can remove a wrong photo, or put a new one in its place,
 // without touching the record itself (the server keeps the reason in the history).
-async function openAttachment(att, table, record) {
+export async function openAttachment(att, table, record) {
   if (!att) return;
   const owner = can('attachments', roleOn(att.farm_id), 'delete');
   let url = await localUrl(att.id);

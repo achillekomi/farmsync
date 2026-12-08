@@ -32,6 +32,8 @@ export const ENTRIES = [
   ['fuelLevel', '#/water', 'nav.today > water.title | money.record > water.count', 'fuel_log+'],
   ['otherWater', '#/water', 'nav.today > water.title | money.record > water.otherUse', 'fuel_log+'],
   ['staff', '#/staff', 'nav.today > staff.title', 'attendance'],
+  ['task', '#/tasks', 'nav.today > tasks.title | tasks.new', 'work_tasks+'],
+  ['taskReview', '#/tasks', 'nav.today > tasks.title | tasks.toReview', 'work_tasks~'],
   ['pay', '#/staff', 'nav.today > staff.title | staff.pay', 'payments+'],
 
   // Livestock

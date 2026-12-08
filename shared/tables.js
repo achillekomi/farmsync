@@ -26,6 +26,8 @@
 //   fillLater    per role, the only columns that role may change on a saved row, and
 //                only while they are still empty (the manager records a hatch, once)
 //   check        (row) => problem or null: a rule across the columns of one row
+//   createRefCheck (row, ref) => problem or null: a rule on a new row and the rows its
+//                reference columns point to (ref(col) gives the row, or undefined)
 //   createCheck  (row) => problem or null: a rule for new rows only (old rows stay correctable)
 //   siblings     { col, check(row, others) }: a rule across the rows sharing `col`
 //                Both return null or { code, message, ...details }: the code is
@@ -94,7 +96,8 @@ export const ENUMS = {
   bag_state: ['full', 'opened', 'empty_returned', 'missing'],
   // The two photos of a feed exit: the bag on the scale, then the feeders. A weighing's
   // photos are 'scale' too (one per animal weighed): the server reads the weight on them.
-  photo_kind: ['scale', 'feeders'],
+  photo_kind: ['scale', 'feeders', 'before', 'after', 'group'],
+  task_review: ['approved', 'refused'],
   cash_direction: ['in', 'out'],
   investment_type: ['building', 'tools', 'water_energy', 'breeding_animals', 'plantation', 'vehicle', 'other'],
   crop_status: ['in_progress', 'harvested', 'abandoned'],
@@ -136,12 +139,12 @@ const ref = (table) => R.id({ ref: table });
 // Records the manager's report of a mistake can point to. Grows with each business table.
 // Records that can be paid by the owner himself (what the farm owes him, shared/money.js).
 export const ADVANCE_TABLES = ['owner_expenses', 'cash_entries', 'investments', 'fuel_log', 'payments', 'batches', 'animals', 'livestock_events', 'vet_visits', 'stock_movements'];
-export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'broods', 'batch_moves', 'animal_moves', 'stock_movements', 'town_trips', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'vet_visits', 'crop_cycles', 'harvests', 'rainfall', 'soil_tests', 'fuel_log', 'attendance', 'payments'];
+export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'broods', 'batch_moves', 'animal_moves', 'stock_movements', 'town_trips', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'vet_visits', 'crop_cycles', 'harvests', 'rainfall', 'soil_tests', 'fuel_log', 'attendance', 'payments', 'work_tasks'];
 // What the server reads on a photo of the scale (src/scale.js): owner's control only.
 export const SCALE_READ_COLS = ['read_kg', 'read_status', 'read_at', 'read_tries'];
 
 // Records photos can be added to (a receipt, a bag on the scale…).
-export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'vet_visits', 'egg_collections', 'correction_requests', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'owner_expenses', 'investments', 'harvests', 'soil_tests', 'fuel_log', 'payments'];
+export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'vet_visits', 'egg_collections', 'correction_requests', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'owner_expenses', 'investments', 'harvests', 'soil_tests', 'fuel_log', 'payments', 'work_tasks'];
 
 // Business records: the manager adds them and never changes them afterwards (he
 // reports an error instead); the owner and the admin correct and delete, with history.
@@ -399,7 +402,15 @@ export const TABLES = {
       opening_amount_due: R.money(),
       phone: R.text(30),
     },
-    { required: ['name', 'role', 'pay_type'], defaults: { role: 'worker', pay_type: 'daily', opening_amount_due: 0 }, money: ['daily_rate', 'opening_amount_due'] }
+    {
+      required: ['name', 'role', 'pay_type'],
+      defaults: { role: 'worker', pay_type: 'daily', opening_amount_due: 0 },
+      money: ['daily_rate', 'opening_amount_due'],
+      // The manager adds a new day labourer on the spot (name, phone); what he is paid
+      // and owed stays the owner's to set.
+      permissions: { ...CATALOG_PERMISSIONS, manager: 'cr' },
+      writableBy: { daily_rate: ['admin', 'owner'], opening_amount_due: ['admin', 'owner'] },
+    }
   ),
   // The manager may add a customer (a new buyer at the market, offline), not change one.
   customers: catalog(
@@ -1052,10 +1063,18 @@ export const TABLES = {
 
   // A worker's day (or half day) on the farm, for an activity. Cost: days x daily rate.
   attendance: record(
-    { date: R.date(), worker_id: ref('workers'), days: R.num(0.5, 1), task: R.text(80), species_id: ref('species'), crop_id: ref('crops'), note: R.text(500) },
+    { date: R.date(), worker_id: ref('workers'), days: R.num(0.5, 1), task: R.text(80), species_id: ref('species'), crop_id: ref('crops'), task_id: ref('work_tasks'), note: R.text(500) },
     {
       required: ['date', 'worker_id', 'days'],
-      indexes: ['farm_id', 'worker_id'],
+      indexes: ['farm_id', 'worker_id', 'task_id'],
+      immutableAfterCreate: ['farm_id', 'task_id'],
+      // Days are added to a task until the owner has approved or refused it.
+      createRefCheck: (r, ref) => {
+        const task = r.task_id && ref('task_id');
+        if (!task) return null;
+        if (task.review) return { code: 'task_closed', message: 'This task was already checked by the owner' };
+        return r.date < task.date ? { code: 'before_task', message: 'This day is before the task started' } : null;
+      },
       siblings: {
         col: 'farm_id',
         check: (r, others) => {
@@ -1069,13 +1088,55 @@ export const TABLES = {
 
   // Wages paid (or an advance). What each worker is still owed is computed.
   payments: record(
-    { date: R.date(), worker_id: ref('workers'), amount: R.money({ min: 1 }), account_id: ref('money_accounts'), advance: R.bool(), note: R.text(500) },
+    { date: R.date(), worker_id: ref('workers'), amount: R.money({ min: 1 }), account_id: ref('money_accounts'), advance: R.bool(), task_id: ref('work_tasks'), note: R.text(500) },
     {
       required: ['date', 'worker_id', 'amount', 'account_id'],
       defaults: { advance: 0 },
       money: ['amount'],
-      indexes: ['farm_id', 'worker_id', 'account_id'],
+      indexes: ['farm_id', 'worker_id', 'account_id', 'task_id'],
+      // The pay of a task goes out only once the owner has approved it.
+      createRefCheck: (r, ref) =>
+        r.task_id && ref('task_id')?.review !== 'approved' ? { code: 'task_not_approved', message: 'The owner has not approved this task yet' } : null,
       check: (r) => notFuture(r.date),
+    }
+  ),
+
+  // A day labourers' task, paid once the owner has checked it: what to do, where, how
+  // much (500 cuttings, 2 000 m²…) and the agreed price for the whole task (none: the
+  // days at each worker's daily rate). Proof photos (before, after, the group) hang off
+  // it; the workers' days are attendance rows with task_id. Only the owner and the
+  // admin approve or refuse (with a reason); the manager reports an error instead.
+  work_tasks: record(
+    {
+      date: R.date(),
+      title: R.text(80, { min: 1 }),
+      species_id: ref('species'),
+      crop_id: ref('crops'),
+      // The field and season it is for (MAIS-2026-1): its labour cost per hectare.
+      cycle_id: ref('crop_cycles'),
+      plot_id: ref('plots'),
+      quantity: R.num(0, 100000000),
+      unit: R.text(30),
+      price: R.money(),
+      note: R.text(500),
+      review: R.enum(ENUMS.task_review),
+      review_note: R.text(300),
+    },
+    {
+      required: ['date', 'title'],
+      money: ['price'],
+      indexes: ['farm_id', 'cycle_id'],
+      createRefCheck: (r, ref) => {
+        const cycle = r.cycle_id && ref('cycle_id');
+        return cycle && r.crop_id && cycle.crop_id !== r.crop_id ? { code: 'cycle_crop', message: 'This crop is not the one of the chosen field' } : null;
+      },
+      writableBy: { review: ['admin', 'owner'], review_note: ['admin', 'owner'] },
+      check: (r) =>
+        r.review === 'refused' && String(r.review_note || '').trim().length < 3
+          ? { code: 'refusal_reason', message: 'Say why the task is refused' }
+          : r.quantity != null && !String(r.unit || '').trim()
+            ? { code: 'unit_required', message: 'Give the unit of the quantity' }
+            : oneActivity(r) || notFuture(r.date),
     }
   ),
 
@@ -1160,10 +1221,16 @@ export const TABLES = {
       width: R.int(0, 20000),
       height: R.int(0, 20000),
       kind: R.enum(ENUMS.photo_kind),
+      // Proof photos: the phone's clock when added, the file's own time, the position.
+      captured_at: R.int(0, 9999999999999),
+      taken_at: R.int(0, 9999999999999),
+      gps_lat: R.num(-90, 90),
+      gps_lng: R.num(-180, 180),
+      gps_accuracy: R.num(0, 1000000),
     },
     required: ['farm_id', 'parent_table', 'parent_id', 'name', 'mime', 'size'],
     // The stored bytes are checked against these details, so they never change.
-    immutableAfterCreate: ['farm_id', 'parent_table', 'parent_id', 'name', 'mime', 'size', 'width', 'height', 'kind'],
+    immutableAfterCreate: ['farm_id', 'parent_table', 'parent_id', 'name', 'mime', 'size', 'width', 'height', 'kind', 'captured_at', 'taken_at', 'gps_lat', 'gps_lng', 'gps_accuracy'],
     // The weight read by the server on a photo of the scale (src/scale.js) is the
     // owner's control: the manager and the viewer never receive it.
     serverCols: ['uploaded', ...SCALE_READ_COLS],

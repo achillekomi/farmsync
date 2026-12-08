@@ -17,6 +17,7 @@ import { controlFarms, movementSheet, movementDetail, qtyText } from './stock.js
 import { controlSheet, eventDetail, eggDetail } from './herd.js';
 import { ui } from './animals.js';
 import { entryAlerts } from '../../shared/report.js';
+import { tasksToReview, taskState } from '../../shared/worktasks.js';
 
 // Four weeks back: last Saturday's control and anything left from the ones before.
 const SINCE_DAYS = 28;
@@ -27,6 +28,19 @@ function entriesBlock(d, farm) {
   if (!list.length) return '';
   return `<div class="group-title">${esc(t('control.entries'))}</div>
     <div class="card rows" data-entries>${list.map((a) => `<a class="row" href="${esc(a.href)}"><span class="label">${icon('alert')} ${esc(a.text)}</span>${icon('chev')}</a>`).join('')}</div>`;
+}
+
+// Day labourers' tasks finished and waiting for the owner, each opening the task.
+function tasksBlock(d, farm) {
+  const list = tasksToReview(d, farm.id);
+  if (!list.length) return '';
+  return `<div class="group-title">${esc(t('tasks.toReview'))}</div>
+    <div class="card rows" data-tasks>${list
+      .map((x) => {
+        const n = taskState(d, x).flags.length;
+        return `<a class="row" href="#/task/${esc(x.id)}"><span class="label">${esc(x.title)}<small>${esc(formatDate(x.date))}${n ? ` · ${esc(t('tasks.flagsN', { n }))}` : ''}</small></span>${icon('chev')}</a>`;
+      })
+      .join('')}</div>`;
 }
 
 export function controlView(d, content) {
@@ -50,6 +64,7 @@ export function controlView(d, content) {
         </div>
         <div class="group-title">${esc(t('control.toCheck'))}</div>
         ${alerts.length ? `<div class="card rows">${alerts.map((a, i) => alertRow(d, a, `${farm.id}:${i}`)).join('')}</div>` : `<div class="callout">${esc(t('control.nothing'))}</div>`}
+        ${tasksBlock(d, farm)}
         ${entriesBlock(d, farm)}
         <div class="group-title">${esc(t('bags.title'))}</div>
         ${bags.length ? `<div class="card rows">${bags.map((b) => bagRow(d, b)).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('bags.none'))}</p>`}`;
