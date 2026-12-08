@@ -5,18 +5,31 @@
 //
 // `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
 
+import { toKg } from './stock.js';
+
 // A photo further than this from the farm's position (beyond the GPS accuracy) is flagged.
 export const FAR_FROM_FARM_M = 500;
 // The "before" and "after" photos of a task further apart than this are flagged.
 export const PHOTOS_APART_M = 300;
 // A photo whose file is older than this when it was added came from the gallery.
 export const OLD_PHOTO_MS = 30 * 60 * 1000;
+// A harvest task bringing in less than this share of the usual kilos per work day.
+export const LOW_PER_DAY = 0.7;
 // A task costing this much more than the usual (per unit) raises an alert.
 export const OVER_USUAL = 0.3;
 // How many earlier approved tasks of the same kind make "the usual".
 const USUAL_OF = 5;
 
 const round = (n, p = 100) => Math.round(n * p) / p;
+
+// A harvest made by a task: the kilos it brought in and the kilos per work day.
+export function harvestPerDay(d, task) {
+  const hs = (d.rows.harvests || []).filter((h) => h.task_id === task.id);
+  if (!hs.length) return null;
+  const kg = hs.reduce((n, h) => n + (toKg(d, h.unit_id, h.quantity) || 0), 0);
+  const days = taskDays(d, task.id).reduce((n, a) => n + (a.days || 0), 0);
+  return { kg: round(kg), days, perDay: days ? round(kg / days) : null };
+}
 
 // Metres between two positions (haversine).
 export function distanceM(lat1, lng1, lat2, lng2) {
@@ -126,8 +139,23 @@ export function taskState(d, task) {
     if (usual.cost > 0 && perUnit.cost > usual.cost * (1 + OVER_USUAL)) flags.push({ code: 'cost_over_usual', pct: Math.round((perUnit.cost / usual.cost - 1) * 100), usual: usual.cost });
     else if (usual.days > 0 && perUnit.days > usual.days * (1 + OVER_USUAL)) flags.push({ code: 'days_over_usual', pct: Math.round((perUnit.days / usual.days - 1) * 100), usual: usual.days });
   }
+  // A harvest task: kilos per work day against the earlier harvest tasks of the same crop.
+  const harvest = harvestPerDay(d, task);
+  if (harvest?.perDay) {
+    const earlier = (d.rows.work_tasks || [])
+      .filter((x) => x.id !== task.id && x.farm_id === task.farm_id && x.review === 'approved' && x.crop_id === task.crop_id && x.date <= task.date)
+      .map((x) => harvestPerDay(d, x))
+      .filter((h) => h?.perDay)
+      .slice(-USUAL_OF);
+    if (earlier.length) {
+      const usualKg = round(earlier.reduce((n, h) => n + h.perDay, 0) / earlier.length);
+      harvest.usual = usualKg;
+      if (harvest.perDay < usualKg * LOW_PER_DAY) flags.push({ code: 'harvest_per_day_low', perDay: harvest.perDay, usual: usualKg });
+    }
+  }
   return {
     status,
+    harvest,
     farmHasGps: hasFarmGps(farm),
     workers: [...perWorker].map(([workerId, n]) => ({ workerId, days: n })),
     totalDays,
