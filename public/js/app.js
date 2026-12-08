@@ -25,6 +25,7 @@ import { boardView } from './views/board.js';
 import { labelsView, openCode } from './views/labels.js';
 import { receiptView } from './views/receipt.js';
 import { staffView, workerView } from './views/staff.js';
+import { tasksView, taskView } from './views/tasks.js';
 import { farmsView } from './views/farms.js';
 import { accountView, signOutFlow } from './views/account.js';
 import { settingsView } from './views/settings.js';
@@ -50,6 +51,7 @@ function goBack() {
   else if (hash.startsWith('#/receipt/')) history.back();
   else if (hash.startsWith('#/cycle/')) location.hash = '#/crops';
   else if (hash.startsWith('#/worker/')) location.hash = '#/staff';
+  else if (hash.startsWith('#/task/')) location.hash = '#/tasks';
   else if (hash.startsWith('#/brood/')) location.hash = '#/broods';
   else if (/^#\/(batch|animal)\//.test(hash) && ui.fromList) history.back();
   else if (hash.startsWith('#/item/')) location.hash = lastTab === '#/today' ? '#/stock' : lastTab;
@@ -89,6 +91,7 @@ async function render(navigated) {
   const cust = hash.match(/^#\/customer\/(.+)$/);
   const cycle = hash.match(/^#\/cycle\/(.+)$/);
   const worker = hash.match(/^#\/worker\/(.+)$/);
+  const task = hash.match(/^#\/task\/(.+)$/);
   const scanned = hash.match(/^#\/q\/(.+)$/);
   const brood = hash.match(/^#\/brood\/(.+)$/);
   const receipt = hash.match(/^#\/receipt\/(.+)$/);
@@ -96,7 +99,7 @@ async function render(navigated) {
   const trip = hash.match(/^#\/trip\/(.+)$/);
   const advances = hash.match(/^#\/advances(?:\/(.+))?$/);
   const charges = hash.match(/^#\/charges\/(.+)$/);
-  const sub = ['#/water', '#/staff', '#/board', '#/labels'].includes(hash);
+  const sub = ['#/water', '#/staff', '#/tasks', '#/board', '#/labels'].includes(hash);
   if (['#/today', '#/animals', '#/crops', '#/stock', '#/money', '#/me'].includes(hash)) lastTab = hash;
   if (navigated && hash.startsWith('#/settings/') && !shownHash?.startsWith('#/settings/')) settingsFrom = shownHash === '#/me' ? '#/me' : '#/farms';
   shownHash = hash;
@@ -113,6 +116,8 @@ async function render(navigated) {
   else if (cust) customerView(d, cust[1], content);
   else if (cycle) cycleView(d, cycle[1], content);
   else if (worker) workerView(d, worker[1], content);
+  else if (task) taskView(d, task[1], content);
+  else if (hash === '#/tasks') tasksView(d, content);
   else if (hash === '#/crops') cropsView(d, content);
   else if (hash === '#/water') waterView(d, content);
   else if (hash === '#/board') boardView(d, content);
@@ -136,7 +141,7 @@ async function render(navigated) {
   if (navigated) {
     content.scrollTop = 0;
     content.classList.remove('slide-in');
-    if (m || st || item || cust || cycle || worker || receipt || accounts || advances || charges || trip || sub || hash === '#/farms' || hash === '#/reports' || brood || hash === '#/broods' || hash === '#/sites' || hash === '#/vet' || hash === '#/breeding' || hash === '#/control') void content.offsetWidth, content.classList.add('slide-in');
+    if (m || st || item || cust || cycle || worker || task || receipt || accounts || advances || charges || trip || sub || hash === '#/farms' || hash === '#/reports' || brood || hash === '#/broods' || hash === '#/sites' || hash === '#/vet' || hash === '#/breeding' || hash === '#/control') void content.offsetWidth, content.classList.add('slide-in');
   } else content.scrollTop = scroll;
 }
 

@@ -92,7 +92,7 @@ const arrived = addDays(todayIso, -9); // broilers 1 day old on arrival: 10 days
 const local = (page, fn, arg) => page.evaluate(fn, arg);
 
 test('phones offline and online: nothing is lost, errors get reported and corrected', async ({ browser }) => {
-  test.setTimeout(300000);
+  test.setTimeout(480000);
   const errors = [];
   const A = await browser.newContext();
   const B = await browser.newContext();
@@ -1384,6 +1384,71 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await search.press('Enter');
   await expect(b.locator('#title')).toHaveText('Élevage');
   await expect(b.locator('#toast')).toContainText('Ensuite : Ajouter un événement › Vaccin');
+
+  // ---------- day labourers' task: photos with the phone's position, paid after the owner's approval ----------
+  await b.clock.setSystemTime(new Date()); // the phone's date put right again
+  await B.grantPermissions(['geolocation']);
+  await B.setGeolocation({ latitude: 6.5372, longitude: 1.2135 }); // on the farm
+  await B.setOffline(true);
+  await tab(b, 'Aujourd’hui');
+  await b.locator('[data-work^="tasks:"]').click();
+  await expect(b.locator('#title')).toHaveText('Tâches des journaliers');
+  await b.locator('[data-new]').click();
+  await sheet(b).locator('input[name=title]').fill('Sarcler la parcelle B');
+  await sheet(b).locator('select[name=crop_id]').selectOption({ label: 'Maïs' });
+  await sheet(b).locator('input[name=quantity]').fill('2000');
+  await sheet(b).locator('input[name=unit]').fill('m²');
+  await sheet(b).locator('input[name=price]').fill('12000');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b)).toContainText('Prenez la photo avant de commencer');
+  await sheet(b).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'avant.bmp'));
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('#title')).toHaveText('Sarcler la parcelle B');
+  await expect(b.locator('.content')).toContainText('En cours');
+  await b.getByRole('button', { name: 'Présences sur cette tâche' }).click();
+  await sheet(b).locator('[data-newname]').fill('Afi');
+  await sheet(b).locator('[data-addw]').click();
+  await sheet(b).locator('.row.roll', { hasText: 'Koffi' }).getByRole('button', { name: '½' }).click(); // already ½ day today
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b)).toContainText('Prenez la photo du groupe au travail');
+  await sheet(b).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'groupe.bmp'));
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('#toast')).toContainText('2 présence(s) enregistrée(s)');
+  await expect(b.locator('.content')).toContainText('Journaliers (1,5 jour(s))');
+  // The photo after is taken 2.5 km away.
+  await B.setGeolocation({ latitude: 6.56, longitude: 1.2135 });
+  await b.getByRole('button', { name: 'Tâche finie : photo après' }).click();
+  await sheet(b).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'apres.bmp'));
+  await sheet(b).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(b.locator('.content')).toContainText('en attente de la validation du propriétaire');
+  await shot(b, '41-manager-task');
+  await B.setOffline(false);
+  await synced(b);
+  await tab(b, 'Compte');
+  await expect(b.locator('.content')).not.toContainText('Changements refusés');
+
+  await syncNow(c);
+  await c.evaluate(() => (location.hash = '#/control'));
+  await expect(c.locator('[data-tasks]')).toContainText('Sarcler la parcelle B');
+  await c.locator('[data-tasks] .row').first().click();
+  await expect(c.locator('#title')).toHaveText('Sarcler la parcelle B');
+  await expect(c.locator('[data-flags]')).toContainText('Photo après : prise à 2');
+  await expect(c.locator('[data-flags]')).toContainText('Photos avant et après prises à');
+  await expect(c.locator('.content')).toContainText(/\d+ m de la ferme/);
+  await shot(c, '42-owner-task-review');
+  await c.getByRole('button', { name: 'Valider' }).click();
+  await sheet(c).getByRole('button', { name: 'Valider' }).click();
+  await expect(c.locator('.content')).toContainText('Tâche validée par le propriétaire');
+  // The agreed 12 000 F is shared by days: Afi 1 day = 8 000 F, Koffi ½ day = 4 000 F.
+  await c.locator('.row', { hasText: 'Afi' }).getByRole('button', { name: 'Payer' }).click();
+  await expect(sheet(c).locator('input[name=amount]')).toHaveValue('8 000');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('.row', { hasText: 'Afi' })).toContainText('Payé');
+  await expect(c.locator('.row', { hasText: 'Koffi' })).toContainText('reste 4 000 F');
+  await shot(c, '43-owner-task-approved');
+  await synced(c);
 
   expect(errors).toEqual([]);
   await A.close();
