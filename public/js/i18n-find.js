@@ -118,6 +118,8 @@ export const fr = {
   'find.w.newCycle': 'semer semis planter parcelle champ',
   'find.e.crops': 'Voir les cultures et la pluie',
   'find.w.crops': 'champ parcelle saison',
+  'find.e.soilTest': 'Noter une analyse de sol (facultatif)',
+  'find.w.soilTest': 'sol terre analyse laboratoire labo ph azote phosphore potassium npk engrais bulletin',
 
   'find.e.stockIn': 'Noter une entrée en stock (achat, livraison)',
   'find.w.stockIn': 'acheter achat livraison provenderie sac aliment',
@@ -353,6 +355,8 @@ export const en = {
   'find.w.newCycle': 'sow sowing plant plot field',
   'find.e.crops': 'See crops and rain',
   'find.w.crops': 'field plot season',
+  'find.e.soilTest': 'Record a soil analysis (optional)',
+  'find.w.soilTest': 'soil test analysis lab laboratory ph nitrogen phosphorus potassium npk fertiliser report',
 
   'find.e.stockIn': 'Record stock coming in (purchase, delivery)',
   'find.w.stockIn': 'buy purchase delivery feed bag',
