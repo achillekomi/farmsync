@@ -176,7 +176,13 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(b.getByRole('heading', { name: 'Connexion' })).toBeVisible();
   // Before signing in: the legal pages and customer support, at the bottom of the screen.
   await shot(b, '51-sign-in-legal-links');
-  await b.getByRole('button', { name: 'Confidentialité' }).click();
+  await b.locator('.legal-links').getByRole('button', { name: 'Mentions légales' }).click();
+  await expect(sheet(b).locator('.legal-facts')).toContainText('TG-LOM 2020 B 0028');
+  await expect(sheet(b).locator('.legal-facts')).not.toContainText('Capital social'); // not given yet: left out
+  await shot(b, '51b-legal-notice');
+  await sheet(b).getByRole('button', { name: 'Fermer' }).click();
+  await expect(sheet(b)).toHaveCount(0);
+  await b.locator('.legal-links').getByRole('button', { name: 'Confidentialité' }).click();
   await expect(sheet(b).getByRole('heading', { name: 'Confidentialité' })).toBeVisible();
   await expect(sheet(b)).toContainText('loi n° 2019-014');
   await expect(sheet(b)).toContainText('info@echange.sarl');
@@ -185,7 +191,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(sheet(b)).toContainText('Chaque ferme reste propriétaire de ses données');
   await sheet(b).getByRole('button', { name: 'Fermer' }).click();
   await expect(sheet(b)).toHaveCount(0);
-  await b.getByRole('button', { name: 'Besoin d’aide ?' }).click();
+  await b.locator('.legal-links').getByRole('button', { name: 'Besoin d’aide ?' }).click();
   await expect(sheet(b).getByRole('link', { name: /Écrire sur WhatsApp/ })).toHaveAttribute('href', /^https:\/\/wa\.me\/22890615399\?text=/);
   await expect(sheet(b).getByRole('link', { name: /Envoyer un e-mail/ })).toHaveAttribute('href', /^mailto:info@echange\.sarl/);
   await shot(b, '53-support');

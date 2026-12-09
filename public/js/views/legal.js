@@ -18,7 +18,8 @@ const PAGES = {
   privacy: { title: 'legal.privacy', hint: 'legal.privacyHint', sections: ['who', 'what', 'why', 'see', 'where', 'keep', 'safe', 'rights'] },
   terms: { title: 'legal.terms', hint: 'legal.termsHint', sections: ['what', 'accounts', 'data', 'owner', 'use', 'limits', 'end'] },
 };
-// The publisher's facts shown at the top of the legal notice, in this order.
+// The publisher's facts shown at the top of the legal notice, in this order. One not given
+// yet is left out, except for admins, who see it "à compléter".
 // Fields of the admin's form that come with an example.
 const HINTS = ['publisher_address', 'capital'];
 const NOTICE_FACTS = ['publisher_name', 'publisher_address', 'rccm', 'nif', 'capital', 'director'];
@@ -72,7 +73,7 @@ function pageHtml(page, f) {
   const p = PAGES[page];
   const facts =
     page === 'notice'
-      ? `<div class="card rows legal-facts">${NOTICE_FACTS.map(
+      ? `<div class="card rows legal-facts">${NOTICE_FACTS.filter((k) => f[k] || isAdmin()).map(
           (k) => `<div class="row"><span class="label">${esc(t(`legal.f.${k}`))}</span><span class="value ${f[k] ? '' : 'late'}">${esc(f[k] || t('legal.missing'))}</span></div>`
         ).join('')}</div>`
       : '';
