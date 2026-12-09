@@ -62,6 +62,18 @@ export function phoneWithCountry(digits) {
   return null;
 }
 
+// Every E.164 number that digits typed without "+" can be, one per known country whose
+// local numbers (or country code + local number) look like them. Two countries whose
+// local numbers look alike give two: the sign-in finds the account among them.
+export function phoneCandidates(digits) {
+  const out = new Set();
+  for (const { phone } of Object.values(COUNTRIES)) {
+    if (phone.local.test(digits)) out.add(`+${phone.code}${digits}`);
+    if (digits.startsWith(phone.code) && phone.local.test(digits.slice(phone.code.length))) out.add(`+${digits}`);
+  }
+  return [...out];
+}
+
 // Farm settings of a new farm of that country (they replace the template's).
 export const countrySettings = (country) => COUNTRIES[country]?.settings || {};
 

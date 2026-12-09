@@ -4,7 +4,7 @@
 // A rule is a plain object: { type, ...options }. check(rule, value) returns null when
 // the value is acceptable, or a short English sentence (the server's rejection reason).
 // Every value that passes is safe to bind in D1 (string, integer, finite number or null).
-import { phoneWithCountry } from './countries.js';
+import { phoneCandidates } from './countries.js';
 
 export const ID_RE = /^[A-Za-z0-9-]{8,64}$/;
 export const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -100,11 +100,15 @@ export function check(rule, value, label = 'value') {
 // Phone numbers are stored in E.164. A local number of a known country gets its code
 // (8 digits: Togo +228; 9 digits from 6 or 2: Cameroon +237; shared/countries.js).
 // Returns null when the input can't be a phone number.
-export function normalizePhone(input) {
+// `preferCode` (« 237 »): the country to choose when the digits fit several.
+export function normalizePhone(input, preferCode = null) {
   if (typeof input !== 'string') return null;
   let s = input.trim().replace(/[\s().-]/g, '');
   if (s.startsWith('00')) s = `+${s.slice(2)}`;
-  if (/^\d+$/.test(s)) s = phoneWithCountry(s) || s;
+  if (/^\d+$/.test(s)) {
+    const all = phoneCandidates(s);
+    s = all.find((p) => preferCode && p.startsWith(`+${preferCode}`)) || all[0] || s;
+  }
   return PHONE_RE.test(s) ? s : null;
 }
 

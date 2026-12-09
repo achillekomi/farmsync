@@ -2,8 +2,9 @@
 // middleware that loads the person and their farm roles on every request.
 // Web Crypto only.
 
-import { json, fail, readJson, bumpSeq, CUR_SEQ } from './http.js';
-import { parseIdentifier, normalizeEmail, normalizePhone, secretError, secretCode } from '../shared/validate.js';
+import { profileOf, phoneCandidates } from '../shared/countries.js';
+import { json, fail, readJson, bumpSeq, CUR_SEQ, selectIn } from './http.js';
+import { parseIdentifier, normalizeEmail, normalizePhone, secretError, secretCode, isId } from '../shared/validate.js';
 import { LANGS } from '../shared/tables.js';
 
 const enc = new TextEncoder();
@@ -205,7 +206,10 @@ const DUMMY = { hash: '0'.repeat(64), salt: '0'.repeat(32) };
 export async function authRoutes(req, env, path, method) {
   if (path === '/api/auth/status' && method === 'GET') {
     const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first();
-    return json({ needsSetup: row.n === 0, needsCode: row.n === 0 && !!env.SETUP_CODE });
+    // On a farm's own address, the country code its phone numbers get (sign-in hint).
+    const farmId = farmOfHost(env, new URL(req.url).hostname);
+    const farm = farmId ? await env.DB.prepare('SELECT timezone FROM farms WHERE id = ? AND deleted = 0').bind(farmId).first() : null;
+    return json({ needsSetup: row.n === 0, needsCode: row.n === 0 && !!env.SETUP_CODE, phoneCode: farm ? profileOf(farm).phone.code : null });
   }
 
   // The very first admin. Refused once any user exists (checked inside the INSERT,
@@ -225,7 +229,21 @@ export async function authRoutes(req, env, path, method) {
     const ipKey = `ip:${clientIp(req)}`;
     const ident = parseIdentifier(String(b.identifier ?? '').slice(0, 200));
     const secret = String(b.secret ?? '').slice(0, 200);
-    const user = ident ? await env.DB.prepare(`SELECT * FROM users WHERE ${ident.kind} = ?`).bind(ident.value).first() : null;
+    let user = ident ? await env.DB.prepare(`SELECT * FROM users WHERE ${ident.kind} = ?`).bind(ident.value).first() : null;
+    // A number typed without its country code: it can be a number of any known country
+    // (shared/countries.js). One account among them: that one. Several: the country of
+    // the farm's address, else the person types the code.
+    const typed = String(b.typed ?? '').replace(/[\s().-]/g, '').slice(0, 30);
+    if (ident?.kind === 'phone' && /^\d+$/.test(typed)) {
+      const found = await selectIn(env.DB, 'SELECT * FROM users WHERE phone IN (?)', phoneCandidates(typed));
+      if (found.length > 1) {
+        const farmId = farmOfHost(env, new URL(req.url).hostname);
+        const farm = farmId ? await env.DB.prepare('SELECT timezone FROM farms WHERE id = ?').bind(farmId).first() : null;
+        const here = farm && found.find((u) => u.phone.startsWith(`+${profileOf(farm).phone.code}`));
+        if (!here) return fail(409, 'phone_ambiguous', 'Several accounts have this number: type it with + and the country code');
+        user = here;
+      } else user = found[0] || user;
+    }
     const keys = user ? [ipKey, `acct:${user.id}`] : [ipKey];
 
     const until = await lockedUntil(env.DB, keys, now);
@@ -315,7 +333,9 @@ export async function insertUser(env, b, createdBy, first = false) {
   if (!name || name.length > 80) return { error: 'Name must be 1 to 80 characters', code: 'bad_name' };
   const email = b.email ? normalizeEmail(b.email) : null;
   if (b.email && !email) return { error: 'Enter a valid e-mail address', code: 'bad_email' };
-  const phone = b.phone ? normalizePhone(b.phone) : null;
+  // A number typed without its country code gets the one of the person's farm.
+  const farm = b.phone && isId(b.farm_id) ? await env.DB.prepare('SELECT timezone FROM farms WHERE id = ?').bind(b.farm_id).first() : null;
+  const phone = b.phone ? normalizePhone(b.phone, farm ? profileOf(farm).phone.code : null) : null;
   if (b.phone && !phone) return { error: 'Enter a valid phone number', code: 'bad_phone' };
   if (!email && !phone) return { error: 'Enter an e-mail address or a phone number', code: 'need_identifier' };
   const kind = b.secret_kind === 'pin' ? 'pin' : 'password';
