@@ -17,7 +17,7 @@ import { tripBalance } from '../../shared/stock.js';
 import { referencePrice, tooLow, gapPct, lowPrice } from '../../shared/prices.js';
 import { storesOf, isStore } from '../../shared/stores.js';
 import { saleAmount, animalPurchases, saleCredit, ownersSale, receivables, balances, managerCash, cashDay, supplierDebt, chargeState, investmentShare, OUTSIDE_CASH, ownerAdvances } from '../../shared/money.js';
-import { newRecord, editRecord, detailRows } from '../ui/record.js';
+import { newRecord, editRecord, detailRows, activityHint } from '../ui/record.js';
 import { rowName } from '../ui/fields.js';
 import { photosHtml, wirePhotos, addPhotos } from '../ui/photos.js';
 import { deleteSheet, historyHtml } from './history.js';
@@ -520,7 +520,7 @@ export function cashSheet(d, farmId, direction, values = {}, { fixed = {}, title
       ['amount'],
       ['account_id', { value: cashFirst(d, farmId), filter: (a) => (owner ? realAccount(a) : cashAccount(a) || a.kind === 'supplier_debt') }],
       ['species_id', { label: t('money.activitySpecies') }],
-      ['crop_id', { label: t('money.activityCrop'), hint: t('money.activityHint') }],
+      ['crop_id', { label: t('money.activityCrop'), hint: activityHint(d, farmId) }],
       // An expense for one batch or one animal counts in its cost (and its species').
       ...(direction === 'out'
         ? [
@@ -560,7 +560,7 @@ export function ownerExpenseSheet(d, farmId, values = {}, { fixed = {}, title = 
       ['category_id', { filter: (c) => c.direction !== 'in' }],
       ['amount'],
       ['species_id', { label: t('money.activitySpecies') }],
-      ['crop_id', { label: t('money.activityCrop'), hint: t('money.activityHint') }],
+      ['crop_id', { label: t('money.activityCrop'), hint: activityHint(d, farmId) }],
       ['fixed_charge_id'],
       ['reference'],
       ['note'],
@@ -588,7 +588,7 @@ function chargeSheet(d, farmId) {
       ['worker_id'],
       ['usual_account_id', { hint: t('money.usualAccountHint') }],
       ['species_id', { label: t('money.activitySpecies') }],
-      ['crop_id', { label: t('money.activityCrop'), hint: t('money.activityHint') }],
+      ['crop_id', { label: t('money.activityCrop'), hint: activityHint(d, farmId) }],
       ['note'],
     ],
     saved: t('money.chargeSaved'),
@@ -609,7 +609,7 @@ function investmentSheet(d, farmId) {
       ['account_id', { hint: t('money.investmentAccountHint') }],
       ['useful_life_years', { hint: t('money.lifeHint', { list: ENUMS.investment_type.map((ty) => `${t(`enum.${ty}`)} ${USEFUL_LIFE[ty]}`).join(', ') }) }],
       ['species_id', { label: t('money.activitySpecies') }],
-      ['crop_id', { label: t('money.activityCrop'), hint: t('money.activityHint') }],
+      ['crop_id', { label: t('money.activityCrop'), hint: activityHint(d, farmId) }],
       ['note'],
     ],
     saved: t('money.investmentSaved'),

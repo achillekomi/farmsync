@@ -34,7 +34,8 @@ const farmsWhere = (d, table, op) => d.farms.filter((f) => can(table, roleOn(f.i
 const shownFarms = (d) => (ui.farm && d.farms.some((f) => f.id === ui.farm) ? d.farms.filter((f) => f.id === ui.farm) : d.farms);
 export const unitName = (d, unitId) => (unitId ? d.byId.units.get(unitId)?.name || '?' : 'kg');
 export const qtyText = (d, m) => `${formatNumber(m.quantity)} ${unitName(d, m.unit_id)}`;
-export const controlFarms = (d) => farmsWhere(d, 'feed_bags', 'update');
+// The Saturday control (feed bags, head counts, weighings, feed): animals only.
+export const controlFarms = (d) => farmsWhere(d, 'feed_bags', 'update').filter((f) => f.module_livestock !== 0);
 
 // "170 kg (3,4 sac 50 kg)", "12 kg", "8 dose"; eggs: "12 plateaux et 10 œufs (370 œufs)".
 export function levelText(d, item, lv) {

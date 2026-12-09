@@ -139,6 +139,17 @@ describe('margins and the Sunday report', () => {
     expect(alertsOf(d, { ...farm, cash_alert_threshold: null }, '2026-11-29', t).some((a) => a.text.startsWith('Caisse basse'))).toBe(false);
   });
 
+  it('a farm without the Livestock module: no feed control in the report, the crops still there', () => {
+    const rows = base();
+    const d = farmData({ ...rows, species: [], batches: [], stock_movements: [], sales: rows.sales.filter((x) => !x.batch_id) });
+    const withAnimals = weeklyReport(d, farm, '2026-11-29', t).text;
+    expect(withAnimals).toContain('CONTRÔLE DE L’ALIMENT');
+    const r = weeklyReport(d, { ...farm, module_livestock: 0 }, '2026-11-29', t).text;
+    expect(r).not.toContain('CONTRÔLE DE L’ALIMENT');
+    expect(r).not.toContain('Aliment donné');
+    expect(r).toContain('PIM-1 : 89 jours');
+  });
+
   it('ready to sell: at the target age, or when a day of feed costs more than the weight gained', () => {
     const d = farmData({
       ...base(),
