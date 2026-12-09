@@ -264,10 +264,12 @@ function recentRow(d, table, r) {
     const what =
       r.kind === 'stock'
         ? `${t('money.stockBought')} · ${name('items', r.row.item_id)}`
-        : r.kind === 'vet'
+        : r.kind === 'machine'
+          ? `${t(`enum.${r.row.type}`)} · ${name('machines', r.row.machine_id)}`
+          : r.kind === 'vet'
           ? `${t('vet.visit')} · ${r.row.vet_name}`
           : `${t(`enum.${r.row.type}`)}${target ? ` · ${target.code || target.tag}` : ''}`;
-    const href = r.kind === 'stock' ? `#/item/${r.row.item_id}` : r.kind === 'vet' ? null : target ? `#/${r.row.batch_id ? 'batch' : 'animal'}/${target.id}` : null;
+    const href = r.kind === 'stock' ? `#/item/${r.row.item_id}` : r.kind === 'machine' ? `#/machine/${r.row.machine_id}` : r.kind === 'vet' ? null : target ? `#/${r.row.batch_id ? 'batch' : 'animal'}/${target.id}` : null;
     const inner = `<span class="label">${esc(what)}<small>${esc(formatDate(r.date))} · ${esc(name('money_accounts', r.account_id))}</small></span>
     <span class="value">− ${esc(formatMoney(r.amount))}</span>${d.pending.has(r.row.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}`;
     return href ? `<a class="row" href="${esc(href)}">${inner}</a>` : `<button class="row" data-visit="${esc(r.row.id)}">${inner}</button>`;

@@ -20,6 +20,7 @@ import { pumpingSheet, waterSummary } from './water.js';
 import { attendanceSheet } from './staff.js';
 import { attendanceOn } from '../../shared/fieldwork.js';
 import { taskStatus } from '../../shared/worktasks.js';
+import { machineSummary } from '../../shared/machines.js';
 import { spoilAlerts } from '../../shared/stores.js';
 import { alertsOf } from '../../shared/report.js';
 import { boardFarms } from './board.js';
@@ -108,6 +109,14 @@ function tasksLine(d, farmId) {
   return t('today.tasksLine', { open: st.filter((s) => s === 'in_progress').length, review: st.filter((s) => s === 'to_review').length });
 }
 
+// Machines: how many, and those broken, lost or due for a service.
+function machinesLine(d, farmId, day) {
+  const s = machineSummary(d, farmId, day);
+  if (!s.total) return { text: t('today.machinesNone'), late: false };
+  const bits = [s.broken && t('today.machinesBroken', { n: s.broken }), s.missing && t('today.machinesMissing', { n: s.missing }), s.service && t('today.machinesService', { n: s.service })].filter(Boolean);
+  return { text: bits.length ? bits.join(' · ') : t('today.machinesOk', { n: s.total }), late: bits.length > 0 };
+}
+
 // Rain, pumping, the roll call and harvests: one tap from Today, with a line each for
 // the crops, the water and fuel, and the staff.
 function farmWorkHtml(d, farm, day) {
@@ -127,6 +136,7 @@ function farmWorkHtml(d, farm, day) {
     crops && can('crop_cycles', role, 'read') && `<a class="row" href="#/crops">${icon('basket')}<span class="label">${esc(t('crops.title'))}<small>${esc(t('today.cyclesOpen', { n: cycles }))}</small></span>${icon('chev')}</a>`,
     can('fuel_log', role, 'read') && `<a class="row" href="#/water">${icon('drop')}<span class="label">${esc(t('water.title'))}<small class="${water.low ? 'late' : ''}">${esc(water.text)}</small></span>${icon('chev')}</a>`,
     can('work_tasks', role, 'read') && `<a class="row" href="#/tasks">${icon('list')}<span class="label">${esc(t('tasks.title'))}<small>${esc(tasksLine(d, farm.id))}</small></span>${icon('chev')}</a>`,
+    can('machines', role, 'read') && ((ml) => `<a class="row" href="#/machines">${icon('gear')}<span class="label">${esc(t('machines.title'))}<small class="${ml.late ? 'late' : ''}">${esc(ml.text)}</small></span>${icon('chev')}</a>`)(machinesLine(d, farm.id, day)),
     can('attendance', role, 'read') && `<a class="row" href="#/staff">${icon('people')}<span class="label">${esc(t('staff.title'))}<small>${esc(t('today.daysToday', { n: formatNumber(present) }))}</small></span>${icon('chev')}</a>`,
   ].filter(Boolean);
   if (!links.length) return '';

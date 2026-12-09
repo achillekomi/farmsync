@@ -23,6 +23,7 @@ export function rowName(d, table, row) {
   if (table === 'batches' || table === 'crop_cycles') return row.code;
   if (table === 'animals') return row.tag;
   if (table === 'work_tasks') return row.title;
+  if (table === 'investments') return row.what;
   return row.id;
 }
 

@@ -18,6 +18,8 @@ import { controlSheet, eventDetail, eggDetail } from './herd.js';
 import { ui } from './animals.js';
 import { entryAlerts, lowPriceSales } from '../../shared/report.js';
 import { tasksToReview, taskState } from '../../shared/worktasks.js';
+import { machinesToSee, machineState } from '../../shared/machines.js';
+import { markSeen, eventSheet as machineEventSheet } from './machines.js';
 import { spoilAlerts, storeLossAlerts, harvestChecks } from '../../shared/stores.js';
 import { moneyDetail } from './money.js';
 
@@ -41,6 +43,23 @@ function tasksBlock(d, farm) {
       .map((x) => {
         const n = taskState(d, x).flags.length;
         return `<a class="row" href="#/task/${esc(x.id)}"><span class="label">${esc(x.title)}<small>${esc(formatDate(x.date))}${n ? ` · ${esc(t('tasks.flagsN', { n }))}` : ''}</small></span>${icon('chev')}</a>`;
+      })
+      .join('')}</div>`;
+}
+
+// The machines to look at on the farm: nothing recorded on them this week. One tap says
+// it was seen and works; "Broken" opens the breakdown form.
+function machinesBlock(d, farm, day) {
+  const list = machinesToSee(d, farm.id, day);
+  if (!list.length) return '';
+  return `<div class="group-title">${esc(t('machines.toSee'))}</div>
+    <p class="hint" style="margin:0 4px 8px">${esc(t('machines.toSeeHint'))}</p>
+    <div class="card rows" data-machines-to-see>${list
+      .map((m) => {
+        const broken = machineState(d, m).state === 'broken';
+        return `<div class="row"><a class="label" href="#/machine/${esc(m.id)}">${esc(m.name)}<small${broken ? ' class="late"' : ''}>${esc(broken ? t('machines.state.broken') : t(`enum.${m.kind}`))}</small></a>
+          <button class="btn quiet small" data-seen="${esc(m.id)}">${icon('check')}${esc(t(broken ? 'machines.stillBroken' : 'machines.seenOk'))}</button>
+          ${broken ? '' : `<button class="btn quiet small" data-broken="${esc(m.id)}">${esc(t('machines.state.broken'))}</button>`}</div>`;
       })
       .join('')}</div>`;
 }
@@ -95,6 +114,7 @@ export function controlView(d, content) {
         <div class="group-title">${esc(t('control.toCheck'))}</div>
         ${alerts.length ? `<div class="card rows">${alerts.map((a, i) => alertRow(d, a, `${farm.id}:${i}`)).join('')}</div>` : `<div class="callout">${esc(t('control.nothing'))}</div>`}
         ${tasksBlock(d, farm)}
+        ${machinesBlock(d, farm, day)}
         ${harvestBlock(d, farm, day)}
         ${priceBlock(d, farm, day)}
         ${entriesBlock(d, farm)}
@@ -112,6 +132,8 @@ export function controlView(d, content) {
       })
   );
   $$('[data-sale]', content).forEach((b) => (b.onclick = () => moneyDetail(d, 'sales', d.byId.sales.get(b.dataset.sale))));
+  $$('[data-seen]', content).forEach((b) => (b.onclick = () => markSeen(d.byId.machines.get(b.dataset.seen))));
+  $$('[data-broken]', content).forEach((b) => (b.onclick = () => machineEventSheet(d, d.byId.machines.get(b.dataset.broken), 'breakdown')));
   $$('[data-bag]', content).forEach((b) => (b.onclick = () => bagSheet(d, d.byId.feed_bags.get(b.dataset.bag))));
   $$('[data-handover]', content).forEach((b) => (b.onclick = () => handoverSheet(d, b.dataset.handover)));
   $$('[data-count]', content).forEach((b) => (b.onclick = () => countChooser(d, b.dataset.count)));

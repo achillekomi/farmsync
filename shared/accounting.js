@@ -90,7 +90,11 @@ export function operations(d, farm, from, to, t, who = () => '') {
     const target = targetOf(d, p.row);
     const code = target?.code || target?.tag || '';
     const label =
-      p.kind === 'stock' ? name('items', p.row.item_id) : p.kind === 'vet' ? [p.row.vet_name, code || name('species', p.row.species_id)].filter(Boolean).join(', ') : [t(`enum.${p.row.type}`), code].filter(Boolean).join(', ');
+      p.kind === 'stock'
+        ? name('items', p.row.item_id)
+        : p.kind === 'machine'
+          ? [t(`enum.${p.row.type}`), name('machines', p.row.machine_id)].join(', ')
+          : p.kind === 'vet' ? [p.row.vet_name, code || name('species', p.row.species_id)].filter(Boolean).join(', ') : [t(`enum.${p.row.type}`), code].filter(Boolean).join(', ');
     op(p.row, { kind: 'expense', label, category: t(`acc.${p.kind}`), account: account(p.account_id), out: p.amount });
   }
   for (const f of rowsOf(d, 'fuel_log', farm.id).filter((x) => inMonth(x) && x.operation === 'fuel_purchase' && x.purchase_cost))

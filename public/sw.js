@@ -1,6 +1,6 @@
 // Service worker: makes the app open with zero network.
 // Bump VERSION whenever you deploy changed files so phones pick up the update.
-const VERSION = 'farmsync-v67';
+const VERSION = 'farmsync-v68';
 const SHELL = [
   '/', // not /index.html: Cloudflare redirects it to /, and a redirected response can't answer a navigation
   '/manifest.webmanifest',
@@ -20,6 +20,7 @@ const SHELL = [
   '/js/i18n-field.js',
   '/js/i18n-report.js',
   '/js/i18n-find.js',
+  '/js/i18n-machines.js',
   '/js/find-index.js',
   '/js/find-match.js',
   '/js/i18n-ee.js',
@@ -62,6 +63,7 @@ const SHELL = [
   '/js/qr.js',
   '/js/views/staff.js',
   '/js/views/tasks.js',
+  '/js/views/machines.js',
   '/js/views/prices.js',
   '/js/views/detail.js',
   '/js/views/stock.js',
@@ -81,6 +83,7 @@ const SHELL = [
   '/shared/crop-advice.js',
   '/shared/sites.js',
   '/shared/worktasks.js',
+  '/shared/machines.js',
   '/shared/stores.js',
   '/shared/prices.js',
   '/shared/countries.js',
