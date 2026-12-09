@@ -481,3 +481,16 @@ small.warn { color: var(--sun-ink); font-weight: 600; }
 label.row { cursor: pointer; }
 label.row input[type='checkbox'] { width: 24px; height: 24px; flex: none; accent-color: var(--primary); }
 .row .value.muted { opacity: .6; }
+
+/* ---------- legal pages (views/legal.js) ---------- */
+.auth .legal-links { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 6px; margin-top: 28px; color: var(--ink-2); font-size: 13px; }
+.auth .legal-links button { color: var(--ink-2); font-size: 13px; padding: 8px 2px; text-decoration: underline; text-underline-offset: 3px; }
+.legal h3 { margin-bottom: 4px; }
+.legal .legal-date { margin: 0 0 14px; }
+.legal h4 { font-size: 16px; margin: 22px 0 6px; }
+.legal p, .legal li { line-height: 1.5; margin: 0 0 8px; overflow-wrap: anywhere; }
+.legal ul { margin: 0 0 8px; padding-left: 20px; }
+.legal .legal-facts { margin: 8px 0 4px; }
+.legal .legal-facts .value { max-width: 62%; }
+.legal .legal-other { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 12px; }
+.auth .legal-links .legal-help { flex-basis: 100%; text-align: center; color: var(--primary); font-weight: 600; font-size: 14px; text-decoration: none; }

@@ -5,6 +5,7 @@ import { formSheet, closeSheet } from '../ui/sheet.js';
 import { t, errorText, applyLanguage } from '../i18n.js';
 import { signIn, setup, checkSetup, currentUser } from '../auth.js';
 import { stopSync, resumeAfterReauth } from '../sync.js';
+import { legalLinksHtml, wireLegal } from './legal.js';
 
 export async function showAuth(onSignedIn, message) {
   stopSync();
@@ -30,7 +31,8 @@ export async function showAuth(onSignedIn, message) {
       ${needsSetup && needsCode ? `<label class="field"><span>${esc(t('auth.setupCode'))}</span><input class="input" name="setup_code" autocomplete="off" required></label>` : ''}
       <p class="form-error ${message ? '' : 'hidden'}" role="alert">${esc(message || '')}</p>
       <button class="btn primary block" type="submit">${esc(needsSetup ? t('auth.createAccount') : t('auth.signIn'))}</button>
-    </form></div>`;
+    </form>${legalLinksHtml()}</div>`;
+  wireLegal(app);
   const form = $('form', app);
   form.onsubmit = async (e) => {
     e.preventDefault();

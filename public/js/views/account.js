@@ -12,6 +12,7 @@ import { cacheStats, clearCache } from '../files.js';
 import { isOnline } from '../api.js';
 import { peopleSheet } from './people.js';
 import { openReports } from './reports.js';
+import { legalSectionHtml, wireLegal } from './legal.js';
 
 export async function accountView(d, content, isCurrent, rerender, onSignedOut) {
   const me = currentUser();
@@ -64,8 +65,10 @@ export async function accountView(d, content, isCurrent, rerender, onSignedOut) 
            <button class="row" data-people>${icon('people')}<span class="label">${esc(t('people.manage'))}<small>${esc(t('common.needsConnection'))}</small></span>${icon('chev')}</button></div>`
         : ''
     }
+    ${legalSectionHtml()}
     <button class="btn quiet block" style="margin-top:28px" data-signout>${esc(t('account.signOut'))}</button>`;
   wireSync(content);
+  wireLegal(content);
   $$('[data-lang]', content).forEach(
     (b) =>
       (b.onclick = async () => {
