@@ -194,7 +194,8 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(sheet(b)).toHaveCount(0);
   await b.locator('.legal-links').getByRole('button', { name: 'Besoin d’aide ?' }).click();
   await expect(sheet(b).getByRole('link', { name: /WhatsApp/ })).toHaveCount(0);
-  await expect(sheet(b).getByRole('link', { name: /Appeler/ })).toHaveAttribute('href', 'tel:+22890615399');
+  await expect(sheet(b).getByRole('link', { name: /Appeler/ })).toHaveCount(0);
+  await expect(sheet(b)).not.toContainText('+228');
   await expect(sheet(b).getByRole('link', { name: /Envoyer un e-mail/ })).toHaveAttribute('href', /^mailto:info@echange\.sarl/);
   await shot(b, '53-support');
   await sheet(b).getByRole('button', { name: 'Fermer' }).click();

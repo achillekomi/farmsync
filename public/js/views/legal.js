@@ -37,11 +37,8 @@ async function fetchFacts() {
   }
 }
 
-// "info@… · +228 …", or "à compléter".
-function contactText(f) {
-  const c = [f.contact_email, f.contact_phone].filter(Boolean).join(' · ');
-  return c || t('legal.missing');
-}
+// The e-mail, else the phone, else "à compléter".
+const contactText = (f) => f.contact_email || f.contact_phone || t('legal.missing');
 
 // A body: paragraphs separated by a blank line, "- " lines as a list. Escaped first;
 // {publisher} and {contact} are filled after, escaped too.
@@ -109,13 +106,11 @@ export async function openLegal(page) {
   }
 }
 
-// "Contacter le service client": call or e-mail, with the publisher's contact (no
-// WhatsApp for now: owner's choice, 09/12/2026).
+// "Contacter le service client": the publisher's e-mail only for now (owner's choice,
+// 09/12/2026: no WhatsApp, no call; farm owners write to the publisher).
 export async function openSupport() {
   const draw = (f) => {
-    const digits = f.contact_phone.replace(/\D/g, '');
     const ways = [
-      digits && [`tel:+${digits}`, 'user', t('support.call'), f.contact_phone],
       f.contact_email && [`mailto:${f.contact_email}?subject=${encodeURIComponent(t('support.mailSubject'))}`, 'send', t('support.mail'), f.contact_email],
     ].filter(Boolean);
     return `<div class="support"><h3>${esc(t('support.title'))}</h3>
