@@ -3,7 +3,7 @@
 // Web Crypto only.
 
 import { json, fail, readJson, bumpSeq, CUR_SEQ } from './http.js';
-import { parseIdentifier, normalizeEmail, normalizePhone, secretError, secretCode } from '../shared/validate.js';
+import { parseIdentifier, normalizeEmail, normalizePhone, secretError, secretCode, isProfilePhoto } from '../shared/validate.js';
 import { LANGS } from '../shared/tables.js';
 
 const enc = new TextEncoder();
@@ -15,15 +15,15 @@ export const TOKEN_RENEW_BEFORE_MS = 7 * 24 * 3600 * 1000;
 // each new lock (up to a day). A quiet day, counted from the end of the last lock,
 // resets the doubling: otherwise someone could wait out each one-day lock and start
 // again from 15 minutes.
-const ACCOUNT_LIMIT = 5;
-const IP_LIMIT = 30; // many phones share an IP behind mobile carriers
+export const ACCOUNT_LIMIT = 5;
+export const IP_LIMIT = 30; // many phones share an IP behind mobile carriers
 const FIRST_LOCK_MS = 15 * 60 * 1000;
 const MAX_LOCK_MS = 24 * 3600 * 1000;
 const QUIET_RESET_MS = 24 * 3600 * 1000;
 
-const b64url = (bytes) =>
+export const b64url = (bytes) =>
   btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const fromB64url = (s) =>
+export const fromB64url = (s) =>
   Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -47,7 +47,7 @@ export function safeEqual(a, b) {
   return diff === 0;
 }
 
-async function hmacKey(secret) {
+export async function hmacKey(secret) {
   return crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
 }
 
@@ -143,6 +143,7 @@ export function profile(user, memberships) {
   return {
     id: user.id,
     name: user.name,
+    photo: user.photo || null,
     email: user.email,
     phone: user.phone,
     secret_kind: user.secret_kind,
@@ -153,7 +154,7 @@ export function profile(user, memberships) {
   };
 }
 
-async function session(env, user) {
+export async function session(env, user) {
   const memberships = await loadMemberships(env.DB, user.id);
   const ctx = makeCtx(user, memberships);
   return { token: await signToken(user, env.AUTH_SECRET), user: profile(user, memberships), scope: ctx.scopeKey };
@@ -161,9 +162,9 @@ async function session(env, user) {
 
 // ---------- lockout ----------
 
-const clientIp = (req) => req.headers.get('cf-connecting-ip') || 'unknown';
+export const clientIp = (req) => req.headers.get('cf-connecting-ip') || 'unknown';
 
-async function lockedUntil(db, keys, now) {
+export async function lockedUntil(db, keys, now) {
   const { results } = await db
     .prepare(`SELECT MAX(locked_until) AS until FROM login_failures WHERE key IN (${keys.map(() => '?').join(',')})`)
     .bind(...keys)
@@ -172,7 +173,7 @@ async function lockedUntil(db, keys, now) {
   return until > now ? until : 0;
 }
 
-function recordFailure(db, key, limit, now) {
+export function recordFailure(db, key, limit, now) {
   return [
     db
       .prepare(
@@ -192,7 +193,7 @@ function recordFailure(db, key, limit, now) {
   ];
 }
 
-const lockedResponse = (until, now) => {
+export const lockedResponse = (until, now) => {
   const minutes = Math.max(1, Math.ceil((until - now) / 60000));
   return fail(429, 'locked', `Too many wrong attempts. Try again in ${minutes} minutes.`, { retry_after_minutes: minutes });
 };
@@ -277,6 +278,9 @@ export async function selfRoutes(req, env, ctx, path, method) {
       env.DB.prepare(
         `UPDATE users SET secret_kind = ?, secret_hash = ?, secret_salt = ?, token_version = token_version + 1, updated_at = ?, seq = ${CUR_SEQ} WHERE id = ?`
       ).bind(kind, hash, salt, Date.now(), user.id),
+      // Their fingerprint sign-in keeps working: they proved the current secret. A reset by
+      // the owner or an admin, or turning the account off, revokes it (src/passkeys.js).
+      env.DB.prepare('UPDATE passkeys SET token_version = token_version + 1 WHERE user_id = ? AND token_version = ?').bind(user.id, user.token_version),
     ]);
     const fresh = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first();
     return json(await session(env, fresh));
@@ -294,6 +298,10 @@ export async function selfRoutes(req, env, ctx, path, method) {
     if ('name' in b) {
       if (typeof b.name !== 'string' || !b.name.trim() || b.name.length > 80) return fail(400, 'bad_name', 'Name must be 1 to 80 characters');
       sets.push('name = ?'), binds.push(b.name.trim());
+    }
+    if ('photo' in b) {
+      if (b.photo !== null && !isProfilePhoto(b.photo)) return fail(400, 'bad_photo', 'The photo could not be used');
+      sets.push('photo = ?'), binds.push(b.photo);
     }
     if (!sets.length) return fail(400, 'nothing', 'Nothing to change');
     await env.DB.batch([

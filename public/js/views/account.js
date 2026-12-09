@@ -1,5 +1,6 @@
 // Account: profile, language, sync, storage, password or PIN, people, sign out.
-import { $, $$, esc, icon, initials } from '../ui/dom.js';
+import { $, $$, esc, icon, avatarHtml } from '../ui/dom.js';
+import { profileSheet } from './profile.js';
 import { canSetUp } from './settings.js';
 import { setChrome, syncSectionHtml, wireSync } from '../ui/shell.js';
 import { formSheet, closeSheet, openSheet } from '../ui/sheet.js';
@@ -12,11 +13,13 @@ import { cacheStats, clearCache } from '../files.js';
 import { isOnline } from '../api.js';
 import { peopleSheet } from './people.js';
 import { openReports } from './reports.js';
+import { legalSectionHtml, wireLegal } from './legal.js';
+import { passkeyRowHtml, wirePasskey } from './passkey.js';
 
 export async function accountView(d, content, isCurrent, rerender, onSignedOut) {
   const me = currentUser();
   setChrome({ title: t('nav.account'), tab: 'me' });
-  const [est, cache, refused] = await Promise.all([navigator.storage?.estimate?.().catch(() => null), cacheStats(), refusedChanges()]);
+  const [est, cache, refused, passkeyRow] = await Promise.all([navigator.storage?.estimate?.().catch(() => null), cacheStats(), refusedChanges(), passkeyRowHtml()]);
   if (!isCurrent()) return;
   const roles = isAdmin()
     ? [t('role.admin')]
@@ -25,10 +28,11 @@ export async function accountView(d, content, isCurrent, rerender, onSignedOut) 
   const lang = getLang();
   content.innerHTML = `
     <div style="display:flex;gap:14px;align-items:center;margin:8px 0 20px">
-      <span class="avatar lg">${esc(initials(me.name))}</span>
+      <button class="avatar-btn" type="button" data-profile aria-label="${esc(t('profile.title'))}">${avatarHtml(me, 'lg')}<span class="avatar-edit">${icon('edit')}</span></button>
       <div><div style="font-size:20px;font-weight:700">${esc(me.name)}</div>
       ${roles.map((r) => `<div class="hint">${esc(r)}</div>`).join('')}
-      <div class="hint">${esc(me.phone || me.email || '')}</div></div>
+      <div class="hint">${esc(me.phone || me.email || '')}</div>
+      <button class="link-btn" type="button" data-profile>${esc(t('profile.edit'))}</button></div>
     </div>
     <div class="group-title">${esc(t('account.language'))}</div>
     <div class="segmented" role="group" aria-label="${esc(t('account.language'))}">
@@ -57,6 +61,7 @@ export async function accountView(d, content, isCurrent, rerender, onSignedOut) 
     <div class="group-title">${esc(t('account.security'))}</div>
     <div class="card rows">
       <button class="row" data-secret><span class="label">${esc(me.secret_kind === 'pin' ? t('account.changePin') : t('account.changePassword'))}<small>${esc(t('common.needsConnection'))}</small></span>${icon('chev')}</button>
+      ${passkeyRow}
     </div>
     ${
       manages
@@ -64,8 +69,12 @@ export async function accountView(d, content, isCurrent, rerender, onSignedOut) 
            <button class="row" data-people>${icon('people')}<span class="label">${esc(t('people.manage'))}<small>${esc(t('common.needsConnection'))}</small></span>${icon('chev')}</button></div>`
         : ''
     }
+    ${legalSectionHtml()}
     <button class="btn quiet block" style="margin-top:28px" data-signout>${esc(t('account.signOut'))}</button>`;
   wireSync(content);
+  wireLegal(content);
+  $$('[data-profile]', content).forEach((b) => (b.onclick = () => profileSheet(() => rerender())));
+  wirePasskey(content, () => rerender());
   $$('[data-lang]', content).forEach(
     (b) =>
       (b.onclick = async () => {

@@ -499,9 +499,9 @@ export async function handlePull(url, env, ctx) {
   names.push('users');
   stmts.push(
     ctx.isAdmin
-      ? env.DB.prepare('SELECT id, name, is_admin, active, seq FROM users WHERE seq > ?1 ORDER BY seq LIMIT ?2').bind(since, PULL_PAGE)
+      ? env.DB.prepare('SELECT id, name, photo, is_admin, active, seq FROM users WHERE seq > ?1 ORDER BY seq LIMIT ?2').bind(since, PULL_PAGE)
       : env.DB.prepare(
-          `SELECT id, name, is_admin, active, seq FROM users WHERE seq > ?1 AND (id = ?3 OR is_admin = 1${
+          `SELECT id, name, photo, is_admin, active, seq FROM users WHERE seq > ?1 AND (id = ?3 OR is_admin = 1${
             myFarms.length ? ` OR id IN (SELECT user_id FROM farm_members WHERE deleted = 0 AND farm_id IN (${myFarms.map((_, i) => `?${i + 4}`).join(',')}))` : ''
           }) ORDER BY seq LIMIT ?2`
         ).bind(since, PULL_PAGE, ctx.user.id, ...myFarms)

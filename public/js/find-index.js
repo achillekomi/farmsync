@@ -106,6 +106,13 @@ export const ENTRIES = [
   ['reports', '#/reports', 'nav.account > reports.title', 'correction_requests'],
   ['reportError', '', 'find.step.record | reports.report', 'correction_requests+'],
   ['people', '#/me', 'nav.account | people.manage', '@manage'],
+  ['profile', '#/me', 'nav.account | profile.edit', ''],
+  ['passkey', '#/me', 'nav.account | passkey.title', ''],
+  ['support', '#/me', 'nav.account | support.title', ''],
+  ['legalNotice', '#/me', 'nav.account | legal.notice', ''],
+  ['privacy', '#/me', 'nav.account | legal.privacy', ''],
+  ['terms', '#/me', 'nav.account | legal.terms', ''],
+  ['publisher', '#/me', 'nav.account | legal.edit', '@admin'],
   ['farms', '#/farms', 'nav.account > account.farms', ''],
   ['newFarm', '#/farms', 'nav.account > account.farms | farms.new', '@admin'],
 
