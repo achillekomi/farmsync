@@ -42,7 +42,7 @@ export default defineConfig({
 // wrangler dev gives every request the host of the first route (sepopo.efermes.com):
 // FARM_HOSTS is emptied so the local app keeps every farm.
   webServer: {
-    command: `npx wrangler d1 migrations apply farmsync-db --local --persist-to ${STATE} && npx wrangler dev --local --port ${PORT} --persist-to ${STATE} --var AUTH_SECRET:${SECRET} --var SCALE_TEST_ANSWER:0.24 --var FARM_HOSTS:{} --var 'WEATHER_TEST_ANSWER:${WEATHER}'`,
+    command: `npx wrangler d1 migrations apply farmsync-db --local --persist-to ${STATE} && npx wrangler dev --local --port ${PORT} --persist-to ${STATE} --var AUTH_SECRET:${SECRET} --var SCALE_TEST_ANSWER:0.24 --var FARM_HOSTS:{} --var PASSKEY_DEV_ORIGINS:http://localhost:${PORT} --var 'WEATHER_TEST_ANSWER:${WEATHER}'`,
     url: `http://localhost:${PORT}/api/auth/status`,
     timeout: 120000,
     reuseExistingServer: false,

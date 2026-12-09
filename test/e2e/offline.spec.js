@@ -1628,6 +1628,49 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await a.evaluate(() => document.querySelector('[data-support]')?.scrollIntoView({ block: 'center' }));
   await shot(a, '55-account-about');
 
+  // ---------- fingerprint sign-in (a virtual fingerprint reader stands in for the phone's) ----------
+  const cdp = await A.newCDPSession(a);
+  await cdp.send('WebAuthn.enable');
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  });
+  await a.reload();
+  await expect(a.locator('#title')).toHaveText('Compte');
+  await a.getByRole('button', { name: /^Connexion par empreinte/ }).click();
+  await expect(sheet(a)).toContainText('toute empreinte enregistrée dans le téléphone ouvrira votre compte');
+  await shot(a, '56-fingerprint-sheet');
+  await sheet(a).getByRole('button', { name: 'Activer sur ce téléphone' }).click();
+  await expect(a.locator('#toast')).toContainText('Empreinte activée');
+  await expect(a.getByRole('button', { name: /^Connexion par empreinte/ })).toContainText('Activée sur ce téléphone');
+  await synced(a);
+
+  // Signed out: the sign-in screen offers the fingerprint, online then offline.
+  for (const offline of [false, true]) {
+    await a.getByRole('button', { name: 'Se déconnecter' }).click();
+    await expect(a.getByRole('button', { name: 'Entrer avec l’empreinte' })).toBeVisible();
+    if (!offline) await shot(a, '57-sign-in-fingerprint');
+    await A.setOffline(offline);
+    await a.getByRole('button', { name: 'Entrer avec l’empreinte' }).click();
+    await expect(a.locator('#title')).toHaveText('Aujourd’hui');
+    if (offline) await expect(a.locator('#toast')).toContainText('sans réseau');
+    await A.setOffline(false);
+    await tab(a, 'Compte');
+  }
+
+  // ---------- « Mon profil »: a photo and the name ----------
+  await a.getByRole('button', { name: 'Modifier mon profil' }).click();
+  await sheet(a).locator('[data-photo-file]').setInputFiles(bigImage(800, 600, 'moi.bmp'));
+  await expect(sheet(a).locator('img.avatar')).toBeVisible();
+  await sheet(a).getByLabel('Votre nom').fill('Komi A.');
+  await shot(a, '58-profile-sheet');
+  await sheet(a).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(a.locator('#toast')).toContainText('Profil enregistré');
+  await expect(a.locator('.content img.avatar.lg')).toBeVisible();
+  await expect(a.locator('.content')).toContainText('Komi A.');
+  await a.locator('.content').evaluate((el) => (el.scrollTop = 0));
+  await shot(a, '59-account-profile');
+
+
   expect(errors).toEqual([]);
   await A.close();
   await B.close();

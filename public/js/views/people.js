@@ -1,5 +1,5 @@
 // People and access (online only): admins manage everyone, owners the people of their farms.
-import { $, $$, esc, icon, initials } from '../ui/dom.js';
+import { $, $$, esc, icon, avatarHtml } from '../ui/dom.js';
 import { formSheet, closeSheet, openSheet } from '../ui/sheet.js';
 import { toast } from '../ui/toast.js';
 import { t, errorText } from '../i18n.js';
@@ -28,7 +28,7 @@ export async function peopleSheet(d) {
     `<h3>${esc(t('people.manage'))}</h3>
      <div class="card rows">${people
        .map(
-         (p) => `<div class="row"><span class="avatar">${esc(initials(p.name))}</span>
+         (p) => `<div class="row">${avatarHtml(p)}
          <span class="label">${esc(p.name)}<small>${esc(describe(p))}${p.phone || p.email ? ` · ${esc(p.phone || p.email)}` : ''}</small></span>
          ${p.id === me.id ? '' : `<button class="icon-btn" data-edit-person="${esc(p.id)}" aria-label="${esc(t('people.editNamed', { name: p.name }))}">${icon('edit')}</button>
          <button class="switch" role="switch" aria-label="${esc(t('people.accessFor', { name: p.name }))}" aria-checked="${!!p.active}" data-access="${esc(p.id)}"></button>`}</div>`

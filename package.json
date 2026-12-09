@@ -6,7 +6,7 @@
     "shared": "node scripts/copy-shared.mjs",
     "db:local": "wrangler d1 migrations apply farmsync-db --local",
     "db:remote": "wrangler d1 migrations apply farmsync-db --remote",
-    "dev": "wrangler dev --var FARM_HOSTS:{}",
+    "dev": "wrangler dev --var FARM_HOSTS:{} --var PASSKEY_DEV_ORIGINS:http://localhost:8787",
     "deploy": "wrangler deploy",
     "test": "vitest run",
     "i18n:ee": "node scripts/import-lang.mjs ee",

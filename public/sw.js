@@ -37,6 +37,8 @@ const SHELL = [
   '/js/ui/toast.js',
   '/js/views/account.js',
   '/js/views/legal.js',
+  '/js/views/passkey.js',
+  '/js/views/profile.js',
   '/js/views/animals.js',
   '/js/views/auth.js',
   '/js/views/breeding.js',

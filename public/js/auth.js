@@ -7,7 +7,7 @@
 // against that verifier. After 5 wrong offline attempts, an online sign-in is required.
 
 import { get, put, del, getAll, count, getMeta, setMeta, resetData, discardLocal } from './db.js';
-import { apiPost, apiGet, apiPatch, isSimulatedOffline, OfflineError, ApiError, setTokenProvider } from './api.js';
+import { apiPost, apiGet, apiPatch, request, isSimulatedOffline, OfflineError, ApiError, setTokenProvider } from './api.js';
 import { unsentFileIds } from './files.js';
 import { parseIdentifier } from '../shared/validate.js';
 
@@ -153,4 +153,172 @@ export async function signOut({ discard = false } = {}) {
   if (discard) await discardLocal();
   session = null;
   await setMeta('session', null);
+}
+
+// ---------- sign-in with the fingerprint (passkeys, src/passkeys.js) ----------
+// An option each person turns on, on each phone, in Compte. The PIN or password keeps
+// working. The phone remembers which passkeys it holds (meta 'passkeys': credential id,
+// person, public key), so the fingerprint also works offline: the phone then checks the
+// signature itself, like it checks the PIN against its verifier, and opens the session
+// it already has for that person.
+
+const b64u = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+const passkeyError = (code, message) => Object.assign(new Error(message), { code });
+
+export const localPasskeys = async () => (await getMeta('passkeys')) || [];
+
+// A fingerprint reader (or face, or the phone's own lock) the browser can use.
+export async function passkeySupported() {
+  try {
+    return !!window.PublicKeyCredential && (await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable());
+  } catch {
+    return false;
+  }
+}
+
+// Online, signed in. Asks the phone for a new passkey and gives its public key to the server.
+export async function enablePasskey(label) {
+  const me = session?.user;
+  if (!me) throw passkeyError('session_expired', 'Sign in again');
+  const { challenge } = await apiPost('/api/auth/passkey/challenge', { purpose: 'register' }, { timeout: 12000 });
+  let cred;
+  try {
+    cred = await navigator.credentials.create({
+      publicKey: {
+        challenge: unb64u(challenge),
+        rp: { id: location.hostname, name: document.title || 'FarmSync' },
+        user: { id: new TextEncoder().encode(me.id), name: me.phone || me.email || me.name, displayName: me.name },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+        excludeCredentials: (await localPasskeys()).filter((p) => p.userId === me.id).map((p) => ({ type: 'public-key', id: unb64u(p.id) })),
+        attestation: 'none',
+        timeout: 60000,
+      },
+    });
+  } catch (e) {
+    throw passkeyError(e?.name === 'InvalidStateError' ? 'passkey_exists' : 'passkey_cancelled', 'Fingerprint not recorded');
+  }
+  const res = cred?.response;
+  const spki = res?.getPublicKey?.();
+  const alg = res?.getPublicKeyAlgorithm?.();
+  if (!spki || !res.getAuthenticatorData) throw passkeyError('passkey_unsupported', 'This phone can’t do it');
+  const body = {
+    id: cred.id,
+    alg,
+    publicKey: b64u(spki),
+    clientDataJSON: b64u(res.clientDataJSON),
+    authenticatorData: b64u(res.getAuthenticatorData()),
+    label,
+  };
+  await apiPost('/api/auth/passkey/register', body, { timeout: 12000 });
+  const key = parseIdentifier(me.phone || me.email || '')?.value || null;
+  const list = (await localPasskeys()).filter((p) => p.id !== cred.id);
+  await setMeta('passkeys', [...list, { id: cred.id, userId: me.id, key, alg, publicKey: body.publicKey, name: me.name }]);
+}
+
+// Turns it off on this phone (and on the server when it can be reached).
+export async function disablePasskey(userId) {
+  const list = await localPasskeys();
+  for (const p of list.filter((x) => x.userId === userId)) {
+    try {
+      await request('DELETE', `/api/auth/passkeys/${p.id}`, { timeout: 12000 });
+    } catch (e) {
+      if (e instanceof OfflineError) throw e; // keep it until the server knows
+    }
+  }
+  await setMeta('passkeys', list.filter((x) => x.userId !== userId));
+}
+
+// The phone checks the signature itself (offline): ECDSA P-256 arrives as DER.
+function derToRaw(der) {
+  let i = der[1] & 0x80 ? 2 + (der[1] & 0x7f) : 2;
+  const part = () => {
+    const len = der[i + 1];
+    let v = der.slice(i + 2, i + 2 + len);
+    i += 2 + len;
+    while (v.length > 32 && v[0] === 0) v = v.slice(1);
+    const out = new Uint8Array(32);
+    out.set(v.slice(-32), 32 - Math.min(32, v.length));
+    return out;
+  };
+  return new Uint8Array([...part(), ...part()]);
+}
+async function checkLocally(p, res, challenge) {
+  const cd = JSON.parse(new TextDecoder().decode(res.clientDataJSON));
+  if (cd.type !== 'webauthn.get' || cd.challenge !== challenge || cd.origin !== location.origin) return false;
+  const ad = new Uint8Array(res.authenticatorData);
+  if (!(ad[32] & 0x04)) return false;
+  const data = new Uint8Array([...ad, ...new Uint8Array(await crypto.subtle.digest('SHA-256', res.clientDataJSON))]);
+  const sig = new Uint8Array(res.signature);
+  try {
+    if (p.alg === -7) {
+      const k = await crypto.subtle.importKey('spki', unb64u(p.publicKey), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+      return await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, k, derToRaw(sig), data);
+    }
+    const k = await crypto.subtle.importKey('spki', unb64u(p.publicKey), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    return await crypto.subtle.verify('RSASSA-PKCS1-v1_5', k, sig, data);
+  } catch {
+    return false;
+  }
+}
+
+export async function signInWithPasskey() {
+  const list = await localPasskeys();
+  if (!list.length) throw passkeyError('passkey_none', 'No fingerprint sign-in on this phone');
+  let challenge = null;
+  let online = !isSimulatedOffline();
+  if (online) {
+    try {
+      ({ challenge } = await apiPost('/api/auth/passkey/challenge', { purpose: 'login' }, { timeout: 8000 }));
+    } catch (e) {
+      if (!(e instanceof OfflineError)) throw e;
+      online = false;
+    }
+  }
+  if (!online) challenge = b64u(crypto.getRandomValues(new Uint8Array(32)));
+  let cred;
+  try {
+    cred = await navigator.credentials.get({
+      publicKey: {
+        challenge: unb64u(challenge),
+        rpId: location.hostname,
+        allowCredentials: list.map((p) => ({ type: 'public-key', id: unb64u(p.id) })),
+        userVerification: 'required',
+        timeout: 60000,
+      },
+    });
+  } catch {
+    throw passkeyError('passkey_cancelled', 'Fingerprint not recognised');
+  }
+  const p = list.find((x) => x.id === cred?.id);
+  if (!p) throw passkeyError('passkey_failed', 'Fingerprint not recognised');
+  const res = cred.response;
+  if (online) {
+    const body = {
+      id: cred.id,
+      clientDataJSON: b64u(res.clientDataJSON),
+      authenticatorData: b64u(res.authenticatorData),
+      signature: b64u(res.signature),
+    };
+    try {
+      const r = await apiPost('/api/auth/passkey/login', body, { timeout: 12000 });
+      await establish(r, null, null);
+      await updateSession(r); // the new session also for the offline sign-in of this person
+      return { offline: false };
+    } catch (e) {
+      // Revoked (code reset by the owner) or account turned off: forget it on this phone.
+      if (e instanceof ApiError && (e.code === 'passkey_revoked' || e.status === 403)) {
+        await setMeta('passkeys', list.filter((x) => x.id !== p.id));
+        if (e.status === 403) await forget(p.userId, p.key);
+      }
+      if (!(e instanceof OfflineError)) throw e;
+    }
+  }
+  // No network: the session this phone already holds for that person, like the offline PIN.
+  if (!(await checkLocally(p, res, challenge))) throw passkeyError('passkey_failed', 'Fingerprint not recognised');
+  const c = (p.key && (await get('creds', p.key))) || (await getAll('creds')).find((x) => x.user?.id === p.userId);
+  if (!c) throw passkeyError('first_online', 'The first sign-in on this phone needs an internet connection.');
+  await establish({ token: c.token, user: c.user, scope: c.scope }, null, null);
+  return { offline: true };
 }

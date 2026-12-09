@@ -6,6 +6,7 @@ import { t, errorText, applyLanguage } from '../i18n.js';
 import { signIn, setup, checkSetup, currentUser } from '../auth.js';
 import { stopSync, resumeAfterReauth } from '../sync.js';
 import { legalLinksHtml, wireLegal } from './legal.js';
+import { passkeySignInHtml, wirePasskeySignIn } from './passkey.js';
 
 export async function showAuth(onSignedIn, message) {
   stopSync();
@@ -16,11 +17,13 @@ export async function showAuth(onSignedIn, message) {
   try {
     ({ needsSetup, needsCode } = await checkSetup());
   } catch {}
+  const passkey = needsSetup ? '' : await passkeySignInHtml();
   const app = $('#app');
   app.innerHTML = `<div class="auth">
     <div class="mark">${icon('farm')}</div>
     <h2>${esc(needsSetup ? t('auth.setupTitle') : t('auth.signInTitle'))}</h2>
     <p class="lead">${esc(needsSetup ? t('auth.setupLead') : t('auth.signInLead'))}</p>
+    ${passkey}
     <form novalidate>
       ${needsSetup ? `<label class="field"><span>${esc(t('auth.yourName'))}</span><input class="input" name="name" autocomplete="name" required></label>` : ''}
       <label class="field"><span>${esc(needsSetup ? t('auth.email') : t('auth.identifier'))}</span>
@@ -33,6 +36,11 @@ export async function showAuth(onSignedIn, message) {
       <button class="btn primary block" type="submit">${esc(needsSetup ? t('auth.createAccount') : t('auth.signIn'))}</button>
     </form>${legalLinksHtml()}</div>`;
   wireLegal(app);
+  wirePasskeySignIn(app, onSignedIn, (msg) => {
+    const err = $('.form-error', app);
+    err.textContent = msg;
+    err.classList.remove('hidden');
+  });
   const form = $('form', app);
   form.onsubmit = async (e) => {
     e.preventDefault();

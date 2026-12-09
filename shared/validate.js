@@ -143,3 +143,8 @@ export function secretError(kind, secret) {
     return typeof secret === 'string' && secret.length >= 8 && secret.length <= 200 ? null : 'Password must be 8 to 200 characters';
   return 'Choose a password or a PIN';
 }
+
+// Profile photo: a small square JPEG as a data URL (the phone makes it 160 px wide).
+export const PROFILE_PHOTO_MAX = 40000;
+const PROFILE_PHOTO_RE = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
+export const isProfilePhoto = (v) => typeof v === 'string' && v.length <= PROFILE_PHOTO_MAX && PROFILE_PHOTO_RE.test(v);

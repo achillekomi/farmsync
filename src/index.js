@@ -11,6 +11,7 @@ import { fileRoutes } from './files.js';
 import { json, readJson } from './http.js';
 import { brandedAsset } from './brand.js';
 import { legalOpenRoutes, legalRoutes } from './legal.js';
+import { passkeyOpenRoutes, passkeyRoutes } from './passkeys.js';
 import { readPendingScalePhotos, SCALE_CRON } from './scale.js';
 import { updateForecasts, WEATHER_CRON } from './weather.js';
 
@@ -19,7 +20,7 @@ async function api(req, env, url, exec) {
   const method = req.method;
   if (!env.AUTH_SECRET) return fail(500, 'server_config', 'AUTH_SECRET is not configured on the server');
 
-  const open = (await authRoutes(req, env, path, method)) || (await legalOpenRoutes(req, env, path, method));
+  const open = (await authRoutes(req, env, path, method)) || (await legalOpenRoutes(req, env, path, method)) || (await passkeyOpenRoutes(req, env, path, method));
   if (open) return open;
 
   const auth = await authenticate(req, env);
@@ -34,7 +35,7 @@ async function api(req, env, url, exec) {
   }
   if (path === '/api/sync/pull' && method === 'GET') return json(await handlePull(url, env, ctx));
 
-  for (const routes of [fileRoutes, selfRoutes, adminRoutes, reportRoutes, accountsRoutes, legalRoutes]) {
+  for (const routes of [fileRoutes, selfRoutes, adminRoutes, reportRoutes, accountsRoutes, legalRoutes, passkeyRoutes]) {
     const res = await routes(req, env, ctx, path, method);
     if (res) return res;
   }

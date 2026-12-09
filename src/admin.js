@@ -18,6 +18,7 @@ function person(u, memberships) {
   return {
     id: u.id,
     name: u.name,
+    photo: u.photo || null,
     email: u.email,
     phone: u.phone,
     secret_kind: u.secret_kind,

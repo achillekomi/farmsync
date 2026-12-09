@@ -42,3 +42,10 @@ const ICONS = {
   share: '<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>',
 };
 export const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+
+// A person's round picture: their profile photo, else their initials.
+const PHOTO_OK = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
+export const avatarHtml = (p, cls = '') =>
+  p?.photo && PHOTO_OK.test(p.photo)
+    ? `<img class="avatar ${cls}" src="${esc(p.photo)}" alt="">`
+    : `<span class="avatar ${cls}">${esc(initials(p?.name))}</span>`;
