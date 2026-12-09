@@ -11,10 +11,18 @@ export async function showAuth(onSignedIn, message) {
   applyLanguage(null);
   let needsSetup = false;
   let needsCode = false;
+  // On a farm's own address, the server says which country code is added to a number
+  // typed without it; kept for the next sign-in without network.
+  let phoneCode = localStorage.getItem('phoneCode');
   // Always ask the server (navigator.onLine can be wrong); offline, this simply fails.
   try {
-    ({ needsSetup, needsCode } = await checkSetup());
+    const st = await checkSetup();
+    ({ needsSetup, needsCode } = st);
+    phoneCode = st.phoneCode || null;
+    if (phoneCode) localStorage.setItem('phoneCode', phoneCode);
+    else localStorage.removeItem('phoneCode');
   } catch {}
+  const phoneHint = phoneCode ? t('auth.phoneHintCode', { code: `+${phoneCode}` }) : t('auth.phoneHint');
   const app = $('#app');
   app.innerHTML = `<div class="auth">
     <div class="mark">${icon('farm')}</div>
@@ -24,7 +32,7 @@ export async function showAuth(onSignedIn, message) {
       ${needsSetup ? `<label class="field"><span>${esc(t('auth.yourName'))}</span><input class="input" name="name" autocomplete="name" required></label>` : ''}
       <label class="field"><span>${esc(needsSetup ? t('auth.email') : t('auth.identifier'))}</span>
         <input class="input" name="identifier" autocomplete="username" ${needsSetup ? 'type="email" inputmode="email"' : 'inputmode="email"'} required>
-        ${needsSetup ? '' : `<small class="hint">${esc(t('auth.phoneHint'))}</small>`}</label>
+        ${needsSetup ? '' : `<small class="hint">${esc(phoneHint)}</small>`}</label>
       <label class="field"><span>${esc(needsSetup ? t('auth.password') : t('auth.secret'))}</span>
         <input class="input" name="secret" type="password" autocomplete="${needsSetup ? 'new-password' : 'current-password'}" required></label>
       ${needsSetup ? `<small class="hint">${esc(t('auth.passwordHint'))}</small>` : ''}

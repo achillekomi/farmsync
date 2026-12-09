@@ -2,6 +2,7 @@
 // middleware that loads the person and their farm roles on every request.
 // Web Crypto only.
 
+import { profileOf } from '../shared/countries.js';
 import { json, fail, readJson, bumpSeq, CUR_SEQ } from './http.js';
 import { parseIdentifier, normalizeEmail, normalizePhone, secretError, secretCode } from '../shared/validate.js';
 import { LANGS } from '../shared/tables.js';
@@ -205,7 +206,10 @@ const DUMMY = { hash: '0'.repeat(64), salt: '0'.repeat(32) };
 export async function authRoutes(req, env, path, method) {
   if (path === '/api/auth/status' && method === 'GET') {
     const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first();
-    return json({ needsSetup: row.n === 0, needsCode: row.n === 0 && !!env.SETUP_CODE });
+    // On a farm's own address, the country code its phone numbers get (sign-in hint).
+    const farmId = farmOfHost(env, new URL(req.url).hostname);
+    const farm = farmId ? await env.DB.prepare('SELECT timezone FROM farms WHERE id = ? AND deleted = 0').bind(farmId).first() : null;
+    return json({ needsSetup: row.n === 0, needsCode: row.n === 0 && !!env.SETUP_CODE, phoneCode: farm ? profileOf(farm).phone.code : null });
   }
 
   // The very first admin. Refused once any user exists (checked inside the INSERT,

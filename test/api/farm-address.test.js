@@ -2,7 +2,7 @@
 // admin or for an owner of several farms, so nothing typed there lands in another farm.
 import { describe, it, expect } from 'vitest';
 import { env, admin, person, mut, uuid, farmTeam } from './helpers.js';
-import { farmOfHost, makeCtx, loadMemberships, authenticate } from '../../src/auth.js';
+import { farmOfHost, makeCtx, loadMemberships, authenticate, authRoutes } from '../../src/auth.js';
 import { handlePull, handlePush } from '../../src/sync.js';
 import { adminRoutes } from '../../src/admin.js';
 
@@ -23,6 +23,18 @@ describe('one farm per address', () => {
     expect(farmOfHost({ FARM_HOSTS: JSON.stringify({ 'a.test': 'f-a' }) }, 'a.test')).toBe('f-a');
     expect(farmOfHost({ FARM_HOSTS: 'not json' }, 'a.test')).toBe(null);
     expect(farmOfHost({}, 'a.test')).toBe(null);
+  });
+
+  it('a farm’s address tells the sign-in screen its country code', async () => {
+    const a = await admin();
+    const cm = uuid();
+    await (await import('./helpers.js')).push(a, [mut('farms', cm, { name: 'Moundi', timezone: 'Africa/Douala' })]);
+    const tg = await farmTeam(a);
+    const e = { ...env, FARM_HOSTS: { 'moundi.test': cm, 'pama.test': tg.farm_id } };
+    const status = async (host) => (await authRoutes(new Request(`https://${host}/api/auth/status`), e, '/api/auth/status', 'GET')).json();
+    expect((await status('moundi.test')).phoneCode).toBe('237');
+    expect((await status('pama.test')).phoneCode).toBe('228');
+    expect((await status('farmsync.workers.dev')).phoneCode).toBe(null);
   });
 
   it('an admin on a farm’s address receives only that farm', async () => {
