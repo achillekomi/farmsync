@@ -1,6 +1,6 @@
 // Service worker: makes the app open with zero network.
 // Bump VERSION whenever you deploy changed files so phones pick up the update.
-const VERSION = 'farmsync-v68';
+const VERSION = 'farmsync-v69';
 const SHELL = [
   '/', // not /index.html: Cloudflare redirects it to /, and a redirected response can't answer a navigation
   '/manifest.webmanifest',
@@ -90,6 +90,8 @@ const SHELL = [
   '/icons/icon.svg',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/icons/moundi/logo.png', // the logo of moundi.efermes.com (src/brand.js), 7 KB
+  '/icons/moundi/icon-192.png',
 ];
 
 self.addEventListener('install', (e) => {

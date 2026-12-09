@@ -1,6 +1,6 @@
 // The app chrome: header with title, back button and sync badge; bottom tab bar;
 // floating "New …" button.
-import { $, $$, esc, icon } from './dom.js';
+import { $, $$, esc, icon, farmLogo } from './dom.js';
 import { openSheet } from './sheet.js';
 import { t } from '../i18n.js';
 import { relTime, formatDate, FARM_TZ } from '../format.js';
@@ -15,6 +15,7 @@ export function mountShell({ onBack, onFind }) {
   $('#app').innerHTML = `
     <header class="header">
       <button class="icon-btn hidden" id="back" aria-label="${esc(t('nav.back'))}">${icon('back')}</button>
+      ${farmLogo() ? `<img class="farm-logo hidden" id="logo" src="${esc(farmLogo())}" alt="">` : ''}
       <h1 id="title"></h1>
       <button class="icon-btn" id="find" aria-label="${esc(t('find.button'))}" title="${esc(t('find.button'))}">${icon('search')}</button>
       <button class="sync" id="sync" aria-label="${esc(t('sync.title'))}"></button>
@@ -39,6 +40,7 @@ export function mountShell({ onBack, onFind }) {
 export function setChrome({ title, back = false, tab = null, fab = null }) {
   $('#title').textContent = title;
   $('#back').classList.toggle('hidden', !back);
+  $('#logo')?.classList.toggle('hidden', back); // the logo where there is no Back button
   $('#tabbar').classList.toggle('hidden', !tab);
   $$('.tab').forEach((el) => (el.dataset.tab === tab ? el.setAttribute('aria-current', 'page') : el.removeAttribute('aria-current')));
   const f = $('#fab');

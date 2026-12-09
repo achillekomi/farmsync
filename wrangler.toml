@@ -23,6 +23,9 @@ APP_NAMES = { "sepopo.efermes.com" = "SEPOPO Farm", "pama.efermes.com" = "Ferme 
 # The home-screen label (12 characters at most) of an address whose name is too long to
 # shorten well; the others get their name without spaces, cut at 12 characters.
 APP_SHORT_NAMES = { "moundi.efermes.com" = "Moundi" }
+# A farm's own logo per address: the folder in public/icons/ (logo.png, icon-192.png,
+# icon-512.png, icon-maskable-512.png). Other addresses keep the FarmSync icons.
+APP_LOGOS = { "moundi.efermes.com" = "moundi" }
 # The farm each farm address is limited to (its id in D1, table farms): there, everyone,
 # admins included, sees and changes only that farm (src/auth.js farmOfHost). The
 # workers.dev address keeps every farm of the person, e.g. to create a new farm.

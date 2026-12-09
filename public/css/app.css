@@ -210,6 +210,11 @@ a.btn { color: inherit; text-decoration: none; }
 .auth { min-height: 100%; display: flex; flex-direction: column; justify-content: center; padding: 32px 24px calc(32px + env(safe-area-inset-bottom, 0px)); max-width: 420px; margin: 0 auto; }
 .auth .mark { width: 56px; height: 56px; border-radius: 16px; background: var(--primary); color: var(--primary-ink); display: grid; place-items: center; margin-bottom: 20px; }
 .auth .mark svg.i { width: 30px; height: 30px; }
+/* A farm's own logo (its address): the emblem on a white tile, light or dark. */
+.auth .mark.logo { width: 88px; height: 88px; border-radius: 22px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.12); margin-bottom: 12px; }
+.auth .mark.logo img { width: 70px; height: auto; display: block; }
+.auth .farm-name { margin: 0 0 6px; font-weight: 650; color: var(--primary); }
+.farm-logo { width: 36px; height: 36px; flex: none; object-fit: contain; padding: 4px; border-radius: 10px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.1); }
 .auth h2 { font-size: 28px; letter-spacing: -0.02em; margin: 0 0 6px; line-height: 1.15; }
 .auth p.lead { color: var(--ink-2); margin: 0 0 28px; }
 
