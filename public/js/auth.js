@@ -84,7 +84,7 @@ export async function signIn(identifier, secret) {
   // Try the server first even when navigator.onLine says offline: it is often wrong.
   if (!isSimulatedOffline()) {
     try {
-      const r = await apiPost('/api/auth/login', { identifier: key, secret }, { timeout: 12000 });
+      const r = await apiPost('/api/auth/login', { identifier: key, typed: identifier, secret }, { timeout: 12000 });
       await establish(r, key, secret);
       return { offline: false };
     } catch (e) {
