@@ -203,6 +203,7 @@ export const fr = {
   'fc.scale_gap': '{name} : pesée du gérant {typed} kg, la balance affiche {read} kg sur la photo ({gap} %)',
   'fc.scale_unreadable': '{name} : poids illisible sur la photo de la balance, à regarder',
   'fc.weighing_no_photo': '{name} : pesée sans photo de la balance',
+  'fc.growth_no_cause': '{name} : pesé {kg} kg au lieu de {expected} kg ({gap} %), le gérant n’a pas dit pourquoi',
   'fc.ration_low': '{name} : {given} kg d’aliment donnés en 7 jours pour {planned} kg prévus ({gap} %)',
   'fc.ration_high': '{name} : {given} kg d’aliment donnés en 7 jours pour {planned} kg prévus (+{gap} %)',
 
@@ -532,6 +533,7 @@ export const en = {
   'fc.scale_gap': '{name}: manager’s weighing {typed} kg, the scale shows {read} kg on the photo ({gap} %)',
   'fc.scale_unreadable': '{name}: weight unreadable on the photo of the scale, to look at',
   'fc.weighing_no_photo': '{name}: weighing without a photo of the scale',
+  'fc.growth_no_cause': '{name}: weighed {kg} kg instead of {expected} kg ({gap} %), the manager has not said why',
   'fc.ration_low': '{name}: {given} kg of feed given in 7 days for {planned} kg planned ({gap} %)',
   'fc.ration_high': '{name}: {given} kg of feed given in 7 days for {planned} kg planned (+{gap} %)',
 

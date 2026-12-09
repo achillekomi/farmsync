@@ -12,9 +12,10 @@ import { syncNow } from '../sync.js';
 import { today } from '../format.js';
 import { userName } from '../data.js';
 import { roleOn } from '../auth.js';
-import { monthlyAccounts, monthlySeries, accountsCsv, accountsFileName, lastMonths, previousMonth, monthName } from '../../shared/accounting.js';
+import { monthlyAccounts, monthlySeries, accountsCsv, accountsFileName, lastMonths, previousMonth, monthName, monthBounds } from '../../shared/accounting.js';
 import { accountsHtml } from '../../shared/accounting-html.js';
 import { boardFarms } from './board.js';
+import { periodWeighings, weighingLines, weighingsCsv, weighingsFileName, weighingsHtml } from '../../shared/weights.js';
 
 const state = { farm: null, month: null };
 export function accountsView(d, farmId, content, rerender) {
@@ -32,6 +33,10 @@ export function accountsView(d, farmId, content, rerender) {
   const series = monthlySeries(d, farm, month, t);
   const accountant = (farm.accountant_emails || '').trim();
   const canSend = ['owner', 'admin'].includes(roleOn(farm.id));
+  // The month's weighings (owner's screen only: not in the accountant's e-mail).
+  const { from, to } = monthBounds(month);
+  const livestock = farm.module_livestock !== 0;
+  const weights = livestock ? periodWeighings(d, farm.id, from, to) : [];
 
   content.innerHTML = `
     <div class="no-print" style="display:grid;gap:10px;margin-bottom:14px">
@@ -39,9 +44,11 @@ export function accountsView(d, farmId, content, rerender) {
       <button class="btn quiet block" data-month>${icon('cal')}${esc(t('acc.month'))} : ${esc(monthName(month, t))}</button>
       <button class="btn primary block" data-excel>${icon('file')}${esc(t('acc.excel'))}</button>
       <button class="btn block" data-print>${icon('file')}${esc(t('acc.print'))}</button>
+      ${livestock ? `<button class="btn block" data-weights-csv>${icon('scale')}${esc(t('weights.excel'))}</button>` : ''}
       ${accountant && canSend ? `<button class="btn block" data-send>${icon('send')}${esc(t('acc.send'))}</button><p class="hint" style="margin:0 4px">${esc(t('acc.autoSend', { to: accountant }))}</p>` : `<p class="hint" style="margin:0 4px">${esc(t('acc.noAccountant'))}</p>`}
     </div>
-    ${accountsHtml(a, series, t)}`;
+    ${accountsHtml(a, series, t)}
+    ${livestock ? `<div class="acc-paper" style="margin-top:14px" data-weights-month>${weighingsHtml(weights, t)}</div>` : ''}`;
 
   content.onclick = async (e) => {
     if (e.target.closest('[data-print]')) return window.print();
@@ -57,14 +64,11 @@ export function accountsView(d, farmId, content, rerender) {
         state.farm = id;
         location.hash = `#/accounts/${id}`;
       });
-    if (e.target.closest('[data-excel]')) {
-      const url = URL.createObjectURL(new Blob([accountsCsv(a, t)], { type: 'text/csv;charset=utf-8' }));
-      const link = Object.assign(document.createElement('a'), { href: url, download: accountsFileName(a) });
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
-      return;
+    if (e.target.closest('[data-excel]')) return download(accountsCsv(a, t), accountsFileName(a));
+    if (e.target.closest('[data-weights-csv]')) {
+      const lines = weighingLines(d, farm.id, from, to, t);
+      if (!lines.length) return toast(t('weights.none'));
+      return download(weighingsCsv(lines, t), weighingsFileName(farm.name, month));
     }
     const send = e.target.closest('[data-send]');
     if (send && !send.disabled) {
@@ -80,4 +84,14 @@ export function accountsView(d, farmId, content, rerender) {
       }
     }
   };
+}
+
+// A file made on the phone, saved by the browser.
+function download(text, name) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  const link = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }

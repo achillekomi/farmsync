@@ -176,6 +176,8 @@ function alertText(d, a) {
       return t(a.last ? 'fc.headcount_due' : 'fc.headcount_never', { name: a.row.code, date: formatDate(a.last) });
     case 'weighing_gap':
       return t('fc.weighing_gap', { name: a.target === 'batches' ? a.row.code : a.row.tag, gap: a.gap > 0 ? `+${a.gap}` : a.gap });
+    case 'growth_no_cause':
+      return t('fc.growth_no_cause', { name: a.target === 'batches' ? a.row.code : a.row.tag, kg: formatNumber(a.kg), expected: formatNumber(a.expected), gap: a.gap });
     case 'scale_gap':
     case 'scale_unreadable':
     case 'weighing_no_photo':

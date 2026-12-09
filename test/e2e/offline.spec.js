@@ -1651,6 +1651,46 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await tab(c, 'Finances');
   await expect(c.locator('.content')).toContainText('Réparée · Broyeuse');
 
+  // ---------- weight tracking: a weighing far under the expected weight, explained ----------
+  await syncNow(b);
+  await tab(b, 'Élevage');
+  await b.locator('.item', { hasText: 'PC-2026-01' }).click();
+  await b.getByRole('button', { name: 'Ajouter un événement' }).click();
+  await sheet(b).getByRole('button', { name: 'Pesée', exact: true }).click();
+  await expect(sheet(b).locator('select[name=growth_cause]')).toBeHidden(); // asked only when the weight is low
+  await sheet(b).locator('input[name=average_weight_kg]').fill('0,2');
+  await expect(sheet(b).locator('[data-growth-low]')).toContainText(/^0,2 kg, c’est -\d+ % sous les [\d,]+ kg attendus à cet âge/);
+  await sheet(b).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'balance2.bmp'));
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b).locator('.form-error')).toHaveText('Le poids est bien en dessous du poids attendu : choisissez pourquoi');
+  await sheet(b).locator('select[name=growth_cause]').selectOption({ label: 'Chaleur' });
+  await sheet(b).locator('textarea[name=growth_note]').fill('Trois jours très chauds');
+  await shot(b, '55-manager-weighing-low');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
+  await expect(b.locator('#toast')).toContainText('Événement enregistré');
+  await expect(b.locator('[data-weight-chart] svg.chart')).toHaveCount(1);
+  await expect(b.locator('[data-weight-chart] rect.c-ctl')).toHaveCount(0); // the owner's controls are his
+  await synced(b);
+  // The owner: the curve with his control weighing, the manager's explanation, the month.
+  await syncNow(c);
+  await tab(c, 'Élevage');
+  await c.locator('.item', { hasText: 'PC-2026-01' }).click();
+  await expect(c.locator('[data-weight-chart] rect.c-ctl')).toHaveCount(1);
+  await expect(c.locator('[data-weight-chart] circle.c-dot')).toHaveCount(2);
+  await expect(c.locator('[data-why]')).toContainText('Explication du gérant : Chaleur · Trois jours très chauds');
+  await c.locator('[data-weight-chart]').scrollIntoViewIfNeeded();
+  await shot(c, '56-owner-weight-curve');
+  await c.evaluate(() => (location.hash = '#/accounts'));
+  await c.locator('[data-month]').click();
+  await sheet(c).locator('[data-v]').first().click(); // this month
+  await expect(c.locator('[data-weights-month]')).toContainText('PC-2026-01');
+  await expect(c.locator('[data-weights-month]')).toContainText('Chaleur');
+  const [weights] = await Promise.all([c.waitForEvent('download'), c.locator('[data-weights-csv]').click()]);
+  expect(weights.suggestedFilename()).toMatch(/^pesees-sepopo-farm-\d{4}-\d{2}\.csv$/);
+  await c.locator('[data-weights-month]').scrollIntoViewIfNeeded();
+  await shot(c, '57-owner-weights-month');
+
   expect(errors).toEqual([]);
   await A.close();
   await B.close();

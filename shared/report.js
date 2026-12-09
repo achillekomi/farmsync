@@ -431,7 +431,12 @@ export function alertsOf(d, farm, day, t) {
     const href = `#/${target === 'batches' ? 'batch' : 'animal'}/${row.id}`;
     for (const c of careDue(d, target, row, day).filter((x) => x.state === 'overdue')) add(t('report.a.care', { name, care: c.plan.intervention, date: fmtDate(c.due) }), href);
     const growth = growthCheck(d, target, row, day);
-    if (growth?.kind === 'growth_low') add(t('report.a.growthLow', { name, gap: growth.gap, kg: fmtNumber(growth.weight), expected: fmtNumber(growth.expected) }), href);
+    if (growth?.kind === 'growth_low') {
+      // With the manager's explanation, or saying it is missing.
+      const ev = growth.event;
+      const why = !ev ? '' : ev.growth_cause ? t('report.a.growthWhy', { cause: t(`enum.${ev.growth_cause}`), note: ev.growth_note ? ` (${ev.growth_note})` : '' }) : t('report.a.growthNoWhy');
+      add(t('report.a.growthLow', { name, gap: growth.gap, kg: fmtNumber(growth.weight), expected: fmtNumber(growth.expected) }) + why, href);
+    }
     if (growth?.kind === 'weighing_due') toWeigh.push(name);
     const deaths = deathsSince(d, target, row, day, 7);
     const mort = deaths && target === 'batches' ? mortalityCheck(d, row, day) : null;
@@ -634,6 +639,7 @@ export function weeklyReport(d, farm, day, t) {
       .filter((a) => a.code === 'scale_gap')
       .map((a) => t('report.scaleGap', { name: a.target === 'batches' ? a.row.code : a.row.tag, date: fmtDate(a.date), typed: fmtNumber(a.event.average_weight_kg), read: fmtNumber(a.check.readKg), gap: a.check.gap > 0 ? `+${a.check.gap}` : a.check.gap })),
     fcCount(['weighing_no_photo', 'scale_unreadable']) && t('report.scaleNoProof', { n: fcCount(['weighing_no_photo', 'scale_unreadable']) }),
+    fcCount(['growth_no_cause']) && t('report.growthNoCause', { n: fcCount(['growth_no_cause']) }),
     fcCount(['count_gap']) && t('report.countGaps', { n: fcCount(['count_gap']) }),
     fcCount(['bag_over', 'bag_empty_unexplained', 'bag_full_used', 'bag_other_feed']) && t('report.bagProblems', { n: fcCount(['bag_over', 'bag_empty_unexplained', 'bag_full_used', 'bag_other_feed']) }),
     fcCount(['side_exit']) && t('report.sideExits', { n: fcCount(['side_exit']) }),

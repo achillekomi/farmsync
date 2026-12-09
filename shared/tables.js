@@ -109,6 +109,8 @@ export const ENUMS = {
   fuel_operation: ['fuel_purchase', 'pumping', 'other_use', 'fuel_count'],
   generator_fuel: ['petrol', 'diesel'],
   brood_method: ['hen', 'incubator'],
+  // Why a batch or an animal weighs much less than expected (the manager's explanation).
+  growth_cause: ['illness', 'parasites', 'feed_short', 'feed_quality', 'water_short', 'heat', 'scale_error', 'other'],
   // Machines and equipment (shared/machines.js).
   machine_kind: ['generator', 'water_pump', 'solar_kit', 'grinder', 'motorbike', 'vehicle', 'sprayer', 'hand_tools', 'building', 'other'],
   // What happens to a machine. Its state comes from the last of breakdown, repaired,
@@ -600,11 +602,17 @@ export const TABLES = {
       symptoms: R.text(500),
       withdrawal_until: R.date(),
       note: R.text(500),
+      // A weighing far under the expected weight: the manager says why (shared/weights.js).
+      growth_cause: R.enum(ENUMS.growth_cause),
+      growth_note: R.text(500),
     },
     {
       required: ['date', 'type'],
       money: ['cost'],
       indexes: ['farm_id', 'batch_id', 'animal_id'],
+      // The manager changes nothing he recorded, but explains a low weighing later, once.
+      permissions: { admin: 'crud', owner: 'crud', manager: { read: true, create: true, update: true, delete: false }, viewer: 'r' },
+      fillLater: { manager: ['growth_cause', 'growth_note'] },
       // Paid from the owner's bank or tontine: a manager sees the care, not its money.
       onOwnerAccount: { col: 'account_id', mask: ['cost', 'account_id'] },
       check: (r) => {
@@ -615,6 +623,8 @@ export const TABLES = {
         if (COUNT_EVENTS.includes(r.type) && r.batch_id && !r.count) return { code: 'count_required', message: 'Say how many animals' };
         if (r.type === 'birth' && !r.count) return { code: 'count_required', message: 'Say how many young were born' };
         if (r.type === 'weighing' && !r.average_weight_kg) return { code: 'weight_required', message: 'Give the average weight' };
+        if ((r.growth_cause || r.growth_note) && r.type !== 'weighing') return { code: 'cause_weighing_only', message: 'Only a weighing says why the animals grow slowly' };
+        if (r.growth_cause === 'other' && !String(r.growth_note || '').trim()) return { code: 'growth_note_required', message: 'Say in a few words why they weigh less' };
         if (r.withdrawal_until && r.date && r.withdrawal_until < r.date) return { code: 'withdrawal_before', message: 'The end of the withdrawal period is before the event' };
         return notFuture(r.date);
       },

@@ -426,6 +426,12 @@ small.warn { color: var(--sun-ink); font-weight: 600; }
 .chart .c-val { fill: var(--ink); font-size: 12px; font-weight: 600; }
 .chart .c-line { fill: none; stroke: var(--chart-in); stroke-width: 2; stroke-linejoin: round; }
 .chart .c-dot { fill: var(--chart-in); stroke: var(--surface); stroke-width: 2; }
+/* Weight curve: the expected weight dashed, a low weighing in red, the owner's controls. */
+.chart .c-exp { fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.c-legend .c-exp { background: var(--ink-2); height: 2px; border-radius: 0; vertical-align: 3px; }
+.chart .c-dot.low { fill: var(--danger, #c0392b); }
+.acc-ops tr.neg td:first-child { color: var(--danger); }
+.chart .c-ctl { fill: var(--chart-out); stroke: var(--surface); stroke-width: 1.5; }
 .c-legend { display: flex; gap: 16px; font-size: 13px; color: var(--ink-2); margin: 4px 0 2px; }
 .c-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 .c-hbars { display: grid; gap: 6px; }
