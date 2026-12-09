@@ -62,7 +62,7 @@ const fr = {
   'auth.reauthTitle': 'Reconnectez-vous pour envoyer',
   'auth.reauthLead': 'Votre session a expiré. Votre travail est gardé sur ce téléphone et sera envoyé après la connexion.',
   'auth.secretFor': 'Code PIN ou mot de passe de {who}',
-  'auth.phoneHint': 'Téléphone sans indicatif, il est ajouté : {list}. Ailleurs, tapez + et l’indicatif.',
+  'auth.phoneHint': 'Numéro sans indicatif. Pour un numéro étranger, tapez + et l’indicatif.',
   'auth.signedInSyncing': 'Connecté. Envoi en cours.',
   'auth.signOutInstead': 'Me déconnecter à la place',
 
@@ -297,7 +297,7 @@ const en = {
   'auth.reauthTitle': 'Sign in to keep syncing',
   'auth.reauthLead': 'Your session ended. Your work is safe on this phone and will be sent once you sign in.',
   'auth.secretFor': 'PIN or password for {who}',
-  'auth.phoneHint': 'Phone without the country code, it is added: {list}. Elsewhere, type + and the code.',
+  'auth.phoneHint': 'Number without the country code. For a foreign number, type + and the code.',
   'auth.signedInSyncing': 'Signed in. Syncing.',
   'auth.signOutInstead': 'Sign out instead',
   'sync.title': 'Sync',

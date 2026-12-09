@@ -6,7 +6,7 @@ import { pickSheet } from '../ui/sheet.js';
 import { t } from '../i18n.js';
 import { today, formatNumber, formatDate, formatMoney } from '../format.js';
 import { roleOn } from '../auth.js';
-import { can, isHousing } from '../../shared/tables.js';
+import { can, isCropPlot } from '../../shared/tables.js';
 import { addDays } from '../../shared/livestock.js';
 import { cycleState, rainBetween } from '../../shared/fieldwork.js';
 import { newRecord, detailRows, editRecord } from '../ui/record.js';
@@ -205,7 +205,7 @@ export function cycleSheet(d, farmId) {
     table: 'crop_cycles',
     farmId,
     title: t('crops.newCycle'),
-    fields: [['crop_id'], ['code', { hint: t('crops.codeHint') }], ['plot_id'], ['sowing_date', { value: today() }], ['area_m2'], ['beds'], ['note']],
+    fields: [['crop_id'], ['code', { hint: t('crops.codeHint') }], ['plot_id', { filter: isCropPlot }], ['sowing_date', { value: today() }], ['area_m2'], ['beds'], ['note']],
     mount: (sh) => {
       const crop = sh.querySelector('[name=crop_id]');
       const code = sh.querySelector('[name=code]');
@@ -301,7 +301,7 @@ export function soilSheet(d, farmId) {
     intro: `<p class="hint" style="margin-top:-6px">${esc(t('soil.intro'))}</p>`,
     fields: [
       ['date', { value: today() }],
-      ['plot_id', { filter: (p) => !p.kind || !isHousing(p) }],
+      ['plot_id', { filter: isCropPlot }],
       ['lab'],
       ['ph'],
       ['organic_matter'],

@@ -9,13 +9,14 @@
 // - The condition holds on one farm: every word must be true there. 'table' = may read
 //   it, 'table+' = may add, 'table~' = may change, 'table-' = may delete; '@owner' = the
 //   owner's side (dashboard, bank), '@manage' = owner or admin, '@admin' = admin,
-//   '@crops' and '@layers' = the farm uses the crops or laying-hens part. Empty: everybody.
+//   '@crops', '@layers' and '@livestock' = the farm uses the crops, laying-hens or
+//   livestock part (every action under the Livestock tab needs '@livestock'). Empty: everybody.
 // Only to find a screen: the server still checks every change.
 
-export const ENTRIES = [
+const LIST = [
   // Today
-  ['feed', '#/today', 'nav.today > today.feed | today.give', 'stock_movements+'],
-  ['feedGroup', '#/today', 'nav.today > today.feed | group.open', 'stock_movements+'],
+  ['feed', '#/today', 'nav.today > today.feed | today.give', 'stock_movements+ @livestock'],
+  ['feedGroup', '#/today', 'nav.today > today.feed | group.open', 'stock_movements+ @livestock'],
   ['rain', '#/today', 'nav.today > today.farmWork | crops.rain', 'rainfall+ @crops'],
   ['pump', '#/today', 'nav.today > today.farmWork | water.pumping', 'fuel_log+'],
   ['roll', '#/today', 'nav.today > today.farmWork | staff.rollCall', 'attendance+ workers'],
@@ -26,7 +27,7 @@ export const ENTRIES = [
   ['share', '#/board', 'nav.today > board.open | board.share', '@owner'],
   ['testMail', '#/board', 'nav.today > board.open | board.testMail', '@owner'],
   ['roi', '#/board', 'nav.today > board.open | roi.title', '@owner'],
-  ['control', '#/control', 'nav.today > board.open > control.screen', 'feed_bags~'],
+  ['control', '#/control', 'nav.today > board.open > control.screen', 'feed_bags~ @livestock'],
   ['water', '#/water', 'nav.today > water.title', 'fuel_log'],
   ['buyFuel', '#/water', 'nav.today > water.title | money.record > water.buyFuel', 'fuel_log+'],
   ['fuelLevel', '#/water', 'nav.today > water.title | money.record > water.count', 'fuel_log+'],
@@ -144,3 +145,6 @@ export const pathKeys = (path) =>
     .split(/[|>]/)
     .map((s) => s.trim())
     .filter(Boolean);
+
+// Every action under the Livestock tab is for farms with animals.
+export const ENTRIES = LIST.map(([id, screen, path, need = '']) => [id, screen, path, path.startsWith('nav.animals') && !need.includes('@livestock') ? `${need} @livestock`.trim() : need]);

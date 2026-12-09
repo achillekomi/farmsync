@@ -9,7 +9,7 @@ import { today, formatNumber, formatDate, relTime } from '../format.js';
 import { userName } from '../data.js';
 import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
-import { can, TABLES } from '../../shared/tables.js';
+import { can, TABLES, isHousing } from '../../shared/tables.js';
 import { broodState } from '../../shared/livestock.js';
 import { eggItem } from '../../shared/stock.js';
 import { newRecord, detailRows, editRecord } from '../ui/record.js';
@@ -114,7 +114,7 @@ export function hatchSheet(d, brood) {
      ${fieldHtml(d, 'broods', 'hatch_date', date, brood.farm_id, { required: true, max: day })}
      ${fieldHtml(d, 'broods', 'chicks_hatched', null, brood.farm_id, { required: true })}
      ${fieldHtml(d, 'batches', 'code', `L-${year}-${String(n).padStart(2, '0')}`, brood.farm_id, { label: t('brood.newBatchCode'), hint: t('brood.newBatchHint') })}
-     ${fieldHtml(d, 'batches', 'plot_id', d.byId.batches.get(brood.batch_id)?.plot_id || null, brood.farm_id)}`,
+     ${fieldHtml(d, 'batches', 'plot_id', d.byId.batches.get(brood.batch_id)?.plot_id || null, brood.farm_id, { filter: isHousing })}`,
     t('brood.hatchSave'),
     async (f) => {
       const hatch = readFields('broods', ['hatch_date', 'chicks_hatched'], f, null, ['hatch_date', 'chicks_hatched']);

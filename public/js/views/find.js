@@ -27,6 +27,7 @@ function holds(farm, need, { roleOf, admin }) {
       if (c === '@manage') return role === 'admin' || role === 'owner';
       if (c === '@crops') return farm.module_crops !== 0;
       if (c === '@layers') return !!farm.module_layers;
+      if (c === '@livestock') return farm.module_livestock !== 0;
       const m = c.match(/^(\w+)([+~-]?)$/);
       return !!m && can(m[1], role, OPS[m[2]]);
     });

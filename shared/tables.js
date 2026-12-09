@@ -113,6 +113,64 @@ export const ENUMS = {
 // The plot kinds that house animals (batches and animals are placed in them).
 export const HOUSING_KINDS = ['building', 'pen', 'henhouse', 'pigsty', 'sheepfold', 'rabbitry', 'cage'];
 export const isHousing = (plot) => !plot?.kind || HOUSING_KINDS.includes(plot.kind);
+// A field or beds, where crops grow (no kind: could be anything, so it is offered).
+export const isCropPlot = (plot) => !plot?.kind || plot.kind === 'field' || plot.kind === 'garden_beds';
+
+// Catalog columns that only mean something for some choices of another column: the
+// settings form shows them only then (public/js/views/settings.js) and empties them
+// when the choice no longer fits. '' = nothing chosen yet: shown.
+// table -> col -> [column of the choice, choices for which it is shown]
+const VET_ONLY = ['type', ['vet_product', '']];
+const MADE_ONLY = ['made_or_bought', ['made', '']];
+const GENERATOR_ONLY = ['pump_type', ['generator', '']];
+const LAYERS_ONLY = ['module_layers', ['1']];
+const LIVESTOCK_ONLY = ['module_livestock', ['1', '']];
+export const SHOWN_WHEN = {
+  // Farm settings (the template farm shows everything): the generator with a generator,
+  // the laying hens' figures with that module, the animals' with livestock, the crop
+  // advice with crops.
+  farms: {
+    generator_model: GENERATOR_ONLY,
+    generator_fuel: GENERATOR_ONLY,
+    generator_kva: GENERATOR_ONLY,
+    generator_l_per_hour: GENERATOR_ONLY,
+    hour_meter: GENERATOR_ONLY,
+    fuel_gap_alert_ratio: GENERATOR_ONLY,
+    fuel_alert_threshold_l: GENERATOR_ONLY,
+    laying_alert_threshold: LAYERS_ONLY,
+    egg_weight_kg: LAYERS_ONLY,
+    roi_base_egg_loss_trays: LAYERS_ONLY,
+    roi_base_laying: LAYERS_ONLY,
+    roi_hen_value: LAYERS_ONLY,
+    livestock_water_share: LIVESTOCK_ONLY,
+    roi_base_feed_loss_bags: LIVESTOCK_ONLY,
+    roi_base_mortality: LIVESTOCK_ONLY,
+    ...Object.fromEntries(['sowing1_from', 'sowing1_to', 'sowing2_from', 'sowing2_to', 'sowing_rain_mm', 'dry_spell_days'].map((c) => [c, ['module_crops', ['1', '']]])),
+  },
+  feed_formulas: {
+    ...Object.fromEntries(ENUMS.ingredient.map((i) => [`pct_${i}`, MADE_ONLY])),
+    bag_price: ['made_or_bought', ['bought', '']],
+  },
+  plots: {
+    capacity_heads: ['kind', [...HOUSING_KINDS, '']],
+    area_m2: ['kind', ['field', 'garden_beds', '']],
+  },
+  items: {
+    ingredient: ['type', ['feed_ingredient', '']],
+    dose_per_head: VET_ONLY,
+    doses_per_vial: VET_ONLY,
+    use_within_hours: VET_ONLY,
+    keeps_days: ['type', ['harvest', 'animal_product', '']],
+  },
+  species: {
+    collar_letter: ['tracking', ['individual', 'both', '']],
+  },
+};
+// The columns of `table` that don't apply to `row` (a row or the form's values).
+export const notShown = (table, row) =>
+  Object.entries(SHOWN_WHEN[table] || {})
+    .filter(([, [by, values]]) => !values.includes(String(row?.[by] ?? '')))
+    .map(([col]) => col);
 
 // Years an investment is spread over when the owner gives none.
 export const USEFUL_LIFE = { building: 10, tools: 5, water_energy: 5, breeding_animals: 4, plantation: 10, vehicle: 5, other: 3 };
