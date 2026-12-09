@@ -7,6 +7,7 @@ import { currentUser, isAdmin, roleOn } from '../auth.js';
 import { apiGet, apiPost, apiPatch, request, isOnline } from '../api.js';
 import { syncNow } from '../sync.js';
 import { FARM_ROLES } from '../../shared/tables.js';
+import { profileOf } from '../../shared/countries.js';
 
 const managedFarms = (d) => d.farms.filter((f) => !d.pending.has(f.id) && (isAdmin() || roleOn(f.id) === 'owner'));
 const roleOptions = (current) => FARM_ROLES.map((r) => `<option value="${r}" ${r === current ? 'selected' : ''}>${esc(t(`role.${r}`))}</option>`).join('');
@@ -62,7 +63,8 @@ function addPersonSheet(d) {
   formSheet(
     t('people.add'),
     `<label class="field"><span>${esc(t('people.name'))}</span><input class="input" name="name" maxlength="80"></label>
-     <label class="field"><span>${esc(t('people.phone'))}</span><input class="input" name="phone" type="tel" inputmode="tel" autocomplete="off" placeholder="90 12 34 56"></label>
+     <label class="field"><span>${esc(t('people.phone'))}</span><input class="input" name="phone" type="tel" inputmode="tel" autocomplete="off">
+     <small class="hint" id="phone-hint"></small></label>
      <label class="field"><span>${esc(t('people.email'))}</span><input class="input" name="email" type="email" inputmode="email" autocomplete="off"><small class="hint">${esc(t('people.identifierHint'))}</small></label>
      <div style="display:flex;gap:10px">
        <label class="field" style="flex:1"><span>${esc(t('common.farm'))}</span><select class="input" name="farm_id">${farms.map((f) => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('')}</select></label>
@@ -87,6 +89,16 @@ function addPersonSheet(d) {
       syncNow();
     }
   );
+  // The phone number is typed without the code of the farm's country: it is added.
+  const farmSel = $('.sheet select[name=farm_id]');
+  const showPhoneHint = () => {
+    const farm = farms.find((f) => f.id === farmSel.value);
+    const { phone, timezone } = profileOf(farm);
+    $('.sheet input[name=phone]').placeholder = phone.example;
+    $('#phone-hint').textContent = t('people.phoneHint', { code: `+${phone.code}`, country: t(`enum.${timezone}`) });
+  };
+  farmSel.onchange = showPhoneHint;
+  showPhoneHint();
   // Owners sign in with a password; managers and viewers with a PIN.
   const role = $('.sheet select[name=role]');
   role.onchange = () => {

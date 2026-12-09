@@ -24,7 +24,7 @@ import {
 import { check, isId } from '../shared/validate.js';
 import { signToken, profile, TOKEN_RENEW_BEFORE_MS } from './auth.js';
 import { NEXT_SEQ, CUR_SEQ, selectIn, selectInMany } from './http.js';
-import { countryOf, countrySettings, countryRows } from '../shared/countries.js';
+import { countryOf, countrySettings, countryRows, COUNTRIES } from '../shared/countries.js';
 
 export const MAX_MUTATIONS = 200;
 export const PULL_PAGE = 500;
@@ -171,7 +171,9 @@ export async function handlePush(body, env, ctx) {
     for (const [c, t] of refCols(table)) if (isId(row[c])) want[t].add(row[c]);
   };
   const farmCreates = muts.filter((m) => m.table === 'farms' && !already.has(m.id) && m.fields.deleted !== 1);
-  if (farmCreates.length) want.farms.add(TEMPLATE_FARM_ID);
+  // A farm created, or whose country (time zone) is set: the template gives the defaults.
+  const needsTemplate = farmCreates.length > 0 || muts.some((m) => m.table === 'farms' && m.fields.timezone !== undefined);
+  if (needsTemplate) want.farms.add(TEMPLATE_FARM_ID);
   for (const m of muts) {
     want[m.table].add(m.row_id);
     wantRefs(m.table, { id: m.row_id, ...m.fields });
@@ -194,7 +196,7 @@ export async function handlePush(body, env, ctx) {
   }
   const extra = [
     ...[...siblingKeys].map(([t, vals]) => ({ table: t, sql: `SELECT * FROM ${t} WHERE deleted = 0 AND ${TABLES[t].siblings.col} IN (?)`, ids: vals })),
-    ...(farmCreates.length
+    ...(needsTemplate
       ? CATALOG_TABLES.map((t) => ({ table: t, template: true, sql: `SELECT * FROM ${t} WHERE deleted = 0 AND farm_id IN (?) ORDER BY seq`, ids: [TEMPLATE_FARM_ID] }))
       : []),
   ];
@@ -294,6 +296,45 @@ export async function handlePush(body, env, ctx) {
     }
   };
 
+  // A farm that changes country (its time zone): what still has the old country's
+  // defaults takes the new one's (shared/countries.js): sowing months and languages
+  // (added to `fields`), mobile money account names, and the new country's crops that the
+  // farm lacks. What the owner changed stays as it is; nothing is deleted.
+  const tplName = (id) => (template.money_accounts || []).find((r) => r.id === id)?.name;
+  const tplFarm = () => state.farms.get(TEMPLATE_FARM_ID) || {};
+  const changeCountry = (farmId, existing, fields) => {
+    const from = countryOf(existing);
+    const to = countryOf({ timezone: fields.timezone });
+    if (from === to) return;
+    const settingOf = (country, c) => countrySettings(country)[c] ?? tplFarm()[c] ?? null;
+    for (const c of new Set([...Object.keys(countrySettings(from)), ...Object.keys(countrySettings(to))]))
+      if (fields[c] === undefined && (existing[c] ?? null) === settingOf(from, c)) fields[c] = settingOf(to, c);
+    const later = [];
+    const accounts = { ...COUNTRIES[from].accounts, ...COUNTRIES[to].accounts };
+    for (const id of Object.keys(accounts)) {
+      const before = COUNTRIES[from].accounts?.[id] ?? tplName(id);
+      const after = COUNTRIES[to].accounts?.[id] ?? tplName(id);
+      if (!before || !after || before === after) continue;
+      later.push(db.prepare(NEXT_SEQ));
+      later.push(
+        db.prepare(`UPDATE money_accounts SET name = ?, updated_by = ?, updated_at = ?, seq = ${CUR_SEQ} WHERE farm_id = ? AND name = ? AND deleted = 0`).bind(after, user.id, now, farmId, before)
+      );
+    }
+    for (const r of countryRows(to, 'crops', [], template.units || [])) {
+      later.push(db.prepare(NEXT_SEQ));
+      later.push(
+        db
+          .prepare(
+            `INSERT INTO crops (id, farm_id, name, days_to_first_harvest, harvest_unit_id, irrigated, crop_type, created_by, created_at, updated_by, updated_at, seq)
+             SELECT ?, ?, ?, ?, (SELECT u.id FROM units u JOIN units t ON t.id = ? AND u.name = t.name WHERE u.farm_id = ? AND u.deleted = 0 LIMIT 1), ?, ?, ?, ?, ?, ?, ${CUR_SEQ}
+             WHERE NOT EXISTS (SELECT 1 FROM crops WHERE farm_id = ? AND deleted = 0 AND lower(name) = lower(?))`
+          )
+          .bind(crypto.randomUUID(), farmId, r.name, r.days_to_first_harvest, r.harvest_unit_id, farmId, r.irrigated, r.crop_type, user.id, now, user.id, now, farmId, r.name)
+      );
+    }
+    return later;
+  };
+
   function decide(m, existing, fields) {
     const def = TABLES[m.table];
     if (def.serverManaged) return no('readonly_table', 'This can only be changed by an admin or the farm owner, online');
@@ -390,6 +431,9 @@ export async function handlePush(body, env, ctx) {
     for (const [k, v] of Object.entries(m.fields)) fields[k] = v === undefined ? null : v;
     const existing = state[m.table].get(m.row_id) || null;
 
+    // A farm moving to another country takes that country's defaults (changeCountry).
+    const afterWrite = m.table === 'farms' && existing && !existing.deleted && !existing.is_template && fields.timezone != null ? changeCountry(m.row_id, existing, fields) : null;
+
     // Created and deleted on the phone before it was ever sent: nothing to store.
     if (!existing && fields.deleted === 1) {
       stmts.push(db.prepare('INSERT INTO applied_mutations (id, applied_at) VALUES (?, ?)').bind(m.id, now));
@@ -424,6 +468,7 @@ export async function handlePush(body, env, ctx) {
         )
       );
       state[m.table].set(m.row_id, { ...res.merged, updated_by: user.id, updated_at: now });
+      if (afterWrite) stmts.push(...afterWrite);
     } else {
       const cols = Object.keys(def.cols).filter((c) => res.merged[c] !== undefined);
       // When the server received it, next to when the phone says it was done.
