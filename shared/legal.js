@@ -15,16 +15,16 @@ export const LEGAL_FIELDS = {
 };
 
 // The publisher named by the owner of the platform (09/12/2026), with the facts of its own
-// legal notice (echange.sarl/mentions-legales.html). Its capital and publication director
-// are not published there: an admin fills them in from the app (Compte > À propos), which
-// then wins over these.
+// legal notice (echange.sarl/mentions-legales.html); the publication director named by the
+// owner of the platform. The capital is left empty for now. An admin changes them from the
+// app (Compte > À propos), which then wins over these.
 export const LEGAL_DEFAULTS = {
   publisher_name: 'E-CHANGE SARL',
   publisher_address: 'Route Mission Tové, quartier Sogbossito, 16 BP 564, Lomé, Togo',
   rccm: 'TG-LOM 2020 B 0028',
   nif: '1001634198',
   capital: '',
-  director: '',
+  director: 'Komi AMEDJONEKOU',
   contact_email: 'info@echange.sarl',
   contact_phone: '+228 90 61 53 99',
 };

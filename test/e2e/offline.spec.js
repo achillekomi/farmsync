@@ -179,6 +179,7 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await b.locator('.legal-links').getByRole('button', { name: 'Mentions légales' }).click();
   await expect(sheet(b).locator('.legal-facts')).toContainText('TG-LOM 2020 B 0028');
   await expect(sheet(b).locator('.legal-facts')).not.toContainText('Capital social'); // not given yet: left out
+  await expect(sheet(b).locator('.legal-facts')).toContainText('Komi AMEDJONEKOU');
   await shot(b, '51b-legal-notice');
   await sheet(b).getByRole('button', { name: 'Fermer' }).click();
   await expect(sheet(b)).toHaveCount(0);
@@ -192,7 +193,8 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await sheet(b).getByRole('button', { name: 'Fermer' }).click();
   await expect(sheet(b)).toHaveCount(0);
   await b.locator('.legal-links').getByRole('button', { name: 'Besoin d’aide ?' }).click();
-  await expect(sheet(b).getByRole('link', { name: /Écrire sur WhatsApp/ })).toHaveAttribute('href', /^https:\/\/wa\.me\/22890615399\?text=/);
+  await expect(sheet(b).getByRole('link', { name: /WhatsApp/ })).toHaveCount(0);
+  await expect(sheet(b).getByRole('link', { name: /Appeler/ })).toHaveAttribute('href', 'tel:+22890615399');
   await expect(sheet(b).getByRole('link', { name: /Envoyer un e-mail/ })).toHaveAttribute('href', /^mailto:info@echange\.sarl/);
   await shot(b, '53-support');
   await sheet(b).getByRole('button', { name: 'Fermer' }).click();
@@ -1617,7 +1619,6 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await tab(a, 'Compte');
   await a.getByRole('button', { name: /^Éditeur et contact/ }).click();
   await sheet(a).getByLabel('Capital social').fill('1 000 000 F CFA');
-  await sheet(a).getByLabel('Directeur de la publication').fill('Komi');
   await sheet(a).getByRole('button', { name: 'Enregistrer' }).click();
   await expect(a.locator('#toast')).toContainText('Enregistré');
   await a.getByRole('button', { name: /^Mentions légales/ }).click();

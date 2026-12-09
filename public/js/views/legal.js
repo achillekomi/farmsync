@@ -109,12 +109,12 @@ export async function openLegal(page) {
   }
 }
 
-// "Contacter le service client": WhatsApp, call, e-mail, with the publisher's contact.
+// "Contacter le service client": call or e-mail, with the publisher's contact (no
+// WhatsApp for now: owner's choice, 09/12/2026).
 export async function openSupport() {
   const draw = (f) => {
     const digits = f.contact_phone.replace(/\D/g, '');
     const ways = [
-      digits && [`https://wa.me/${digits}?text=${encodeURIComponent(t('support.waText'))}`, 'chat', t('support.whatsapp'), f.contact_phone],
       digits && [`tel:+${digits}`, 'user', t('support.call'), f.contact_phone],
       f.contact_email && [`mailto:${f.contact_email}?subject=${encodeURIComponent(t('support.mailSubject'))}`, 'send', t('support.mail'), f.contact_email],
     ].filter(Boolean);
