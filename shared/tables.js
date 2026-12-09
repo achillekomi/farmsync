@@ -99,7 +99,11 @@ export const ENUMS = {
   bag_state: ['full', 'opened', 'empty_returned', 'missing'],
   // The two photos of a feed exit: the bag on the scale, then the feeders. A weighing's
   // photos are 'scale' too (one per animal weighed): the server reads the weight on them.
-  photo_kind: ['scale', 'feeders', 'before', 'after', 'group', 'harvest'],
+  // 'group': the day labourers at work (a task's day, or the daily roll call): the server
+  // counts the people on it. 'face': a worker's own photo.
+  photo_kind: ['scale', 'feeders', 'before', 'after', 'group', 'harvest', 'face'],
+  // The owner's surprise phone call to a day labourer: did he work that day?
+  call_result: ['confirmed', 'not_there', 'no_answer'],
   task_review: ['approved', 'refused'],
   cash_direction: ['in', 'out'],
   investment_type: ['building', 'tools', 'water_energy', 'breeding_animals', 'plantation', 'vehicle', 'other'],
@@ -207,10 +211,12 @@ const ref = (table) => R.id({ ref: table });
 export const ADVANCE_TABLES = ['owner_expenses', 'cash_entries', 'investments', 'fuel_log', 'payments', 'batches', 'animals', 'livestock_events', 'vet_visits', 'stock_movements', 'machine_events'];
 export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'broods', 'batch_moves', 'animal_moves', 'stock_movements', 'town_trips', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'vet_visits', 'crop_cycles', 'harvests', 'rainfall', 'soil_tests', 'fuel_log', 'attendance', 'payments', 'work_tasks', 'machine_events'];
 // What the server reads on a photo of the scale (src/scale.js): owner's control only.
-export const SCALE_READ_COLS = ['read_kg', 'read_status', 'read_at', 'read_tries'];
+// What the server reads on a photo (src/scale.js, src/people.js): the weight on the scale,
+// the number of people on a group photo. The owner's control: managers never get it.
+export const SCALE_READ_COLS = ['read_kg', 'read_status', 'read_at', 'read_tries', 'read_people'];
 
 // Records photos can be added to (a receipt, a bag on the scale…).
-export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'vet_visits', 'egg_collections', 'correction_requests', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'owner_expenses', 'investments', 'harvests', 'soil_tests', 'fuel_log', 'payments', 'work_tasks', 'machines', 'machine_events'];
+export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'vet_visits', 'egg_collections', 'correction_requests', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'owner_expenses', 'investments', 'harvests', 'soil_tests', 'fuel_log', 'payments', 'work_tasks', 'machines', 'machine_events', 'roll_calls', 'workers'];
 
 // Business records: the manager adds them and never changes them afterwards (he
 // reports an error instead); the owner and the admin correct and delete, with history.
@@ -1200,6 +1206,18 @@ export const TABLES = {
       },
       check: (r) => (r.days !== 0.5 && r.days !== 1 ? { code: 'half_or_full', message: 'A day or a half day' } : oneActivity(r) || notFuture(r.date)),
     }
+  ),
+
+  // The daily roll call's proof: a photo of the workers present, taken in the app (its
+  // time and position on the attachment, kind 'group'). The days themselves are the
+  // attendance rows of that date; the owner sees the two side by side (worktasks.js).
+  roll_calls: record({ date: R.date(), note: R.text(300) }, { required: ['date'], check: (r) => notFuture(r.date) }),
+
+  // The owner's surprise phone call to a day labourer picked at random: did he work on
+  // `day`? Never sent to the manager, who must not know who is called.
+  worker_checks: record(
+    { date: R.date(), worker_id: ref('workers'), day: R.date(), result: R.enum(ENUMS.call_result), note: R.text(300) },
+    { ...OWNER_ONLY, required: ['date', 'worker_id', 'day', 'result'], indexes: ['farm_id', 'worker_id'], check: (r) => notFuture(r.date) || notFuture(r.day) }
   ),
 
   // Wages paid (or an advance). What each worker is still owed is computed.

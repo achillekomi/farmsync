@@ -83,7 +83,7 @@ export function tasksView(d, content) {
 // ---------- one task ----------
 
 // Where and when a photo was taken, in plain words.
-function placeText(d, p, farm) {
+export function placeText(d, p, farm) {
   const parts = [];
   if (p.captured_at) {
     const at = new Date(p.captured_at);
@@ -100,6 +100,7 @@ function placeText(d, p, farm) {
 
 function flagText(d, f) {
   const kind = f.kind ? t(`tasks.photo.${f.kind}`) : '';
+  if (f.code === 'group_fewer') return t('tasks.flag.group_fewer', { n: f.n, marked: f.marked });
   if (f.code === 'harvest_per_day_low') return t('tasks.flag.harvest_per_day_low', { n: formatNumber(f.perDay), usual: formatNumber(f.usual) });
   return t(`tasks.flag.${f.code}`, { kind, m: formatNumber(f.m ?? 0, 0), minutes: f.minutes, pct: f.pct, usual: f.code === 'cost_over_usual' ? formatMoney(Math.round(f.usual)) : formatNumber(f.usual ?? 0, 3) });
 }
