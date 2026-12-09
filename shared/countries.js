@@ -1,7 +1,7 @@
 // The countries FarmSync knows, one profile each. Adding a country = adding a profile
 // here (and its name in the translations, `enum.<time zone>`); everything else follows:
-// - phone: country code and local number shape (shared/validate.js normalizePhone, the
-//   WhatsApp link of a receipt);
+// - phone: country code, local number shape and an example (shared/validate.js
+//   normalizePhone, the WhatsApp link of a receipt, the hints under phone fields);
 // - timezone: the farm's business dates (farms.timezone, public/js/format.js), and the
 //   key that tells a farm's country;
 // - currency: code and symbol shown after amounts on the phone (formatMoney). Amounts
@@ -16,13 +16,13 @@
 export const COUNTRIES = {
   TG: {
     timezone: 'Africa/Lome',
-    phone: { code: '228', local: /^\d{8}$/ },
+    phone: { code: '228', local: /^\d{8}$/, example: '90 12 34 56' },
     currency: { code: 'XOF', symbol: 'F' },
   },
   CM: {
     timezone: 'Africa/Douala',
     // Mobile 6xx xx xx xx, fixed 2xx xx xx xx.
-    phone: { code: '237', local: /^[26]\d{8}$/ },
+    phone: { code: '237', local: /^[26]\d{8}$/, example: '6 77 12 34 56' },
     currency: { code: 'XAF', symbol: 'F' }, // at par with the XOF
     // Bimodal forest zone (East, Centre, South): rains from mid-March to June and from
     // August to November.

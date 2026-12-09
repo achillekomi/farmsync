@@ -73,6 +73,35 @@ describe('template farm', () => {
     expect(await env.DB.prepare('SELECT languages FROM farms WHERE id = ?').bind(tg).first()).toEqual({ languages: null });
   });
 
+  it('a farm moved to Cameroon in its settings takes Cameroon’s defaults, and back', async () => {
+    const a = await admin();
+    const id = uuid();
+    await push(a, [mut('farms', id, { name: 'Ferme E' })]);
+    const farm = () => env.DB.prepare('SELECT * FROM farms WHERE id = ?').bind(id).first();
+    const names = async () => (await rowsOf('money_accounts', id)).map((r) => r.name);
+    expect(await names()).toContain('T-Money');
+    // The owner had changed the second season: it stays.
+    await push(a, [mut('farms', id, { sowing2_from: 7 })]);
+    const before = (await farm()).seq;
+    expect((await push(a, [mut('farms', id, { timezone: 'Africa/Douala' })])).body.rejected).toEqual([]);
+    expect(await farm()).toMatchObject({ timezone: 'Africa/Douala', sowing1_from: 3, sowing1_to: 4, sowing2_from: 7, sowing2_to: 9, languages: 'fr,en' });
+    expect(await names()).toEqual(expect.arrayContaining(['MTN Mobile Money', 'Orange Money']));
+    expect((await names()).some((n) => /flooz|t-money/i.test(n))).toBe(false);
+    const momo = (await rowsOf('money_accounts', id)).find((r) => r.name === 'Orange Money');
+    expect(momo.seq).toBeGreaterThan(before); // the phones get the new name
+    const crops = await rowsOf('crops', id);
+    const units = new Map((await rowsOf('units', id)).map((u) => [u.id, u.name]));
+    expect(units.get(crops.find((c) => c.name === 'Plantain').harvest_unit_id)).toBe('régime');
+    // Setting the same country again changes nothing (no second set of crops).
+    await push(a, [mut('farms', id, { timezone: 'Africa/Douala' })]);
+    expect((await rowsOf('crops', id)).length).toBe(crops.length);
+    // Back to Togo: the Togo names and sowing months; the added crops stay.
+    await push(a, [mut('farms', id, { timezone: 'Africa/Lome' })]);
+    expect(await names()).toEqual(expect.arrayContaining(['Flooz', 'T-Money']));
+    expect(await farm()).toMatchObject({ sowing1_to: 5, sowing2_from: 7, languages: null });
+    expect((await rowsOf('crops', id)).length).toBe(crops.length);
+  });
+
   it('only admins see the template; nobody can be given access to it; it cannot be deleted', async () => {
     const a = await admin();
     const { owner } = await farmTeam(a);
