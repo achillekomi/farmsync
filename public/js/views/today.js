@@ -221,9 +221,9 @@ export function todayView(d, content) {
       ${weatherHtml(d, farm, day)}
       ${cropAdviceHtml(d, farm, day)}
       ${control !== null ? `<a class="card row" href="#/control" style="margin:8px 0 4px">${icon('check')}<span class="label"><b style="font-weight:650">${esc(t('control.screen'))}</b><small>${esc(t('control.screenHint'))}</small></span>${control ? `<span class="status refused">${esc(t('control.alerts', { n: control }))}</span>` : ''}${icon('chev')}</a>` : ''}
-      <div class="group-title">${esc(t('today.feed'))}</div>
-      ${feedRows.length ? `<div class="card rows feed-list">${feedRows.join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('today.noFeed'))}</p>`}
-      ${canFeed && feedGroups(d, farm.id, day).length > 1 ? `<button class="btn block" data-group-feed="${esc(farm.id)}" style="margin-top:8px">${icon('box')} ${esc(t('group.open'))}</button>` : ''}
+      ${farm.module_livestock !== 0 ? `<div class="group-title">${esc(t('today.feed'))}</div>
+      ${feedRows.length ? `<div class="card rows feed-list">${feedRows.join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('today.noFeed'))}</p>`}` : ''}
+      ${farm.module_livestock !== 0 && canFeed && feedGroups(d, farm.id, day).length > 1 ? `<button class="btn block" data-group-feed="${esc(farm.id)}" style="margin-top:8px">${icon('box')} ${esc(t('group.open'))}</button>` : ''}
       ${todo.length ? `<div class="group-title">${esc(t('herd.toDo'))}</div><div class="card rows">${todo.join('')}</div>` : ''}
       ${farmWorkHtml(d, farm, day)}`;
   });
@@ -231,7 +231,7 @@ export function todayView(d, content) {
   const owned = boardFarms(d).filter((f) => shownFarms(d).some((s) => s.id === f.id));
   const points = owned.reduce((n, f) => n + alertsOf(d, f, day, t).filter((a) => a.level !== 'info').length, 0);
   const board = owned.length
-    ? `<a class="card row" href="#/board" data-board style="margin:8px 0 4px">${icon('coins')}<span class="label"><b style="font-weight:650">${esc(t('board.open'))}</b><small>${esc(t('board.openHint'))}</small></span>${points ? `<span class="status refused">${esc(t('control.alerts', { n: points }))}</span>` : ''}${icon('chev')}</a>`
+    ? `<a class="card row" href="#/board" data-board style="margin:8px 0 4px">${icon('coins')}<span class="label"><b style="font-weight:650">${esc(t('board.open'))}</b><small>${esc(t(owned.every((f) => f.module_livestock === 0) ? 'board.openHintCrops' : 'board.openHint'))}</small></span>${points ? `<span class="status refused">${esc(t('control.alerts', { n: points }))}</span>` : ''}${icon('chev')}</a>`
     : '';
   content.innerHTML = `<p class="hint" style="margin:4px 4px 0">${esc(formatDate(day))}</p>${board}${sections.join('')}`;
   content.onclick = null;

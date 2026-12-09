@@ -643,7 +643,8 @@ export function weeklyReport(d, farm, day, t) {
     fcCount(['count_due', 'headcount_due']) && t('report.countsDue', { n: fcCount(['count_due', 'headcount_due']) }),
   ].filter(Boolean);
   const given = rowsOf(d, 'stock_movements', farm.id).filter((m) => inWeek(m) && m.type === 'exit' && isFeed(d.byId.items?.get(m.item_id))).reduce((n, m) => n + (toKg(d, m.unit_id, m.quantity) || 0), 0);
-  S(t('report.s.feed'), [t('report.feedGiven', { n: fmtNumber(round(given, 10)) }), ...(feedLines.length ? feedLines : [t('report.feedOk')])]);
+  // Only for a farm with animals: a crops-only farm gives no feed.
+  if (farm.module_livestock !== 0) S(t('report.s.feed'), [t('report.feedGiven', { n: fmtNumber(round(given, 10)) }), ...(feedLines.length ? feedLines : [t('report.feedOk')])]);
 
   // Crops
   if (farm.module_crops !== 0) {

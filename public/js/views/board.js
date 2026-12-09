@@ -93,7 +93,7 @@ function farmBoard(d, farm, day, report, many) {
       <div class="card"><b>${esc(formatMoney(debt))}</b><small>${esc(t('board.debt'))}</small></div></div>
     ${advancesCard(d, farm)}
 
-    <div class="group-title">${esc(t('board.herd'))}</div>
+    ${farm.module_livestock !== 0 ? `<div class="group-title">${esc(t('board.herd'))}</div>` : ''}
     ${herd.length ? `<div class="card rows">${herd.map((h) => `<div class="row"><span class="label">${esc(h.species.name)}<small>${esc(t(`enum.${h.group}`))}</small></span><span class="value"><b>${esc(formatNumber(h.heads))}</b></span></div>`).join('')}</div>` : ''}
     ${batches.length ? `<div class="card rows" style="margin-top:8px">${batches.map((b) => batchRow(d, b, day)).join('')}</div>` : ''}
 

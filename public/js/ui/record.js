@@ -11,6 +11,13 @@ import { TABLES, can, fillsLater } from '../../shared/tables.js';
 import { fieldHtml, readFields, displayValue, colLabel, siblingProblem } from './fields.js';
 import { today } from '../format.js';
 
+// Columns that point at animals: left out of a form on a farm whose Livestock module is
+// off, so a crops-only farm is not asked about animals it doesn't have.
+const ANIMAL_COLS = ['species_id', 'batch_id', 'animal_id'];
+export const livestockOn = (d, farmId) => d.farmMap.get(farmId)?.module_livestock !== 0;
+// The hint under "For which crop": it mentions the animals only where there are some.
+export const activityHint = (d, farmId) => t(livestockOn(d, farmId) ? 'money.activityHint' : 'money.activityHintCrop');
+
 // A new record. `fields` are [column, options] pairs (options as for fieldHtml);
 // `fixed` holds the columns set by the screen (farm, batch, animal…). `prepare(form,
 // row, sheet)` may complete the row or refuse it (throw) before the summary; what it
@@ -19,7 +26,9 @@ import { today } from '../format.js';
 // after "Correct"). `summary(row, prepared)` adds [label, value] rows to the manager's
 // summary.
 export function newRecord(d, opts) {
-  const { table, farmId, title, intro = '', fields, fixed = {}, values = {}, submit, saved, after, before, extra = '', prepare, mount, summary } = opts;
+  const { table, farmId, title, intro = '', fields: allFields, fixed = {}, values = {}, submit, saved, after, before, extra = '', prepare, mount, summary } = opts;
+  const animals = livestockOn(d, farmId);
+  const fields = allFields.filter(([c, o]) => animals || !ANIMAL_COLS.includes(c) || o?.required);
   const cols = fields.map(([c]) => c);
   const required = fields.filter(([, o]) => o?.required).map(([c]) => c);
   const confirm = !can(table, roleOn(farmId), 'update') || !!fillsLater(table, roleOn(farmId));

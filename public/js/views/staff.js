@@ -12,7 +12,7 @@ import { mutate, uuid } from '../sync.js';
 import { can, TABLES } from '../../shared/tables.js';
 import { workerState, attendanceOn } from '../../shared/fieldwork.js';
 import { OUTSIDE_CASH } from '../../shared/money.js';
-import { newRecord } from '../ui/record.js';
+import { newRecord, livestockOn, activityHint } from '../ui/record.js';
 import { fieldHtml, rowName } from '../ui/fields.js';
 import { recordDetail } from './detail.js';
 import { ui } from './animals.js';
@@ -115,8 +115,8 @@ export function attendanceSheet(d, farmId) {
        <div class="card rows" data-lines>${workers.map((w) => line(w, already(day).get(w.id))).join('')}</div>
        <div style="height:14px"></div>
        ${fieldHtml(d, 'attendance', 'task', null, farmId, { hint: t('staff.taskHint') })}
-       ${fieldHtml(d, 'attendance', 'species_id', null, farmId, { label: t('money.activitySpecies') })}
-       ${fieldHtml(d, 'attendance', 'crop_id', null, farmId, { label: t('money.activityCrop'), hint: t('money.activityHint') })}
+       ${livestockOn(d, farmId) ? fieldHtml(d, 'attendance', 'species_id', null, farmId, { label: t('money.activitySpecies') }) : ''}
+       ${fieldHtml(d, 'attendance', 'crop_id', null, farmId, { label: t('money.activityCrop'), hint: activityHint(d, farmId) })}
        <p class="form-error hidden" role="alert"></p>
        <button class="btn primary block" type="submit">${esc(owner ? t('common.save') : t('record.next'))}</button>
      </form>`
