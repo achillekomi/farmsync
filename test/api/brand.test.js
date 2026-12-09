@@ -36,6 +36,27 @@ describe('App name per address', () => {
     const moundi = await (await exports.default.fetch('https://moundi.efermes.com/manifest.webmanifest')).json();
     expect(moundi.name).toBe("Terre d'Evasion Moundi");
     expect(moundi.short_name).toBe('Moundi');
+    // Moundi's own logo: on the page (login, header, tab icon) and the installed icon.
+    expect(moundi.icons.map((i) => i.src)).toEqual(['/icons/moundi/icon-192.png', '/icons/moundi/icon-512.png', '/icons/moundi/icon-maskable-512.png']);
+    const moundiPage = await (await exports.default.fetch('https://moundi.efermes.com/')).text();
+    expect(moundiPage).toContain('data-logo="/icons/moundi/logo.png"');
+    expect(moundiPage).toContain('href="/icons/moundi/icon-192.png"');
+    for (const f of ['logo.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) {
+      const r = await exports.default.fetch(`https://moundi.efermes.com/icons/moundi/${f}`);
+      expect(r.status).toBe(200);
+      await r.arrayBuffer();
+    }
+    // A phone holding the page from before the logo asks "changed since?": it gets the
+    // branded page again, never "304, keep yours".
+    const tag = (await exports.default.fetch('https://farm.test/')).headers.get('etag');
+    if (tag) {
+      const again = await exports.default.fetch('https://moundi.efermes.com/', { headers: { 'if-none-match': tag } });
+      expect(again.status).toBe(200);
+      expect(await again.text()).toContain('data-logo');
+    }
+    // The other farms keep the FarmSync icons and no logo.
+    expect(m.icons[0].src).toBe('/icons/icon-192.png');
+    expect(html).not.toContain('data-logo');
     const other = await (await exports.default.fetch('https://farm.test/')).text();
     expect(other).toContain('<title>FarmSync</title>');
   });

@@ -1,5 +1,5 @@
 // Sign-in, first-admin setup, and the "sign in to keep syncing" sheet.
-import { $, esc, icon } from '../ui/dom.js';
+import { $, esc, icon, farmLogo } from '../ui/dom.js';
 import { toast } from '../ui/toast.js';
 import { formSheet, closeSheet } from '../ui/sheet.js';
 import { t, errorText, applyLanguage } from '../i18n.js';
@@ -25,7 +25,7 @@ export async function showAuth(onSignedIn, message) {
   const phoneHint = phoneCode ? t('auth.phoneHintCode', { code: `+${phoneCode}` }) : t('auth.phoneHint');
   const app = $('#app');
   app.innerHTML = `<div class="auth">
-    <div class="mark">${icon('farm')}</div>
+    ${farmLogo() ? `<div class="mark logo"><img src="${esc(farmLogo())}" alt=""></div><p class="farm-name">${esc(document.title)}</p>` : `<div class="mark">${icon('farm')}</div>`}
     <h2>${esc(needsSetup ? t('auth.setupTitle') : t('auth.signInTitle'))}</h2>
     <p class="lead">${esc(needsSetup ? t('auth.setupLead') : t('auth.signInLead'))}</p>
     <form novalidate>
