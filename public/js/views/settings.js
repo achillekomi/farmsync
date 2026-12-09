@@ -7,7 +7,7 @@ import { toast } from '../ui/toast.js';
 import { t } from '../i18n.js';
 import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
-import { TABLES, CATALOG_TABLES, FORMULA_COLS, can, canWriteCol, hiddenFor, formulaTotal } from '../../shared/tables.js';
+import { TABLES, CATALOG_TABLES, FORMULA_COLS, can, canWriteCol, hiddenFor, formulaTotal, SHOWN_WHEN, notShown } from '../../shared/tables.js';
 import { fieldHtml, readFields, displayValue, colLabel, rowName, siblingProblem } from '../ui/fields.js';
 import { deleteSheet, historyHtml } from './history.js';
 import { formatNumber } from '../format.js';
@@ -59,7 +59,8 @@ export function settingsView(d, farmId, table, content) {
   if (table && CATALOG_TABLES.includes(table)) return catalogView(d, farm, table, content);
   setChrome({ title: farm.is_template ? t('settings.templateTitle') : t('settings.titleFor', { name: farm.name }), back: true });
   const role = roleOn(farmId);
-  const hidden = hiddenFor('farms', role);
+  // Hidden from this role, and what doesn't fit the farm (no generator, no laying hens…).
+  const hidden = [...hiddenFor('farms', role), ...(farm.is_template ? [] : notShown('farms', farm))];
   const count = (tb) => d.rows[tb].filter((r) => r.farm_id === farmId).length;
   content.innerHTML = `
     ${farm.is_template ? `<p class="hint callout">${esc(t('settings.templateExplain'))}</p>` : ''}
@@ -233,6 +234,8 @@ function rowSheet(d, farm, table, row, preset = {}) {
     canEdit ? t('common.save') : t('common.close'),
     async (f) => {
       if (!canEdit) return closeSheet();
+      // What doesn't apply to the choice made (heads of a field…) is emptied.
+      for (const c of notShown(table, f)) f[c] = '';
       const fields = readFields(table, cols, f, row);
       const merged = { ...(row || {}), ...fields, farm_id: farm.id };
       const problem = TABLES[table].check?.(merged) || siblingProblem(d, table, merged, row?.id);
@@ -244,6 +247,19 @@ function rowSheet(d, farm, table, row, preset = {}) {
     },
     canDelete ? `<button class="btn danger block" type="button" style="margin-top:8px" data-del>${esc(t('settings.delete'))}</button>` : ''
   );
+  // Only the fields that fit the choice made: a field has a surface, a housing heads,
+  // a health product its doses (SHOWN_WHEN in shared/tables.js).
+  const rules = SHOWN_WHEN[table];
+  if (rules) {
+    const fieldOf = (c) => $(`[name=${c}]`, sh)?.closest('.field');
+    const fit = () => {
+      const values = Object.fromEntries([...new Set(Object.values(rules).map(([by]) => by))].map((by) => [by, $(`[name=${by}]`, sh)?.value ?? '']));
+      const off = new Set(notShown(table, values));
+      for (const c of Object.keys(rules)) fieldOf(c)?.classList.toggle('hidden', off.has(c));
+    };
+    for (const by of new Set(Object.values(rules).map(([b]) => b))) $(`[name=${by}]`, sh)?.addEventListener('change', fit);
+    fit();
+  }
   const delBtn = $('[data-del]', sh);
   if (delBtn)
     delBtn.onclick = () => {

@@ -3,18 +3,8 @@ import { $, esc, icon } from '../ui/dom.js';
 import { toast } from '../ui/toast.js';
 import { formSheet, closeSheet } from '../ui/sheet.js';
 import { t, errorText, applyLanguage } from '../i18n.js';
-import { COUNTRIES } from '../../shared/countries.js';
 import { signIn, setup, checkSetup, currentUser } from '../auth.js';
 import { stopSync, resumeAfterReauth } from '../sync.js';
-
-// Under the sign-in field: a phone number is typed without the country code, which is
-// added for each country FarmSync knows (« Togo : 90 12 34 56 → +228 »).
-const phoneHint = () =>
-  t('auth.phoneHint', {
-    list: Object.values(COUNTRIES)
-      .map((c) => `${t(`enum.${c.timezone}`)}\u00a0: ${c.phone.example.replace(/ /g, "\u00a0")}\u00a0→\u00a0+${c.phone.code}`)
-      .join(' · '),
-  });
 
 export async function showAuth(onSignedIn, message) {
   stopSync();
@@ -34,7 +24,7 @@ export async function showAuth(onSignedIn, message) {
       ${needsSetup ? `<label class="field"><span>${esc(t('auth.yourName'))}</span><input class="input" name="name" autocomplete="name" required></label>` : ''}
       <label class="field"><span>${esc(needsSetup ? t('auth.email') : t('auth.identifier'))}</span>
         <input class="input" name="identifier" autocomplete="username" ${needsSetup ? 'type="email" inputmode="email"' : 'inputmode="email"'} required>
-        ${needsSetup ? '' : `<small class="hint">${esc(phoneHint())}</small>`}</label>
+        ${needsSetup ? '' : `<small class="hint">${esc(t('auth.phoneHint'))}</small>`}</label>
       <label class="field"><span>${esc(needsSetup ? t('auth.password') : t('auth.secret'))}</span>
         <input class="input" name="secret" type="password" autocomplete="${needsSetup ? 'new-password' : 'current-password'}" required></label>
       ${needsSetup ? `<small class="hint">${esc(t('auth.passwordHint'))}</small>` : ''}
