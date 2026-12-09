@@ -486,3 +486,9 @@ small.warn { color: var(--sun-ink); font-weight: 600; }
 label.row { cursor: pointer; }
 label.row input[type='checkbox'] { width: 24px; height: 24px; flex: none; accent-color: var(--primary); }
 .row .value.muted { opacity: .6; }
+
+/* The health register (views/health.js): a line opens the care or the visit. */
+.health-table tbody tr { cursor: pointer; }
+.health-table th:nth-child(3), .health-table td:nth-child(3) { text-align: left; }
+.health-table td:first-child { white-space: nowrap; }
+.health-table td small.neg { color: var(--danger); }
