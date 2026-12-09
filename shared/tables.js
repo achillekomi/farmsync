@@ -28,6 +28,7 @@
 //   check        (row) => problem or null: a rule across the columns of one row
 //   createRefCheck (row, ref) => problem or null: a rule on a new row and the rows its
 //                reference columns point to (ref(col) gives the row, or undefined)
+//   roleCheck    (row, role) => problem or null: a rule that depends on who writes
 //   createCheck  (row) => problem or null: a rule for new rows only (old rows stay correctable)
 //   siblings     { col, check(row, others) }: a rule across the rows sharing `col`
 //                Both return null or { code, message, ...details }: the code is
@@ -108,6 +109,11 @@ export const ENUMS = {
   fuel_operation: ['fuel_purchase', 'pumping', 'other_use', 'fuel_count'],
   generator_fuel: ['petrol', 'diesel'],
   brood_method: ['hen', 'incubator'],
+  // Machines and equipment (shared/machines.js).
+  machine_kind: ['generator', 'water_pump', 'solar_kit', 'grinder', 'motorbike', 'vehicle', 'sprayer', 'hand_tools', 'building', 'other'],
+  // What happens to a machine. Its state comes from the last of breakdown, repaired,
+  // lost, stolen, found, sold_off and scrapped; 'seen' is the Saturday check.
+  machine_event: ['breakdown', 'repaired', 'service', 'run', 'seen', 'lost', 'stolen', 'found', 'sold_off', 'scrapped'],
 };
 
 // The plot kinds that house animals (batches and animals are placed in them).
@@ -198,13 +204,13 @@ const ref = (table) => R.id({ ref: table });
 
 // Records the manager's report of a mistake can point to. Grows with each business table.
 // Records that can be paid by the owner himself (what the farm owes him, shared/money.js).
-export const ADVANCE_TABLES = ['owner_expenses', 'cash_entries', 'investments', 'fuel_log', 'payments', 'batches', 'animals', 'livestock_events', 'vet_visits', 'stock_movements'];
-export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'broods', 'batch_moves', 'animal_moves', 'stock_movements', 'town_trips', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'vet_visits', 'crop_cycles', 'harvests', 'rainfall', 'soil_tests', 'fuel_log', 'attendance', 'payments', 'work_tasks'];
+export const ADVANCE_TABLES = ['owner_expenses', 'cash_entries', 'investments', 'fuel_log', 'payments', 'batches', 'animals', 'livestock_events', 'vet_visits', 'stock_movements', 'machine_events'];
+export const CORRECTABLE = ['batches', 'animals', 'livestock_events', 'matings', 'egg_collections', 'broods', 'batch_moves', 'animal_moves', 'stock_movements', 'town_trips', 'feed_batches_made', 'sales', 'repayments', 'cash_entries', 'vet_visits', 'crop_cycles', 'harvests', 'rainfall', 'soil_tests', 'fuel_log', 'attendance', 'payments', 'work_tasks', 'machine_events'];
 // What the server reads on a photo of the scale (src/scale.js): owner's control only.
 export const SCALE_READ_COLS = ['read_kg', 'read_status', 'read_at', 'read_tries'];
 
 // Records photos can be added to (a receipt, a bag on the scale…).
-export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'vet_visits', 'egg_collections', 'correction_requests', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'owner_expenses', 'investments', 'harvests', 'soil_tests', 'fuel_log', 'payments', 'work_tasks'];
+export const WITH_PHOTOS = ['batches', 'animals', 'livestock_events', 'vet_visits', 'egg_collections', 'correction_requests', 'stock_movements', 'sales', 'repayments', 'cash_entries', 'owner_expenses', 'investments', 'harvests', 'soil_tests', 'fuel_log', 'payments', 'work_tasks', 'machines', 'machine_events'];
 
 // Business records: the manager adds them and never changes them afterwards (he
 // reports an error instead); the owner and the admin correct and delete, with history.
@@ -223,6 +229,12 @@ const record = (cols, extra = {}) => ({
   required: ['farm_id', ...(extra.required || [])],
 });
 // A store column points to a plot of kind 'store' (magasin, grenier).
+// Machines: what the manager never receives, the events that need a reason, those only
+// the owner records, and those that can be paid.
+const MACHINE_OWNER_COLS = ['investment_id', 'opening_value', 'l_per_hour'];
+export const WHY_EVENTS = ['breakdown', 'lost', 'stolen', 'sold_off', 'scrapped'];
+export const OWNER_EVENTS = ['sold_off', 'scrapped'];
+export const PAID_EVENTS = ['repaired', 'service', 'run'];
 const storeProblem = (plot) => (plot && plot.kind !== 'store' ? { code: 'not_a_store', message: 'Choose a store (magasin, grenier)' } : null);
 // A record is about one batch or one animal, never both.
 const oneTarget = (r) =>
@@ -1241,6 +1253,86 @@ export const TABLES = {
           : r.quantity != null && !String(r.unit || '').trim()
             ? { code: 'unit_required', message: 'Give the unit of the quantity' }
             : oneActivity(r) || notFuture(r.date),
+    }
+  ),
+
+  // ---------- machines and equipment ----------
+
+  // A durable thing of the farm (generator, pump, grinder, motorbike, sprayer, tools, a
+  // building…): what it is, where it is kept, how often it needs a service. Its state,
+  // hours, next service and remaining value are computed (shared/machines.js). The owner
+  // adds and changes it; the manager sees it and records what happens to it. Its price
+  // (the investment), its value and its fuel per hour stay the owner's.
+  machines: {
+    scope: 'farm_id',
+    cols: {
+      farm_id: R.id(),
+      name: name(),
+      kind: R.enum(ENUMS.machine_kind),
+      brand_model: R.text(80),
+      serial: R.text(60),
+      site_id: ref('sites'),
+      store_id: ref('plots'),
+      species_id: ref('species'),
+      crop_id: ref('crops'),
+      since_date: R.date(),
+      pumps_water: R.bool(),
+      fuel: R.enum(ENUMS.generator_fuel),
+      l_per_hour: R.num(0, 100),
+      service_every_hours: R.num(1, 100000),
+      service_every_days: R.int(1, 3650),
+      service_what: R.text(120),
+      investment_id: ref('investments'),
+      opening_value: R.money(),
+      note: R.text(500),
+    },
+    required: ['farm_id', 'name', 'kind'],
+    defaults: { pumps_water: 0 },
+    money: ['opening_value'],
+    immutableAfterCreate: ['farm_id'],
+    permissions: CATALOG_PERMISSIONS,
+    hiddenColumns: { manager: MACHINE_OWNER_COLS, viewer: MACHINE_OWNER_COLS },
+    indexes: ['farm_id'],
+    check: (r) =>
+      r.pumps_water && !['generator', 'water_pump'].includes(r.kind)
+        ? { code: 'pumps_water_kind', message: 'Only a generator or a pump pumps the water' }
+        : oneActivity(r) || notFuture(r.since_date),
+    createRefCheck: (r, ref) => storeProblem(ref('store_id')),
+    siblings: unique('name', 'machine_name_taken'),
+  },
+
+  // What happens to a machine: a breakdown (the manager, with a photo), its repair or a
+  // service (with what it cost and the account that paid), a run (hours, fuel), the
+  // Saturday check, a loss or a theft (with a reason), found again, sold or scrapped
+  // (the owner). The manager adds them and never changes them; the owner corrects.
+  machine_events: record(
+    {
+      date: R.date(),
+      machine_id: ref('machines'),
+      type: R.enum(ENUMS.machine_event),
+      hours: R.num(0, 1000),
+      meter: R.num(0, 10000000),
+      litres: R.num(0, 10000),
+      cost: R.money(),
+      account_id: ref('money_accounts'),
+      note: R.text(500),
+    },
+    {
+      required: ['date', 'machine_id', 'type'],
+      parent: { table: 'machines', col: 'machine_id', cascade: true },
+      money: ['cost'],
+      indexes: ['farm_id', 'machine_id', 'account_id'],
+      immutableAfterCreate: ['farm_id', 'machine_id'],
+      onOwnerAccount: { col: 'account_id', mask: ['cost', 'account_id'] },
+      // Selling or scrapping a machine is the owner's decision.
+      roleCheck: (r, role) => (OWNER_EVENTS.includes(r.type) && !['admin', 'owner'].includes(role) ? { code: 'owner_event', message: 'Only the owner says a machine is sold or scrapped' } : null),
+      check: (r) => {
+        if (WHY_EVENTS.includes(r.type) && String(r.note || '').trim().length < 3) return { code: 'machine_why', message: 'Say what happened' };
+        if (r.type !== 'run' && (r.hours != null || r.litres != null)) return { code: 'machine_not_run', message: 'Only a run of the machine has hours and fuel' };
+        if (r.type === 'run' && !(r.hours > 0) && r.meter == null) return { code: 'machine_hours', message: 'Give how long the machine ran or the meter' };
+        if (r.cost && !PAID_EVENTS.includes(r.type)) return { code: 'not_paid', message: 'Only a repair, a service or the fuel of a run is paid' };
+        return paidFrom(r.cost, r) || notFuture(r.date);
+      },
     }
   ),
 

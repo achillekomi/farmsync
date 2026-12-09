@@ -40,6 +40,8 @@ function label(d, line) {
       return `${t('vet.visit')} · ${r.vet_name}`;
     case 'stock_movements':
       return `${t('money.stockBought')} · ${name('items', r.item_id)}`;
+    case 'machine_events':
+      return `${t(`enum.${r.type}`)} · ${name('machines', r.machine_id)}`;
     default: {
       const target = targetOf(d, r);
       return `${t(`enum.${r.type}`)}${target ? ` · ${target.code || target.tag}` : ''}`;

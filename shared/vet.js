@@ -56,12 +56,14 @@ export function visitSpecies(d, v) {
 
 // Money that left an account outside the cash book for the animals and the stock: a
 // care's cost, heads bought later, a visit's fee, a product bought into the stock.
-// [{ table, row, date, amount, account_id, kind: 'care' | 'animals' | 'vet' | 'stock' }]
+// [{ table, row, date, amount, account_id, kind: 'care' | 'animals' | 'vet' | 'stock' | 'machine' }]
 export function otherPayments(d, farmId) {
   const out = [];
   for (const e of rowsOf(d, 'livestock_events', farmId)) if (e.cost && e.account_id) out.push({ table: 'livestock_events', row: e, date: e.date, amount: e.cost, account_id: e.account_id, kind: e.type === 'purchase' ? 'animals' : 'care' });
   for (const v of rowsOf(d, 'vet_visits', farmId)) if (v.fee && v.account_id) out.push({ table: 'vet_visits', row: v, date: v.date, amount: v.fee, account_id: v.account_id, kind: 'vet' });
   for (const m of rowsOf(d, 'stock_movements', farmId)) if (m.type === 'entry' && m.total_cost && m.account_id) out.push({ table: 'stock_movements', row: m, date: m.date, amount: m.total_cost, account_id: m.account_id, kind: 'stock' });
+  // A machine's repair, service or fuel (shared/machines.js).
+  for (const e of rowsOf(d, 'machine_events', farmId)) if (e.cost && e.account_id) out.push({ table: 'machine_events', row: e, date: e.date, amount: e.cost, account_id: e.account_id, kind: 'machine' });
   return out;
 }
 

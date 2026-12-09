@@ -36,6 +36,15 @@ const LIST = [
   ['task', '#/tasks', 'nav.today > tasks.title | tasks.new', 'work_tasks+'],
   ['taskReview', '#/tasks', 'nav.today > tasks.title | tasks.toReview', 'work_tasks~'],
   ['pay', '#/staff', 'nav.today > staff.title | staff.pay', 'payments+'],
+  ['machines', '#/machines', 'nav.today > today.farmWork > machines.title', 'machines'],
+  ['machineNew', '#/machines', 'nav.today > today.farmWork > machines.title | machines.new', 'machines+'],
+  ['machineBreakdown', '#/machines', 'nav.today > today.farmWork > machines.title | machines.do.breakdown', 'machine_events+'],
+  ['machineRepair', '#/machines', 'nav.today > today.farmWork > machines.title | machines.do.repaired', 'machine_events+'],
+  ['machineService', '#/machines', 'nav.today > today.farmWork > machines.title | machines.do.service', 'machine_events+'],
+  ['machineRun', '#/machines', 'nav.today > today.farmWork > machines.title | machines.do.run', 'machine_events+'],
+  ['machineLost', '#/machines', 'nav.today > today.farmWork > machines.title | machines.do.lost', 'machine_events+'],
+  ['machineSold', '#/machines', 'nav.today > today.farmWork > machines.title | machines.do.sold_off', 'machines~'],
+  ['machineSee', '#/control', 'nav.today > board.open > control.screen | machines.toSee', 'feed_bags~ @livestock'],
 
   // Livestock
   ['newBatch', '#/animals', 'nav.animals | herd.add > herd.newBatch', 'batches+'],

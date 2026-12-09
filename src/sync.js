@@ -399,6 +399,7 @@ export async function handlePush(body, env, ctx) {
       }
       const rowErr =
         def.check?.(merged) ||
+        def.roleCheck?.(merged, role) ||
         (op === 'create' && def.createCheck?.(merged)) ||
         (op === 'create' && def.createRefCheck?.(merged, (c) => state[TABLES[m.table].cols[c].ref]?.get(merged[c])));
       if (rowErr) return fromRule(rowErr);

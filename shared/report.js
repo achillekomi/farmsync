@@ -14,6 +14,7 @@ import { vetUses, visitSpecies, otherPayments, vetDoubles, visitsWithoutPhoto, d
 import { wateringAfterRain } from './crop-advice.js';
 import { overCapacity, housingReport, siteShares } from './sites.js';
 import { lowPrice } from './prices.js';
+import { machineAlerts } from './machines.js';
 
 const rowsOf = (d, table, farmId) => (d.rows[table] || []).filter((r) => r.farm_id === farmId);
 const round = (n, p = 100) => Math.round(n * p) / p;
@@ -104,6 +105,8 @@ export function margins(d, farm, day) {
     if (p.kind !== 'stock' || !upTo(p)) continue;
     if (!COSTED_ON_USE.includes(d.byId.items?.get(p.row.item_id)?.type)) get('general').spent += p.amount;
   }
+  // A machine's repairs, services and fuel: for the activity it works for, else the farm.
+  for (const p of otherPayments(d, farm.id)) if (p.kind === 'machine' && upTo(p)) get(activityKey(d.byId.machines?.get(p.row.machine_id))).spent += p.amount;
   const costs = new Map();
   for (const m of rowsOf(d, 'stock_movements', farm.id).filter(upTo)) {
     if (m.type !== 'exit' || !(m.batch_id || m.animal_id)) continue;
@@ -521,6 +524,15 @@ export function alertsOf(d, farm, day, t) {
   // have their own follow-up of sales and prices).
   for (const x of lowPriceSales(d, farm.id, addDays(day, -6), day))
     add(t(x.reason ? 'report.a.priceLowWhy' : 'report.a.priceLow', { item: x.item.name, price: fmtMoney(x.sale.unit_price), ref: fmtMoney(x.ref.price), pct: x.pct, date: fmtDate(x.sale.date), reason: x.reason }), '#/control', 'warn');
+  // Machines: broken, lost or stolen, a service due, too much fuel on a run.
+  for (const a of machineAlerts(d, farm, day)) {
+    const name = a.machine.name;
+    const href = `#/machine/${a.machine.id}`;
+    if (a.kind === 'broken') add(t('report.a.machineBroken', { name, date: fmtDate(a.since), n: a.days }), href, a.days >= 7 ? 'bad' : 'warn');
+    else if (a.kind === 'lost' || a.kind === 'stolen') add(t(a.kind === 'lost' ? 'report.a.machineLost' : 'report.a.machineStolen', { name, date: fmtDate(a.since) }), href, a.recent ? 'bad' : 'warn');
+    else if (a.kind === 'service') add(t(a.machine.service_what ? 'report.a.machineServiceWhat' : 'report.a.machineService', { name, what: a.machine.service_what || '' }), href, 'warn');
+    else if (a.kind === 'fuel') add(t('report.a.machineFuel', { name, date: fmtDate(a.check.event.date), n: fmtNumber(a.check.declared), expected: fmtNumber(a.check.expected), pct: a.check.gapPct }), href, 'warn');
+  }
   const reports = rowsOf(d, 'correction_requests', farm.id).filter((r) => r.status === 'open').length;
   if (reports) add(t('report.a.reports', { n: reports }), '#/reports', 'warn');
   return out;

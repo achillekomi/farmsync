@@ -1590,6 +1590,67 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await c.evaluate(() => document.querySelector('[data-low-prices]')?.scrollIntoView({ block: 'center' }));
   await shot(c, '50-owner-sales-under-price');
 
+  // ---------- machines: the owner's sheet, a breakdown with its photo, the repair ----------
+  await tab(c, 'Aujourd’hui');
+  await expect(c.getByRole('link', { name: /^Machines et matériel/ })).toContainText('Aucune machine notée');
+  await c.getByRole('link', { name: /^Machines et matériel/ }).click();
+  await c.locator('[data-new]').click();
+  await sheet(c).locator('input[name=name]').fill('Broyeuse');
+  await sheet(c).locator('select[name=kind]').selectOption({ label: 'Broyeuse ou moulin' });
+  await expect(sheet(c).locator('select[name=store_id] option', { hasText: 'Champ 1' })).toHaveCount(0);
+  await sheet(c).locator('select[name=store_id]').selectOption({ label: 'Grenier' });
+  await sheet(c).locator('input[name=l_per_hour]').fill('1');
+  await sheet(c).locator('input[name=service_every_days]').fill('30');
+  await sheet(c).locator('input[name=service_what]').fill('Graisser, changer les lames');
+  await sheet(c).locator('input[name=opening_value]').fill('150000');
+  await sheet(c).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'broyeuse.bmp'));
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('#toast')).toContainText('Machine ajoutée');
+  await expect(c.locator('.detail-title')).toContainText('Broyeuse');
+  await expect(c.locator('[data-machine-money]')).toContainText('150 000 F');
+  await expect(c.locator('.content')).toContainText('Grenier');
+  await synced(c);
+  await shot(c, '51-owner-machine');
+
+  await syncNow(b);
+  await tab(b, 'Aujourd’hui');
+  await expect(b.getByRole('link', { name: /^Machines et matériel/ })).toContainText('1 machine(s), toutes en marche');
+  await b.getByRole('link', { name: /^Machines et matériel/ }).click();
+  await expect(b.locator('[data-new]')).toHaveCount(0); // the owner adds the machines
+  await b.locator('.item', { hasText: 'Broyeuse' }).click();
+  await expect(b.locator('[data-machine-money]')).toHaveCount(0); // its value is the owner's
+  await b.locator('[data-act=breakdown]').click();
+  await sheet(b).locator('textarea[name=note]').fill('La courroie a cassé');
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b).locator('.form-error')).toHaveText('Prenez une photo (la panne, ou l’endroit où elle était rangée)');
+  await sheet(b).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'courroie.bmp'));
+  await shot(b, '52-manager-machine-breakdown');
+  await confirm();
+  await expect(b.locator('#toast')).toContainText('Panne signalée');
+  await expect(b.locator('.callout.bad')).toContainText('En panne depuis le');
+  await expect(b.locator('.callout.bad')).toContainText('La courroie a cassé');
+  await shot(b, '53-manager-machine-broken');
+  await b.locator('[data-act=repaired]').click();
+  await sheet(b).locator('input[name=cost]').fill('12000');
+  await sheet(b).locator('select[name=account_id]').selectOption({ label: 'Caisse espèces' });
+  await sheet(b).locator('textarea[name=note]').fill('Courroie neuve, mécanicien de Badja');
+  await confirm();
+  await expect(b.locator('#toast')).toContainText('Réparation notée');
+  await expect(b.locator('.callout.bad')).toHaveCount(0);
+  await expect(b.locator('[data-events]')).toContainText('Réparée');
+  await expect(b.locator('[data-events]')).toContainText('12 000 F');
+  await synced(b);
+
+  // The owner: the repair in the machine's costs and in the cash book.
+  await syncNow(c);
+  await c.evaluate(() => (location.hash = '#/machines'));
+  await c.locator('.item', { hasText: 'Broyeuse' }).click();
+  await expect(c.locator('[data-machine-money]')).toContainText('12 000 F');
+  await expect(c.locator('[data-events]')).toContainText('Panne');
+  await shot(c, '54-owner-machine-history');
+  await tab(c, 'Finances');
+  await expect(c.locator('.content')).toContainText('Réparée · Broyeuse');
+
   expect(errors).toEqual([]);
   await A.close();
   await B.close();
