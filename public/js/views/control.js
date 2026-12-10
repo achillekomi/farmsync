@@ -17,7 +17,8 @@ import { controlFarms, movementSheet, movementDetail, qtyText } from './stock.js
 import { controlSheet, eventDetail, eggDetail } from './herd.js';
 import { ui } from './animals.js';
 import { entryAlerts, lowPriceSales } from '../../shared/report.js';
-import { tasksToReview, taskState } from '../../shared/worktasks.js';
+import { tasksToReview, taskState, staffChecks, rollCallDays, callPicks } from '../../shared/worktasks.js';
+import { rollDaySheet, staffFlagText, callSheet } from './staff.js';
 import { machinesToSee, machineState } from '../../shared/machines.js';
 import { markSeen, eventSheet as machineEventSheet } from './machines.js';
 import { spoilAlerts, storeLossAlerts, harvestChecks } from '../../shared/stores.js';
@@ -82,6 +83,32 @@ function harvestBlock(d, farm, day) {
     <div class="card rows" data-harvest-control>${lines.map(([href, text, sub]) => `<a class="row" href="${esc(href)}"><span class="label">${icon('alert')} ${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${icon('chev')}</a>`).join('')}</div>`;
 }
 
+// The day labourers: are they really on the farm? What to look at (roll calls without
+// the group photo or with fewer people on it, workers without a photo of their face,
+// calls answered "not there"), this week's surprise calls, and the last roll calls.
+function staffBlock(d, farm, day) {
+  const since = addDays(day, -SINCE_DAYS);
+  const checks = staffChecks(d, farm.id, since, day);
+  const picks = callPicks(d, farm.id, day);
+  const days = rollCallDays(d, farm.id, addDays(day, -6), day);
+  if (!checks.length && !picks.length && !days.length) return '';
+  const href = (c) => (c.worker ? `#/worker/${c.worker.id}` : '');
+  const line = (c) =>
+    c.roll
+      ? `<button class="row" data-roll-day="${esc(c.date)}"><span class="label">${icon('alert')} ${esc(staffFlagText(c))}<small>${esc(formatDate(c.date))}</small></span>${icon('chev')}</button>`
+      : `<a class="row" href="${esc(href(c))}"><span class="label">${icon('alert')} ${esc(staffFlagText(c))}<small>${esc(formatDate(c.date))}</small></span>${icon('chev')}</a>`;
+  const dayLine = (r) => {
+    const status = r.flags.length ? `<span class="status refused">${esc(t('staff.toLook'))}</span>` : r.photos.length ? `<span class="status done">${esc(t('staff.photoOk'))}</span>` : '';
+    const sub = [t('staff.markedN', { n: r.marked.length }), r.counted !== null ? t('staff.peopleSeen', { n: r.counted }) : ''].filter(Boolean).join(' · ');
+    return `<button class="row" data-roll-day="${esc(r.date)}"><span class="label">${esc(formatDate(r.date))}<small>${esc(sub)}</small></span>${status}${icon('chev')}</button>`;
+  };
+  return `<div class="group-title">${esc(t('staff.control'))}</div>
+    ${checks.length ? `<div class="card rows" data-staff-checks>${checks.map(line).join('')}</div>` : ''}
+    ${picks.length ? `<div class="group-title">${esc(t('calls.thisWeek'))}</div><p class="hint" style="margin:0 4px 8px">${esc(t('calls.hint'))}</p>
+      <div class="card rows" data-calls>${picks.map((x, i) => `<button class="row" data-call="${esc(farm.id)}:${i}"><span class="label">${esc(x.worker.name)}<small>${esc(t('calls.ask', { date: formatDate(x.day) }))}</small></span>${icon('chev')}</button>`).join('')}</div>` : ''}
+    ${days.length ? `<div class="group-title">${esc(t('staff.lastRollCalls'))}</div><div class="card rows" data-roll-days>${days.map(dayLine).join('')}</div>` : ''}`;
+}
+
 // Sales well under the reference price, with the manager's reason (shared/prices.js).
 function priceBlock(d, farm, day) {
   const list = lowPriceSales(d, farm.id, addDays(day, -SINCE_DAYS), day);
@@ -105,7 +132,7 @@ export function controlView(d, content) {
     .map((farm) => {
       const alerts = feedControl(d, farm.id, addDays(day, -SINCE_DAYS), day);
       const bags = bagsOf(d, farm.id).filter((b) => b.handover_date >= addDays(day, -21) || !b.state).reverse();
-      return `${farms.length > 1 ? `<h2 class="section">${esc(farm.name)}</h2>` : ''}
+      return `<div data-farm="${esc(farm.id)}">${farms.length > 1 ? `<h2 class="section">${esc(farm.name)}</h2>` : ''}
         <div class="actions" style="margin-top:8px">
           <button class="btn primary block big" data-handover="${esc(farm.id)}">${icon('plus')}${esc(t('bags.handover'))}</button>
           <button class="btn quiet block" data-count="${esc(farm.id)}">${esc(t('control.count'))}</button>
@@ -114,12 +141,13 @@ export function controlView(d, content) {
         <div class="group-title">${esc(t('control.toCheck'))}</div>
         ${alerts.length ? `<div class="card rows">${alerts.map((a, i) => alertRow(d, a, `${farm.id}:${i}`)).join('')}</div>` : `<div class="callout">${esc(t('control.nothing'))}</div>`}
         ${tasksBlock(d, farm)}
+        ${staffBlock(d, farm, day)}
         ${machinesBlock(d, farm, day)}
         ${harvestBlock(d, farm, day)}
         ${priceBlock(d, farm, day)}
         ${entriesBlock(d, farm)}
         <div class="group-title">${esc(t('bags.title'))}</div>
-        ${bags.length ? `<div class="card rows">${bags.map((b) => bagRow(d, b)).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('bags.none'))}</p>`}`;
+        ${bags.length ? `<div class="card rows">${bags.map((b) => bagRow(d, b)).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('bags.none'))}</p>`}</div>`;
     })
     .join('');
   content.onclick = null;
@@ -131,6 +159,12 @@ export function controlView(d, content) {
         openAlert(d, alertsOf[fid][Number(i)]);
       })
   );
+  const picksOf = Object.fromEntries(farms.map((f) => [f.id, callPicks(d, f.id, day)]));
+  $$('[data-call]', content).forEach((b) => {
+    const [fid, i] = b.dataset.call.split(':');
+    b.onclick = () => callSheet(d, fid, picksOf[fid][Number(i)]);
+  });
+  $$('[data-roll-day]', content).forEach((b) => (b.onclick = () => rollDaySheet(d, b.closest('[data-farm]')?.dataset.farm || farms[0].id, b.dataset.rollDay)));
   $$('[data-sale]', content).forEach((b) => (b.onclick = () => moneyDetail(d, 'sales', d.byId.sales.get(b.dataset.sale))));
   $$('[data-seen]', content).forEach((b) => (b.onclick = () => markSeen(d.byId.machines.get(b.dataset.seen))));
   $$('[data-broken]', content).forEach((b) => (b.onclick = () => machineEventSheet(d, d.byId.machines.get(b.dataset.broken), 'breakdown')));
@@ -194,6 +228,7 @@ function lateWhat(d, a) {
   const r = a.row;
   if (a.table === 'livestock_events') return `${t(`enum.${r.type}`)} (${(r.batch_id ? d.byId.batches.get(r.batch_id)?.code : d.byId.animals.get(r.animal_id)?.tag) || '?'})`;
   if (a.table === 'stock_movements') return `${t(`stock.type.${r.type}`)} : ${qtyText(d, r)} ${d.byId.items.get(r.item_id)?.name || ''}`;
+  if (a.table === 'attendance') return t('fc.lateDays', { name: d.byId.workers.get(r.worker_id)?.name || '?' });
   return t('fc.lateEggs', { name: d.byId.batches.get(r.batch_id)?.code || '?' });
 }
 const alertRow = (d, a, key) =>
@@ -206,6 +241,7 @@ function openAlert(d, a) {
   if (a.code === 'late_entry') {
     if (a.table === 'stock_movements') return movementDetail(d, a.row);
     if (a.table === 'livestock_events') return eventDetail(d, a.row);
+    if (a.table === 'attendance') return (location.hash = `#/worker/${a.row.worker_id}`);
     return eggDetail(d, a.row);
   }
   if (a.code === 'count_due') return (location.hash = `#/item/${a.item.id}`);

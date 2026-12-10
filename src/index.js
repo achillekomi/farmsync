@@ -11,6 +11,7 @@ import { fileRoutes } from './files.js';
 import { json, readJson } from './http.js';
 import { brandedAsset } from './brand.js';
 import { readPendingScalePhotos, SCALE_CRON } from './scale.js';
+import { countPendingGroupPhotos } from './people.js';
 import { updateForecasts, WEATHER_CRON } from './weather.js';
 
 async function api(req, env, url, exec) {
@@ -64,10 +65,10 @@ export default {
   },
 
   async scheduled(controller, env, ctx) {
-    // Every few hours: photos of the scale whose reading failed or never ran.
+    // Every few hours: photos of the scale (and of the workers) whose reading failed or never ran.
     // and the weather of farms whose position was set since the evening.
     if (controller.cron === SCALE_CRON)
-      return ctx.waitUntil(Promise.all([readPendingScalePhotos(env, controller.scheduledTime), updateForecasts(env, controller.scheduledTime, { onlyMissing: true })]));
+      return ctx.waitUntil(Promise.all([readPendingScalePhotos(env, controller.scheduledTime), countPendingGroupPhotos(env, controller.scheduledTime), updateForecasts(env, controller.scheduledTime, { onlyMissing: true })]));
     // Every evening: tomorrow's weather at each farm (heavy rain, strong wind, heat);
     // on the 1st, last month's accounts to each farm's accountant.
     if (controller.cron === WEATHER_CRON) return ctx.waitUntil(Promise.all([updateForecasts(env, controller.scheduledTime), monthlyAccountsJob(env, controller.scheduledTime)]));

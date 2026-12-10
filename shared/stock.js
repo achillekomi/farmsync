@@ -472,6 +472,8 @@ export function lateEntries(d, farmId, since) {
   for (const e of d.rows.livestock_events) if (LATE_EVENTS.includes(e.type)) check('livestock_events', e);
   for (const m of d.rows.stock_movements) if (m.type !== 'opening_inventory' && isWatched(d, d.byId.items.get(m.item_id))) check('stock_movements', m);
   for (const c of d.rows.egg_collections || []) check('egg_collections', c);
+  // Workers' days written long after: days that may never have been worked.
+  for (const a of d.rows.attendance || []) check('attendance', a);
   return out;
 }
 

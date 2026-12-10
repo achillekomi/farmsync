@@ -319,6 +319,13 @@ export const fr = {
   'acc.staffMonths': 'Personnel, 6 derniers mois',
   'acc.staffShare': 'Ce mois-ci, le personnel représente {n} % des dépenses.',
   'acc.staffDetail': '{days} journée(s) · payé {paid} · reste dû {owed}',
+  'report.s.staff': 'Journaliers',
+  'report.rollDays': '{n} jour(s) d’appel, {photos} avec la photo du groupe',
+  'report.rollNoPhoto': '{n} appel(s) sans photo du groupe',
+  'report.rollFewer': '{date} : {n} personne(s) sur la photo pour {marked} notée(s) présente(s)',
+  'report.rollPhotoDoubt': '{n} photo(s) de groupe douteuse(s) (loin de la ferme, sans position, de la galerie ou d’un autre jour)',
+  'report.workersNoFace': '{n} journalier(s) sans photo du visage',
+  'report.callNotThere': '{name} n’était pas là le {date} (appel de contrôle)',
 };
 
 export const en = {
@@ -638,4 +645,11 @@ export const en = {
   'acc.staffMonths': 'Staff, last 6 months',
   'acc.staffShare': 'This month, staff is {n} % of spending.',
   'acc.staffDetail': '{days} day(s) · paid {paid} · still owed {owed}',
+  'report.s.staff': 'Day labourers',
+  'report.rollDays': '{n} roll call day(s), {photos} with the group photo',
+  'report.rollNoPhoto': '{n} roll call(s) without a group photo',
+  'report.rollFewer': '{date}: {n} person(s) on the photo for {marked} marked present',
+  'report.rollPhotoDoubt': '{n} doubtful group photo(s) (far from the farm, no position, from the gallery or another day)',
+  'report.workersNoFace': '{n} worker(s) without a photo of the face',
+  'report.callNotThere': '{name} was not there on {date} (check call)',
 };
