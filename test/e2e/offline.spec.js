@@ -457,6 +457,15 @@ test('phones offline and online: nothing is lost, errors get reported and correc
     await expect(c.locator('#title')).toHaveText(`Animal ${tag}`);
   };
   await newAnimal('P24-01', 'female');
+  // Left on "Acheté" by mistake (purchase date = today, no price): the owner changes the
+  // origin, and the purchase date goes with it instead of being refused.
+  await expect(c.locator('[data-edit=purchase_date]')).toHaveCount(1);
+  await c.locator('[data-edit=origin]').click();
+  await expect(sheet(c)).toContainText('sa date d’achat, son prix et le compte « payé avec » seront effacés');
+  await sheet(c).locator('select[name=origin]').selectOption('born_here');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('[data-edit=origin]')).toContainText('Né ici');
+  await expect(c.locator('[data-edit=purchase_date]')).toHaveCount(0);
   // Her photo: later, she is chosen by it instead of by her number.
   await c.locator('input[data-upload=camera]').setInputFiles(bigImage(800, 600, 'truie.bmp'));
   await expect(c.locator('.tile[data-att] img')).toHaveCount(1);
