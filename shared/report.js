@@ -15,6 +15,7 @@ import { wateringAfterRain } from './crop-advice.js';
 import { overCapacity, housingReport, siteShares } from './sites.js';
 import { lowPrice } from './prices.js';
 import { machineAlerts } from './machines.js';
+import { staffChecks, rollCallDays } from './worktasks.js';
 
 const rowsOf = (d, table, farmId) => (d.rows[table] || []).filter((r) => r.farm_id === farmId);
 const round = (n, p = 100) => Math.round(n * p) / p;
@@ -619,6 +620,20 @@ export function weeklyReport(d, farm, day, t) {
     ...loss.stock.map((x) => t('report.stockLossLine', { item: x.item.name, n: x.n, value: fmtMoney(x.value) })),
     ...(loss.value ? [t('report.lossTotal', { n: fmtMoney(loss.value) })] : []),
   ]);
+  // The day labourers: roll calls of the week with their proof, and what to look at.
+  const rolls = rollCallDays(d, farm.id, from, day);
+  if (rolls.length) {
+    const checks = staffChecks(d, farm.id, from, day);
+    const n = (codes) => checks.filter((c) => codes.includes(c.code)).length;
+    S(t('report.s.staff'), [
+      t('report.rollDays', { n: rolls.length, photos: rolls.filter((r) => r.photos.length).length }),
+      n(['roll_no_photo']) && t('report.rollNoPhoto', { n: n(['roll_no_photo']) }),
+      ...checks.filter((c) => c.code === 'roll_fewer').map((c) => t('report.rollFewer', { date: fmtDate(c.date), n: c.n, marked: c.marked })),
+      n(['roll_photo_far', 'roll_photo_old', 'roll_photo_no_gps', 'roll_photo_other_day']) && t('report.rollPhotoDoubt', { n: n(['roll_photo_far', 'roll_photo_old', 'roll_photo_no_gps', 'roll_photo_other_day']) }),
+      n(['worker_no_face']) && t('report.workersNoFace', { n: n(['worker_no_face']) }),
+      ...checks.filter((c) => c.code === 'call_not_there').map((c) => t('report.callNotThere', { name: c.worker?.name || '?', date: fmtDate(c.check.day) })),
+    ].filter(Boolean));
+  }
   // Site by site, when the farm has more than one site with animals.
   const bySite = housingReport(d, farm.id, from, day).sites.filter((x) => x.site && (x.totals.heads || x.totals.deaths || x.totals.eggs));
   if (bySite.length > 1)

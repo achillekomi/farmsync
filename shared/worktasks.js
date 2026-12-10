@@ -6,6 +6,7 @@
 // `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
 
 import { toKg } from './stock.js';
+import { addDays, byManager } from './livestock.js';
 
 // A photo further than this from the farm's position (beyond the GPS accuracy) is flagged.
 export const FAR_FROM_FARM_M = 500;
@@ -97,7 +98,7 @@ function usualOf(d, task) {
 }
 
 // One photo's problems: no position, far from the farm, an old photo.
-function photoFlags(photo, farm) {
+export function photoFlags(photo, farm) {
   const out = [];
   if (!hasGps(photo)) out.push({ code: 'photo_no_gps', kind: photo.kind });
   else if (hasFarmGps(farm)) {
@@ -125,6 +126,12 @@ export function taskState(d, task) {
   if (days.length && !photos.group.length) flags.push({ code: 'no_group' });
   if (status !== 'in_progress' && !days.length) flags.push({ code: 'no_workers' });
   for (const p of photos.all) flags.push(...photoFlags(p, farm));
+  // Fewer people on a group photo than workers recorded on the task that day.
+  for (const p of photos.group) {
+    if (p.read_people == null || !p.captured_at) continue;
+    const marked = new Set(days.filter((a) => a.date === localDay(p.captured_at, farm) && a.days > 0).map((a) => a.worker_id)).size;
+    if (marked && p.read_people < marked) flags.push({ code: 'group_fewer', n: p.read_people, marked });
+  }
   const b = photos.before.find(hasGps);
   const af = photos.after.find(hasGps);
   let apart = null;
@@ -196,4 +203,114 @@ export function cycleLabour(d, cycle) {
   }
   const ha = cycle.area_m2 > 0 ? cycle.area_m2 / 10000 : null;
   return { tasks, approved, waiting, perHa: ha ? Math.round(approved / ha) : null };
+}
+
+// ---------- the daily roll call: are the workers really on the farm? ----------
+
+// The date of a moment in the farm's time zone (Lomé, Douala).
+export function localDay(ms, farm) {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: farm?.timezone || 'Africa/Lome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+  } catch {
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+}
+
+// The group photos of the roll calls of a farm on a date.
+export function rollPhotos(d, farmId, date) {
+  const calls = new Set((d.rows.roll_calls || []).filter((r) => r.farm_id === farmId && r.date === date).map((r) => r.id));
+  return (d.attachments || d.rows.attachments || [])
+    .filter((a) => a.parent_table === 'roll_calls' && calls.has(a.parent_id) && a.kind === 'group')
+    .sort((a, b) => (a.captured_at || 0) - (b.captured_at || 0));
+}
+
+// One day of the roll call (days outside a task, which has its own photos): who was
+// marked present, the group photos, how many people the server counted on them, and
+// what to look at. `checked`: the manager recorded it (the owner's own entries prove
+// nothing more and are not flagged).
+export function rollCallDay(d, farmId, date) {
+  const farm = d.byId.farms?.get(farmId) || (d.farms || []).find((f) => f.id === farmId) || null;
+  const rows = (d.rows.attendance || []).filter((a) => a.farm_id === farmId && a.date === date && !a.task_id && a.days > 0);
+  const marked = [...new Set(rows.map((a) => a.worker_id))];
+  const photos = rollPhotos(d, farmId, date);
+  const counts = photos.filter((p) => p.read_people != null).map((p) => p.read_people);
+  const counted = counts.length ? Math.max(...counts) : null;
+  const checked = rows.some((a) => byManager(d, a));
+  const flags = [];
+  if (checked && marked.length) {
+    if (!photos.length) flags.push({ code: 'roll_no_photo' });
+    for (const p of photos) {
+      for (const f of photoFlags(p, farm)) flags.push({ ...f, code: `roll_${f.code}` });
+      if (p.captured_at && localDay(p.captured_at, farm) !== date) flags.push({ code: 'roll_photo_other_day', day: localDay(p.captured_at, farm) });
+    }
+    if (counted !== null && counted < marked.length) flags.push({ code: 'roll_fewer', n: counted, marked: marked.length });
+  }
+  return { date, marked, photos, counted, flags };
+}
+
+// The days with a roll call between `from` and `to`, newest first.
+export function rollCallDays(d, farmId, from, to) {
+  const dates = [...new Set((d.rows.attendance || []).filter((a) => a.farm_id === farmId && !a.task_id && a.date >= from && a.date <= to).map((a) => a.date))];
+  return dates.sort((a, b) => b.localeCompare(a)).map((date) => rollCallDay(d, farmId, date));
+}
+
+const facePhotos = (d, workerId) => (d.attachments || d.rows.attachments || []).filter((a) => a.parent_table === 'workers' && a.parent_id === workerId && a.kind === 'face');
+export const hasFace = (d, workerId) => facePhotos(d, workerId).length > 0;
+export const facePhoto = (d, workerId) => facePhotos(d, workerId).sort((a, b) => (b.created_at || 0) - (a.created_at || 0))[0] || null;
+
+// What the owner should look at about the workers' presence since `since`: roll calls
+// without a group photo (or with a photo taken far away, on another day, from the
+// gallery, or with fewer people than workers marked), workers paid by the day with no
+// photo of their face, and surprise calls answered "he was not there".
+export function staffChecks(d, farmId, since, day) {
+  const out = [];
+  for (const r of rollCallDays(d, farmId, since, day)) for (const f of r.flags) out.push({ ...f, date: r.date, roll: r });
+  const worked = new Map();
+  for (const a of d.rows.attendance || []) if (a.farm_id === farmId && a.date >= since && a.date <= day && (worked.get(a.worker_id) || '') < a.date) worked.set(a.worker_id, a.date);
+  for (const [workerId, last] of worked) {
+    const w = d.byId.workers?.get(workerId);
+    if (w && !hasFace(d, workerId)) out.push({ code: 'worker_no_face', date: last, worker: w });
+  }
+  for (const c of d.rows.worker_checks || []) {
+    if (c.farm_id !== farmId || c.date < since || c.result !== 'not_there') continue;
+    out.push({ code: 'call_not_there', date: c.date, check: c, worker: d.byId.workers?.get(c.worker_id) || null });
+  }
+  return out.sort((a, b) => b.date.localeCompare(a.date));
+}
+
+// ---------- the owner's surprise calls ----------
+
+// How many workers to call each week, and how far back the day asked about can be.
+export const CALLS_PER_WEEK = 2;
+export const CALL_BACK_DAYS = 7;
+
+// Monday of the week of `day`.
+export function weekStart(day) {
+  const dow = (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
+  return addDays(day, -dow);
+}
+// A stable "random" order: the same picks all week, different ones the next week.
+function hash(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+// The workers to call this week: picked at random among those with a phone number who
+// worked in the last days, minus those already called this week. Each comes with the
+// last day he is recorded as having worked (the day to ask him about).
+export function callPicks(d, farmId, day, n = CALLS_PER_WEEK) {
+  const monday = weekStart(day);
+  const done = (d.rows.worker_checks || []).filter((c) => c.farm_id === farmId && c.date >= monday && c.date <= day);
+  const left = n - done.length;
+  if (left <= 0) return [];
+  const called = new Set(done.map((c) => c.worker_id));
+  const from = addDays(day, -CALL_BACK_DAYS);
+  const last = new Map();
+  for (const a of d.rows.attendance || []) if (a.farm_id === farmId && a.date >= from && a.date <= day && a.days > 0 && (last.get(a.worker_id) || '') < a.date) last.set(a.worker_id, a.date);
+  return [...last]
+    .map(([id, date]) => ({ worker: d.byId.workers?.get(id), day: date }))
+    .filter((x) => x.worker && String(x.worker.phone || '').trim() && !called.has(x.worker.id))
+    .sort((a, b) => hash(`${monday}${a.worker.id}`) - hash(`${monday}${b.worker.id}`))
+    .slice(0, left);
 }

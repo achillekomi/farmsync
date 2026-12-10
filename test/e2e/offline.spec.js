@@ -1129,9 +1129,14 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await sheet(b).locator('.row.roll', { hasText: 'Koffi' }).getByRole('button', { name: '½' }).click();
   await sheet(b).locator('input[name=task]').fill('Sarclage');
   await sheet(b).locator('select[name=crop_id]').selectOption({ label: 'Maïs' });
+  // The roll call needs the photo of the group, taken on the spot.
+  await sheet(b).getByRole('button', { name: 'Continuer' }).click();
+  await expect(sheet(b).locator('.form-error')).toHaveText('Prenez la photo du groupe au travail');
+  await sheet(b).locator('input[data-proof]').setInputFiles(bigImage(800, 600, 'groupe.bmp'));
   await shot(b, '27-manager-roll-call');
   await sheet(b).getByRole('button', { name: 'Continuer' }).click();
   await expect(sheet(b)).toContainText('une demi-journée');
+  await expect(sheet(b)).toContainText('Photo du groupe');
   await sheet(b).getByRole('button', { name: 'C’est juste, enregistrer' }).click();
   await expect(b.locator('#toast')).toContainText('2 présence(s) enregistrée(s)');
   await expect(b.locator('.content')).toContainText('1,5 journée(s) de travail aujourd’hui');
@@ -1451,6 +1456,14 @@ test('phones offline and online: nothing is lost, errors get reported and correc
 
   await syncNow(c);
   await c.evaluate(() => (location.hash = '#/control'));
+  // The day labourers: the manager's roll call with its group photo, side by side.
+  await expect(c.locator('[data-roll-days]')).toContainText('2 présent(s)');
+  await expect(c.locator('[data-staff-checks]')).toContainText('Yao : pas de photo du visage');
+  await c.locator('[data-roll-days] .row').first().click();
+  await expect(sheet(c)).toContainText('Notés présents (2)');
+  await expect(sheet(c).locator('.tile[data-att]')).toHaveCount(1);
+  await shot(c, '41b-owner-roll-call-photo');
+  await c.keyboard.press('Escape');
   await expect(c.locator('[data-tasks]')).toContainText('Sarcler la parcelle B');
   await c.locator('[data-tasks] .row').first().click();
   await expect(c.locator('#title')).toHaveText('Sarcler la parcelle B');

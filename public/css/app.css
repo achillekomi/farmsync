@@ -492,3 +492,7 @@ small.warn { color: var(--sun-ink); font-weight: 600; }
 label.row { cursor: pointer; }
 label.row input[type='checkbox'] { width: 24px; height: 24px; flex: none; accent-color: var(--primary); }
 .row .value.muted { opacity: .6; }
+
+/* A day labourer's face photo, above his name. */
+.face-row { display: flex; align-items: center; gap: 12px; margin: 4px 0 8px; }
+.tile.face { width: 88px; height: 88px; flex: none; border-radius: 50%; }

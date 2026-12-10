@@ -6,6 +6,7 @@ import { json, fail, bumpSeq, CUR_SEQ } from './http.js';
 import { TABLES, can, seesOwnerAccounts } from '../shared/tables.js';
 import { visibleRow, OWNER_ACCOUNTS_SQL } from './sync.js';
 import { isWeighingPhoto, readScalePhoto } from './scale.js';
+import { isGroupPhoto, countGroupPhoto } from './people.js';
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const FILE_TABLE = Object.keys(TABLES).find((t) => TABLES[t].files);
@@ -55,6 +56,8 @@ export async function fileRoutes(req, env, ctx, path, method) {
     // A photo of the scale on a weighing: read the weight after answering the phone
     // (the scheduled job retries what fails).
     if (await isWeighingPhoto(env, row)) ctx.later(readScalePhoto(env, row));
+    // A photo of the day labourers: count the people on it.
+    else if (isGroupPhoto(row)) ctx.later(countGroupPhoto(env, row));
     return json({ ok: true });
   }
 
