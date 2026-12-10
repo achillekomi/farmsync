@@ -172,6 +172,8 @@ export const SHOWN_WHEN = {
     dose_per_head: VET_ONLY,
     doses_per_vial: VET_ONLY,
     use_within_hours: VET_ONLY,
+    withdrawal_days: VET_ONLY,
+    egg_withdrawal_days: VET_ONLY,
     keeps_days: ['type', ['harvest', 'animal_product', '']],
   },
   species: {
@@ -248,6 +250,15 @@ const storeProblem = (plot) => (plot && plot.kind !== 'store' ? { code: 'not_a_s
 const oneTarget = (r) =>
   !r.batch_id === !r.animal_id ? { code: 'one_target', message: 'Choose either a batch or an animal' } : null;
 // Dates of things that happened: not after tomorrow (time zones, phone clocks).
+// A care's withdrawal dates shorter than its product's periods.
+const plusDays = (date, n) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+export function withdrawalProblem(r, product) {
+  if (!product || !r.date) return null;
+  const short = (days, until) => days > 0 && (!until || until < plusDays(r.date, days));
+  if (short(product.withdrawal_days, r.withdrawal_until)) return { code: 'withdrawal_short', until: plusDays(r.date, product.withdrawal_days), message: 'The withdrawal period of this product is longer' };
+  if (short(product.egg_withdrawal_days, r.egg_withdrawal_until)) return { code: 'egg_withdrawal_short', until: plusDays(r.date, product.egg_withdrawal_days), message: 'The egg withdrawal period of this product is longer' };
+  return null;
+}
 const notFuture = (date) => {
   if (!date) return null;
   const limit = new Date(Date.now() + 36 * 3600 * 1000).toISOString().slice(0, 10);
@@ -383,6 +394,11 @@ export const TABLES = {
       dose_per_head: R.num(0, 1000),
       doses_per_vial: R.int(1, 100000),
       use_within_hours: R.int(1, 720),
+      // Withdrawal periods (délais d'attente): days after a care with this product during
+      // which the meat (or milk) and the eggs must not be sold. The care's "do not sell
+      // before" dates follow from them (shared/livestock.js withdrawalDates).
+      withdrawal_days: R.int(0, 365),
+      egg_withdrawal_days: R.int(0, 365),
       // Harvests: days a product keeps once in store (plantain 7, maize grain 180…).
       keeps_days: R.int(1, 3650),
     },
@@ -607,6 +623,8 @@ export const TABLES = {
       disease_id: ref('diseases'),
       symptoms: R.text(500),
       withdrawal_until: R.date(),
+      // The eggs of the batch are not sold before this day (they stay out of the stock).
+      egg_withdrawal_until: R.date(),
       note: R.text(500),
       // A weighing far under the expected weight: the manager says why (shared/weights.js).
       growth_cause: R.enum(ENUMS.growth_cause),
@@ -632,8 +650,12 @@ export const TABLES = {
         if ((r.growth_cause || r.growth_note) && r.type !== 'weighing') return { code: 'cause_weighing_only', message: 'Only a weighing says why the animals grow slowly' };
         if (r.growth_cause === 'other' && !String(r.growth_note || '').trim()) return { code: 'growth_note_required', message: 'Say in a few words why they weigh less' };
         if (r.withdrawal_until && r.date && r.withdrawal_until < r.date) return { code: 'withdrawal_before', message: 'The end of the withdrawal period is before the event' };
+        if (r.egg_withdrawal_until && r.date && r.egg_withdrawal_until < r.date) return { code: 'withdrawal_before', message: 'The end of the withdrawal period is before the event' };
         return notFuture(r.date);
       },
+      // A care with a product that has a withdrawal period: its "do not sell before"
+      // dates are at least the care's date plus those days (the phone fills them in).
+      createRefCheck: (r, ref) => withdrawalProblem(r, ref('product_id')),
       // A new death says why (a disease, a predator, theft… or "Cause inconnue"), so the
       // owner sees what the farm loses and why (shared/livestock.js lossSummary). Deaths
       // saved before this rule keep no cause and can still be corrected.

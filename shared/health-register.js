@@ -96,6 +96,7 @@ export function healthRegister(d, farm, from, to, t, who = () => '', { money = t
         disease: name('diseases', e.disease_id),
         symptoms: e.symptoms || '',
         withdrawal: e.withdrawal_until || '',
+        eggWithdrawal: e.egg_withdrawal_until || '',
         note: e.note || '',
       })
     );
@@ -105,7 +106,7 @@ export function healthRegister(d, farm, from, to, t, who = () => '', { money = t
     if (m.type !== 'exit' || m.event_id || !(m.batch_id || m.animal_id) || !inPeriod(m)) continue;
     const item = d.byId.items?.get(m.item_id);
     if (!isVet(item)) continue;
-    cares.push(line({ ...m, cost: 0, account_id: null }, t('health.fromStock'), item, [m], { table: 'stock_movements', heads: m.animal_id ? 1 : null, plan: '', disease: '', symptoms: '', withdrawal: '', note: m.note || '' }));
+    cares.push(line({ ...m, cost: 0, account_id: null }, t('health.fromStock'), item, [m], { table: 'stock_movements', heads: m.animal_id ? 1 : null, plan: '', disease: '', symptoms: '', withdrawal: '', eggWithdrawal: '', note: m.note || '' }));
   }
 
   const photos = new Map();
@@ -151,7 +152,7 @@ export function healthRegister(d, farm, from, to, t, who = () => '', { money = t
 
 // ---------- Excel (CSV, ";" and a BOM so Excel in French opens it in columns) ----------
 
-const COLS = ['date', 'kind', 'target', 'species', 'site', 'product', 'lot', 'expiry', 'dose', 'heads', 'quantity', 'unit', 'disease', 'detail', 'withdrawal', 'cost', 'stockValue', 'account', 'invoice', 'next', 'note', 'by'];
+const COLS = ['date', 'kind', 'target', 'species', 'site', 'product', 'lot', 'expiry', 'dose', 'heads', 'quantity', 'unit', 'disease', 'detail', 'withdrawal', 'eggWithdrawal', 'cost', 'stockValue', 'account', 'invoice', 'next', 'note', 'by'];
 const MONEY_COLS = ['cost', 'stockValue', 'account'];
 
 export function registerCsv(r, t) {
@@ -178,6 +179,7 @@ export function registerCsv(r, t) {
       disease: c.disease,
       detail: c.symptoms,
       withdrawal: fmtDate(c.withdrawal),
+      eggWithdrawal: fmtDate(c.eggWithdrawal),
       cost: c.cost || '',
       stockValue: c.stockValue || '',
       account: c.account,
@@ -231,7 +233,7 @@ export function registerHtml(r, t) {
           const lot = [c.lot ? t('health.lotN', { n: c.lot }) : '', c.expiry ? t('health.exp', { date: fmtDate(c.expiry) }) : ''].filter(Boolean).join(' ');
           const dose = [c.heads && !c.animal ? t('health.heads', { n: c.heads }) : '', c.dose ? t('health.dose', { n: num(c.dose), unit: c.unit }) : '', c.quantity !== null ? t('health.used', { n: num(c.quantity), unit: c.unit }) : ''].filter(Boolean).join(', ');
           return `<tr data-care="${esc(c.table)}:${esc(c.id)}"><td>${esc(day(c.date))}</td><td><b>${esc(c.code)}</b>${small([where(c)])}</td>
-            <td><b>${esc(c.type)}</b>${c.product ? ` · ${esc(c.product)}` : ''}${c.plan ? small([c.plan]) : ''}${lot ? `<small class="${c.expired ? 'neg' : ''}">${esc(lot)}${c.expired ? ` · ${esc(t('health.expired'))}` : ''}</small>` : ''}${small([dose])}${small([c.disease, c.symptoms])}${c.withdrawal ? small([t('health.withdrawal', { date: fmtDate(c.withdrawal) })]) : ''}${small([c.note])}${small([c.by])}</td>
+            <td><b>${esc(c.type)}</b>${c.product ? ` · ${esc(c.product)}` : ''}${c.plan ? small([c.plan]) : ''}${lot ? `<small class="${c.expired ? 'neg' : ''}">${esc(lot)}${c.expired ? ` · ${esc(t('health.expired'))}` : ''}</small>` : ''}${small([dose])}${small([c.disease, c.symptoms])}${c.withdrawal ? small([t('health.withdrawal', { date: fmtDate(c.withdrawal) })]) : ''}${c.eggWithdrawal ? small([t('health.eggWithdrawal', { date: fmtDate(c.eggWithdrawal) })]) : ''}${small([c.note])}${small([c.by])}</td>
             ${r.money ? `<td>${c.cost || c.stockValue ? money(c.cost + c.stockValue) : ''}${small([c.account, c.stockValue && c.cost ? t('health.stockPart', { n: fmtMoney(c.stockValue) }) : ''])}</td>` : ''}</tr>`;
         })
         .join('')}</tbody></table>`

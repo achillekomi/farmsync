@@ -13,7 +13,7 @@ describe('fields that fit the choice', () => {
   });
 
   it('products: doses for health products, the ingredient for ingredients, keeping for harvests', () => {
-    expect(notShown('items', { type: 'harvest' })).toEqual(['ingredient', 'dose_per_head', 'doses_per_vial', 'use_within_hours']);
+    expect(notShown('items', { type: 'harvest' })).toEqual(['ingredient', 'dose_per_head', 'doses_per_vial', 'use_within_hours', 'withdrawal_days', 'egg_withdrawal_days']);
     expect(notShown('items', { type: 'vet_product' })).toEqual(['ingredient', 'keeps_days']);
     expect(notShown('species', { tracking: 'batch' })).toEqual(['collar_letter']);
   });

@@ -75,6 +75,8 @@ const LIST = [
   ['sitesView', '#/sites', 'nav.animals > tools.sites', 'plots'],
   ['vet', '#/vet', 'nav.animals > tools.vet | vet.new', 'vet_visits+'],
   ['healthRegister', '#/health', 'nav.animals > health.tool', 'livestock_events'],
+  ['herdRegister', '#/register/herd', 'nav.animals > herdReg.tool', 'livestock_events'],
+  ['pharmacyRegister', '#/register/pharmacy', 'nav.animals > pharma.tool', 'stock_movements'],
 
   // Crops
   ['newCycle', '#/crops', 'nav.crops | money.record > crops.newCycle', 'crop_cycles+ @crops'],

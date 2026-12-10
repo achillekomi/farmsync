@@ -9,9 +9,9 @@ import { today, formatAge, formatNumber, formatDate, formatMoney, relTime } from
 import { userName } from '../data.js';
 import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
-import { can, ENUMS, COUNT_EVENTS, isHousing, fillsLater } from '../../shared/tables.js';
+import { can, ENUMS, COUNT_EVENTS, isHousing, fillsLater, withdrawalProblem } from '../../shared/tables.js';
 import {
-  headcount, animalStatus, stageAt, rationToday, careDue, growthCheck, CARE_PHOTO_TYPES, scaleCheck, withdrawalUntil, lastWeighing, compareControl, birthsToRegister, eventsOf, nextTag,
+  headcount, animalStatus, stageAt, rationToday, careDue, growthCheck, CARE_PHOTO_TYPES, scaleCheck, withdrawalUntil, eggWithdrawalUntil, withdrawalDates, lastWeighing, compareControl, birthsToRegister, eventsOf, nextTag,
   likelyFather, lineColour, eggStats, matingState, outsideFathers, broodsOf, housingOf, brokenNeedsPhoto, headcountGap, BROKEN_PHOTO_FROM,
 } from '../../shared/livestock.js';
 import { animalPicker } from '../ui/animal-pick.js';
@@ -29,7 +29,7 @@ import { visitSheet, visitsHtml, wireVisits } from './vet.js';
 import { saleAmount, ownersSale } from '../../shared/money.js';
 import { recordMoney } from '../../shared/report.js';
 import { vetUseCost, expectedDose, wholeVials, inUsual, onlyExpired } from '../../shared/vet.js';
-import { stockUnit } from '../../shared/stock.js';
+import { stockUnit, eggsWithheld } from '../../shared/stock.js';
 import { weighingsOf, expectedCurve, weightGap, unexplained } from '../../shared/weights.js';
 import { daysBetween, GROWTH_GAP } from '../../shared/livestock.js';
 
@@ -68,6 +68,7 @@ export function herdView(d, target, id, content) {
   const status = isBatch ? row.status : animalStatus(d, row);
   const care = careDue(d, target, row, day);
   const withdrawal = withdrawalUntil(d, target, row, day);
+  const eggWithdrawal = isBatch && farm?.module_layers ? eggWithdrawalUntil(d, row, day) : null;
   const weighing = lastWeighing(d, target, row);
   const growth = status === 'active' || status === 'present' ? growthCheck(d, target, row, day) : null;
   const canEvent = can('livestock_events', role, 'create');
@@ -93,6 +94,7 @@ export function herdView(d, target, id, content) {
       <span class="status ${c.state === 'overdue' ? 'refused' : 'pending'}">${esc(t(c.state === 'overdue' ? 'herd.overdueOn' : 'herd.dueOn', { date: formatDate(c.due) }))}</span>
       ${canEvent ? `<button class="btn small" data-care="${esc(c.plan.id)}">${esc(t('herd.careDone'))}</button>` : ''}</div>`),
     withdrawal ? `<div class="row"><span class="label">${icon('alert')} ${esc(t('herd.noSaleBefore', { date: formatDate(withdrawal) }))}</span></div>` : '',
+    eggWithdrawal ? `<div class="row"><span class="label">${icon('alert')} ${esc(t('herd.eggsWithheld', { date: formatDate(eggWithdrawal) }))}</span></div>` : '',
     growth ? growthRow(growth, canEvent) : '',
   ].filter(Boolean);
 
@@ -239,7 +241,8 @@ function controlRow(d, target, row, c) {
 function eggRow(d, batch, heads, e) {
   const s = eggStats(d, batch, heads, e);
   const photo = d.attachments.some((a) => a.parent_table === 'egg_collections' && a.parent_id === e.id);
-  return `<button class="row" data-egg-id="${esc(e.id)}"><span class="label">${esc(formatDate(e.date))}${photo ? ` ${icon('camera')}` : ''}<small>${esc(t('eggs.line', { good: s.good, broken: e.eggs_broken || 0, trays: s.trays }))}</small></span>
+  const held = eggsWithheld(d, e);
+  return `<button class="row" data-egg-id="${esc(e.id)}"><span class="label">${esc(formatDate(e.date))}${photo ? ` ${icon('camera')}` : ''}<small>${esc(t('eggs.line', { good: s.good, broken: e.eggs_broken || 0, trays: s.trays }))}${held ? ` · ${esc(t('eggs.withheldShort'))}` : ''}</small></span>
     <span class="value">${s.rate !== null ? esc(t('eggs.rate', { pct: Math.round(s.rate * 100) })) : ''}</span>${icon('chev')}</button>`;
 }
 
@@ -389,17 +392,20 @@ function eventFields(d, target, row, type) {
   // Money paid now for it leaves an account (a product taken from the stock is not paid
   // again: its quantity is asked below the form, and it is costed at its average price).
   const paid = [['cost', { hint: t('event.costHint') }], ['account_id', { label: t('herd.paidWith'), value: null, filter: payAccount(row.farm_id) }]];
+  // The "do not sell before" dates (filled in from the product's withdrawal periods);
+  // the eggs' one only for a batch on a farm with layers.
+  const withdrawal = [['withdrawal_until'], ...(heads && d.farmMap.get(row.farm_id)?.module_layers ? [['egg_withdrawal_until']] : [])];
   switch (type) {
     case 'birth':
       return [date, ['count', { required: true, label: t('event.youngBorn') }], ['note']];
     case 'death':
       return [date, ...(heads ? [count(t('event.deadCount'))] : []), ['disease_id', { label: t('event.cause'), required: true, hint: t('event.causeHint') }], ['symptoms'], ['note']];
     case 'illness':
-      return [date, ...(heads ? [count(t('event.sickCount'))] : []), ['disease_id'], ['symptoms'], ['product_id', { filter: (i) => i.type === 'vet_product' }], ...paid, ['withdrawal_until'], ['note']];
+      return [date, ...(heads ? [count(t('event.sickCount'))] : []), ['disease_id'], ['symptoms'], ['product_id', { filter: (i) => i.type === 'vet_product' }], ...paid, ...withdrawal, ['note']];
     case 'vaccine':
     case 'deworming':
     case 'care':
-      return [date, plan, ['product_id', { filter: (i) => i.type === 'vet_product' }], ...(heads ? [count(t('event.treatedCount'))] : []), ...paid, ['withdrawal_until'], ['note']];
+      return [date, plan, ['product_id', { filter: (i) => i.type === 'vet_product' }], ...(heads ? [count(t('event.treatedCount'))] : []), ...paid, ...withdrawal, ['note']];
     case 'weighing':
       return [date, ['average_weight_kg', { required: true }], ...(heads ? [['count', { label: t('event.weighedCount') }]] : []), ['growth_cause'], ['growth_note'], ['note']];
     case 'purchase':
@@ -495,6 +501,7 @@ export function eventSheet(d, target, row, type, values = {}) {
         $('[name=health_plan_id]', sh)?.addEventListener('change', showUnit);
         showUnit();
       }
+      wireWithdrawal(d, sh);
       if (weighing) wireGrowthCause(d, target, row, sh, mustProve);
       const inp = $('[data-proof]', sh);
       if (inp)
@@ -516,6 +523,9 @@ export function eventSheet(d, target, row, type, values = {}) {
       const qty = raw ? Number(raw) : 0;
       if (raw && !(qty > 0)) throw Object.assign(new Error('qty'), { code: 'quantity_required' });
       if (qty && !ev.product_id) throw Object.assign(new Error('product'), { code: 'stock_product_required' });
+      // The withdrawal dates can be later than the product's periods, never earlier.
+      const short = withdrawalProblem(ev, d.byId.items.get(ev.product_id));
+      if (short) throw Object.assign(new Error('withdrawal'), short, { until: formatDate(short.until) });
       // An expired product is not given: it goes out of the stock as a loss.
       const expired = qty && onlyExpired(d, d.byId.items.get(ev.product_id), ev.date || today());
       if (expired) throw Object.assign(new Error('expired'), { code: 'product_expired', lot: expired[0].lot || '—', date: formatDate(expired[0].expiry) });
@@ -536,6 +546,38 @@ export function eventSheet(d, target, row, type, values = {}) {
       if (type === 'birth') setTimeout(() => registerYoung(d, row, saved), 300);
     },
   });
+}
+
+// A care's "do not sell before" dates follow the product and the date chosen, from the
+// product's withdrawal periods, until the person types another date; a line under the
+// product says what they are.
+function wireWithdrawal(d, sh) {
+  const product = $('[name=product_id]', sh);
+  const date = $('[name=date]', sh);
+  const inputs = { meat: $('[name=withdrawal_until]', sh), eggs: $('[name=egg_withdrawal_until]', sh) };
+  if (!product || !inputs.meat) return;
+  const note = document.createElement('p');
+  note.className = 'hint';
+  note.style.margin = '-6px 4px 12px';
+  inputs.meat.closest('.field').before(note);
+  const proposed = { meat: '', eggs: '' };
+  const fill = () => {
+    const item = d.byId.items.get(product.value);
+    const dates = withdrawalDates(item, date?.value || today());
+    for (const k of ['meat', 'eggs']) {
+      const el = inputs[k];
+      if (!el) continue;
+      if (!el.value || el.value === proposed[k]) el.value = proposed[k] = dates[k] || '';
+    }
+    const bits = [];
+    if (item?.withdrawal_days) bits.push(t('event.withdrawalMeat', { n: item.withdrawal_days, date: formatDate(dates.meat) }));
+    if (item?.egg_withdrawal_days && inputs.eggs) bits.push(t('event.withdrawalEggs', { n: item.egg_withdrawal_days, date: formatDate(dates.eggs) }));
+    note.textContent = bits.join(' ');
+    note.classList.toggle('hidden', !bits.length);
+  };
+  product.addEventListener('change', fill);
+  date?.addEventListener('change', fill);
+  fill();
 }
 
 // The weighing form: when the weight typed is far under the expected weight, a callout
@@ -580,7 +622,7 @@ function careSheet(d, target, row, planId) {
 export function eventDetail(d, e) {
   if (!e) return;
   const role = roleOn(e.farm_id);
-  const cols = ['date', 'type', 'count', 'average_weight_kg', 'growth_cause', 'growth_note', 'health_plan_id', 'product_id', 'disease_id', 'symptoms', 'cost', 'account_id', 'withdrawal_until', 'note'].filter(
+  const cols = ['date', 'type', 'count', 'average_weight_kg', 'growth_cause', 'growth_note', 'health_plan_id', 'product_id', 'disease_id', 'symptoms', 'cost', 'account_id', 'withdrawal_until', 'egg_withdrawal_until', 'note'].filter(
     (c) => e[c] !== null && e[c] !== undefined && e[c] !== ''
   );
   const sh = openSheet(
@@ -723,7 +765,22 @@ export function eggSheet(d, batch) {
     fields: [['date', { value: today() }], ['eggs_collected'], ['eggs_broken'], ['note']],
     fixed: { batch_id: batch.id },
     extra: proofHtml(label, t(mustProve ? 'eggs.brokenHint' : 'eggs.brokenOptional', { n: BROKEN_PHOTO_FROM })),
-    mount: (sh) => wireProof(sh, held, label),
+    mount: (sh) => {
+      wireProof(sh, held, label);
+      // Under a medicine's egg withdrawal: these eggs are thrown away, not sold.
+      const date = $('[name=date]', sh);
+      const callout = document.createElement('div');
+      callout.className = 'callout bad hidden';
+      callout.style.margin = '0 0 12px';
+      $('[name=eggs_collected]', sh)?.closest('.field')?.before(callout);
+      const show = () => {
+        const until = eggWithdrawalUntil(d, batch, date?.value || today());
+        callout.textContent = until ? t('eggs.withheld', { date: formatDate(until) }) : '';
+        callout.classList.toggle('hidden', !until);
+      };
+      date?.addEventListener('change', show);
+      show();
+    },
     prepare: (f, row) => {
       if (mustProve && brokenNeedsPhoto(row) && !held.file) throw Object.assign(new Error('photo'), { code: 'broken_photo_required', n: BROKEN_PHOTO_FROM });
       return held.file && row.eggs_broken > 0 ? [held.file] : [];

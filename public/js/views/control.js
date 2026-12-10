@@ -198,6 +198,8 @@ function alertText(d, a) {
       const what = [t(a.noPhoto ? 'fc.noPhoto' : 'fc.withPhoto'), a.noNote ? t('fc.noNote') : a.movement.note].join(' · ');
       return t('fc.side_exit', { type: t(`stock.type.${a.movement.type}`), qty: qtyText(d, a.movement), item: item(a.movement.item_id), what });
     }
+    case 'sold_in_withdrawal':
+      return t('fc.sold_in_withdrawal', { name: a.target === 'batches' ? a.row.code : a.row.tag, date: formatDate(a.until) });
     case 'broken_no_photo':
       return t('fc.broken_no_photo', { n: formatNumber(a.collection.eggs_broken), name: a.row?.code || '?' });
     case 'headcount_gap':
@@ -239,6 +241,7 @@ const alertRow = (d, a, key) =>
 function openAlert(d, a) {
   if (!a) return;
   if (a.movement) return movementDetail(d, a.movement);
+  if (a.sale) return moneyDetail(d, 'sales', a.sale);
   if (a.collection) return eggDetail(d, a.collection);
   if (a.code === 'late_entry') {
     if (a.table === 'stock_movements') return movementDetail(d, a.row);

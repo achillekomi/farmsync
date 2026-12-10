@@ -24,7 +24,7 @@ export const healthFarms = (d) => d.farms.filter((f) => f.module_livestock !== 0
 const withMoney = (farmId) => can('owner_expenses', roleOn(farmId), 'read');
 
 // The periods offered: a few spans, then each of the last 12 months.
-function periods(day) {
+export function periods(day) {
   const year = day.slice(0, 4);
   const list = [
     ['month', t('health.pMonth'), `${day.slice(0, 7)}-01`, day],

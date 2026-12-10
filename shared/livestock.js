@@ -340,10 +340,22 @@ export function scaleChecks(d, farmId, from, to) {
   return out.sort((a, b) => b.date.localeCompare(a.date));
 }
 
-// The latest "do not sell before" date still to come, if any.
-export function withdrawalUntil(d, target, row, day) {
-  const dates = eventsOf(d, target, row.id).map((e) => e.withdrawal_until).filter((x) => x && x >= day);
+// The latest "do not sell before" date still to come on `day`, if any (from the cares
+// given up to that day). `col`: 'egg_withdrawal_until' for the eggs of a batch.
+export function withdrawalUntil(d, target, row, day, col = 'withdrawal_until') {
+  const dates = eventsOf(d, target, row.id)
+    .filter((e) => !e.date || e.date <= day)
+    .map((e) => e[col])
+    .filter((x) => x && x >= day);
   return dates.sort().pop() || null;
+}
+export const eggWithdrawalUntil = (d, batch, day) => withdrawalUntil(d, 'batches', batch, day, 'egg_withdrawal_until');
+// The "do not sell before" dates of a care given on `date` with `item`, from the
+// product's withdrawal periods (days): { meat, eggs }, each null when it has none.
+// Nothing is sold up to that date included (withdrawalUntil), so one day to spare.
+export function withdrawalDates(item, date) {
+  const end = (days) => (days > 0 && date ? addDays(date, days) : null);
+  return { meat: end(item?.withdrawal_days), eggs: end(item?.egg_withdrawal_days) };
 }
 
 // Abnormal mortality in a batch: one day with at least DEATH_SPIKE of its heads dead
