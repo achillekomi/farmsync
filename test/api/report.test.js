@@ -184,7 +184,10 @@ describe('margins and the Sunday report', () => {
     expect(r.text).toMatch(/PC-1 : 0 kg donnés pour [\d,]+ kg prévus en 7 jours \(100 % de moins\)/);
     // A weighing far under the expected weight.
     d.rows.livestock_events.push({ id: 'w', farm_id: F, batch_id: 'b', type: 'weighing', average_weight_kg: 0.8, date: '2026-11-28' });
-    expect(alertsOf(d, farm, '2026-11-29', t).map((a) => a.text)).toContain('PC-1 : poids 0,8 kg au lieu de 1,12 kg (-29 %), vérifier la ration');
+    expect(alertsOf(d, farm, '2026-11-29', t).map((a) => a.text)).toContain('PC-1 : poids 0,8 kg au lieu de 1,12 kg (-29 %), vérifier la ration. Le gérant ne l’a pas encore expliqué');
+    // With the manager's explanation.
+    Object.assign(d.rows.livestock_events.at(-1), { growth_cause: 'heat', growth_note: 'trois jours à 40 °C' });
+    expect(alertsOf(d, farm, '2026-11-29', t).map((a) => a.text)).toContain('PC-1 : poids 0,8 kg au lieu de 1,12 kg (-29 %), vérifier la ration. Explication du gérant : Chaleur (trois jours à 40 °C)');
   });
 
   it('the weight read on the photo of the scale against the manager’s weighing', () => {

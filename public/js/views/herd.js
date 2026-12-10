@@ -9,7 +9,7 @@ import { today, formatAge, formatNumber, formatDate, formatMoney, relTime } from
 import { userName } from '../data.js';
 import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
-import { can, ENUMS, COUNT_EVENTS, isHousing } from '../../shared/tables.js';
+import { can, ENUMS, COUNT_EVENTS, isHousing, fillsLater } from '../../shared/tables.js';
 import {
   headcount, animalStatus, stageAt, rationToday, careDue, growthCheck, CARE_PHOTO_TYPES, scaleCheck, withdrawalUntil, lastWeighing, compareControl, birthsToRegister, eventsOf, nextTag,
   likelyFather, lineColour, eggStats, matingState, outsideFathers, broodsOf, housingOf, brokenNeedsPhoto, headcountGap, BROKEN_PHOTO_FROM,
@@ -30,6 +30,8 @@ import { saleAmount, ownersSale } from '../../shared/money.js';
 import { recordMoney } from '../../shared/report.js';
 import { vetUseCost, expectedDose, wholeVials, inUsual, onlyExpired } from '../../shared/vet.js';
 import { stockUnit } from '../../shared/stock.js';
+import { weighingsOf, expectedCurve, weightGap, unexplained } from '../../shared/weights.js';
+import { daysBetween, GROWTH_GAP } from '../../shared/livestock.js';
 
 const KEY = { batches: 'batch_id', animals: 'animal_id' };
 const BATCH_COLS = ['species_id', 'code', 'arrival_date', 'age_at_arrival_days', 'initial_headcount', 'plot_id', 'purchase_cost', 'account_id', 'status', 'note'];
@@ -123,6 +125,7 @@ export function herdView(d, target, id, content) {
     ${owner ? `<button class="btn quiet block" style="margin-top:8px" data-control>${icon('scale')}${esc(t('control.add'))}</button>` : ''}
     ${!isBatch && row.sex === 'female' && can('matings', role, 'create') ? `<button class="btn quiet block" style="margin-top:8px" data-mating>${icon('heart')}${esc(t('breeding.new'))}</button>` : ''}
 
+    ${weightHtml(d, target, row, explainable(d, target, row, role))}
     <div class="group-title">${esc(t('herd.events'))}</div>
     ${events.length ? `<div class="card rows">${events.map((e) => eventRow(d, e)).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('herd.noEvents'))}</p>`}
     ${sales.length ? `<div class="group-title">${esc(t('money.salesOf'))}</div><div class="card rows">${sales
@@ -171,6 +174,7 @@ export function herdView(d, target, id, content) {
   on('[data-mating]', () => matingSheet(d, row.farm_id, { female_id: row.id }));
   const weigh = $('[data-weighnow]', content);
   if (weigh) weigh.onclick = () => eventSheet(d, target, row, 'weighing');
+  on('[data-explain]', () => explainSheet(d, target, row));
   $$('[data-care]', content).forEach((b) => (b.onclick = () => careSheet(d, target, row, b.dataset.care)));
   $$('[data-event-id]', content).forEach((b) => (b.onclick = () => eventDetail(d, d.byId.livestock_events.get(b.dataset.eventId))));
   $$('[data-egg-id]', content).forEach((b) => (b.onclick = () => eggDetail(d, d.byId.egg_collections.get(b.dataset.eggId))));
@@ -211,6 +215,7 @@ function eventRow(d, e) {
     bits.push(t('herd.headcountLine', { n: formatNumber(g.counted), expected: formatNumber(g.expected), gap: g.gap > 0 ? `+${g.gap}` : g.gap }));
   } else if (e.count) bits.push(t('herd.nHeads', { n: formatNumber(e.count) }));
   if (e.average_weight_kg) bits.push(t('herd.kgEach', { n: formatNumber(e.average_weight_kg) }));
+  if (e.growth_cause) bits.push(t(`enum.${e.growth_cause}`));
   if (e.health_plan_id) bits.push(d.byId.health_plan.get(e.health_plan_id)?.intervention || '');
   if (e.disease_id) bits.push(rowName(d, 'diseases', d.byId.diseases.get(e.disease_id)));
   if (e.product_id) bits.push(rowName(d, 'items', d.byId.items.get(e.product_id)));
@@ -283,6 +288,96 @@ function growthRow(g, canEvent) {
     ${canEvent && g.kind === 'weighing_due' ? `<button class="btn small" data-weighnow>${esc(t('herd.weighNow'))}</button>` : ''}</div>`;
 }
 
+// The manager's latest weighing when it is far under the expected weight (the owner's
+// control weighing may be the latest of all: the explanation is the manager's).
+function lowEvent(d, target, row) {
+  const last = weighingsOf(d, target, row).filter((w) => w.by === 'manager').pop();
+  return last && last.gap !== null && last.gap < -GROWTH_GAP ? last.event : null;
+}
+
+// Can this person give the explanation of the last low weighing (the manager, later)?
+function explainable(d, target, row, role) {
+  const later = fillsLater('livestock_events', role);
+  return !!(later?.includes('growth_cause') && unexplained(d, target, row));
+}
+
+// The manager explains, once, why the last weighing is far under the expected weight.
+function explainSheet(d, target, row) {
+  const w = unexplained(d, target, row);
+  if (!w) return;
+  editRecord(d, 'livestock_events', w.event, [['growth_cause', { required: true }], ['growth_note']], t('weights.explainTitle', { kg: formatNumber(w.kg), expected: formatNumber(w.expected), gap: w.gap }));
+}
+
+// ---------- weight curve ----------
+
+// The weight curve of a batch or an animal: the manager's weighings, the owner's control
+// weighings (when this phone holds them) and the expected weight, with the gain per day.
+function weightHtml(d, target, row, canExplain) {
+  const list = weighingsOf(d, target, row);
+  if (!list.length) return '';
+  const mine = list.filter((w) => w.by === 'manager');
+  const last = mine[mine.length - 1];
+  const first = mine[0];
+  const lines = [];
+  if (last?.gain !== null && last?.gain !== undefined)
+    lines.push(t('weights.lastGain', { n: signed(last.gain), date: formatDate(mine[mine.length - 2].date), expected: last.expectedGain !== null ? t('weights.expectedPart', { n: last.expectedGain }) : '' }));
+  if (mine.length > 2) {
+    const days = daysBetween(first.date, last.date);
+    const gain = days > 0 ? Math.round(((last.kg - first.kg) * 1000) / days) : null;
+    const exp = days > 0 && first.expected !== null && last.expected !== null ? Math.round(((last.expected - first.expected) * 1000) / days) : null;
+    if (gain !== null) lines.push(t('weights.allGain', { n: signed(gain), date: formatDate(first.date), expected: exp !== null ? t('weights.expectedPart', { n: exp }) : '' }));
+  }
+  // The manager's last weighing far under the expected weight: his explanation, or a
+  // button for him to give it.
+  const ev = lowEvent(d, target, row);
+  const why = ev
+    ? `<div class="callout${ev.growth_cause ? '' : ' bad'}" data-why style="margin:10px 0 0">${esc(t('weights.lowLine', { kg: formatNumber(last.kg), expected: formatNumber(last.expected), gap: last.gap, date: formatDate(last.date) }))}<br>${esc(
+        ev.growth_cause ? t('weights.causeLine', { cause: t(`enum.${ev.growth_cause}`), note: ev.growth_note || '' }).replace(/ · $/, '') : t('weights.noCause')
+      )}${canExplain ? `<button class="btn small block" style="margin-top:8px" data-explain>${esc(t('weights.explain'))}</button>` : ''}</div>`
+    : '';
+  return `<div class="group-title">${esc(t('weights.title'))}</div>
+    <div class="card" data-weight-chart style="padding:12px 14px">${weightChart(d, target, row, list)}
+      ${lines.map((l) => `<p class="hint" style="margin:6px 0 0">${esc(l)}</p>`).join('')}${why}</div>`;
+}
+
+function weightChart(d, target, row, list) {
+  const W = 340;
+  const H = 180;
+  const left = 34;
+  const right = W - 10;
+  const top = 14;
+  const base = 146;
+  // Along the age when it is known, otherwise along the days since the first weighing.
+  const byAge = list.every((w) => w.age !== null);
+  const xOf = (w) => (byAge ? w.age : daysBetween(list[0].date, w.date));
+  const x0 = Math.min(...list.map(xOf));
+  const x1 = Math.max(...list.map(xOf));
+  const curve = byAge ? expectedCurve(d, row.species_id, x0, x1) : [];
+  const kgs = [...list.map((w) => w.kg), ...curve.map((p) => p.kg)];
+  const lo = Math.max(0, Math.min(...kgs) * 0.9);
+  const hi = Math.max(...kgs) * 1.05 || 1;
+  const x = (v) => (x1 === x0 ? (left + right) / 2 : left + ((right - left) * (v - x0)) / (x1 - x0));
+  const y = (kg) => base - ((base - top) * (kg - lo)) / (hi - lo || 1);
+  const mine = list.filter((w) => w.by === 'manager');
+  const owner = list.filter((w) => w.by === 'owner');
+  const tip = (w) => `${formatDate(w.date)} : ${t('herd.kg', { n: formatNumber(w.kg) })}${w.expected ? ` (${t('weights.expectedShort', { v: t('herd.kg', { n: formatNumber(w.expected) }) })})` : ''}`;
+  const xLabel = (w) => (byAge ? t('weights.ageDays', { n: w.age }) : formatDate(w.date).slice(0, 5));
+  const ends = [list[0], list[list.length - 1]].filter((w, i, a) => i === 0 || xOf(w) !== xOf(a[0]));
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="${esc(t('weights.title'))}">
+    <line x1="${left}" x2="${right}" y1="${base}" y2="${base}" class="c-base"/>
+    <text x="0" y="${top + 4}" class="c-axis">${esc(formatNumber(Math.round(hi * 10) / 10))}</text>
+    <text x="0" y="${base}" class="c-axis">${esc(formatNumber(Math.round(lo * 10) / 10))}</text>
+    <text x="0" y="${base + 30}" class="c-axis">kg</text>
+    ${curve.length > 1 ? `<polyline points="${curve.map((p) => `${x(p.age)},${y(p.kg)}`).join(' ')}" class="c-exp"/>` : ''}
+    ${mine.length > 1 && x1 > x0 ? `<polyline points="${mine.map((w) => `${x(xOf(w))},${y(w.kg)}`).join(' ')}" class="c-line"/>` : ''}
+    ${mine.map((w) => `<circle cx="${x(xOf(w))}" cy="${y(w.kg)}" r="4" class="c-dot${w.gap !== null && w.gap < -GROWTH_GAP ? ' low' : ''}"><title>${esc(tip(w))}</title></circle>`).join('')}
+    ${owner.map((w) => `<rect x="${x(xOf(w)) - 4}" y="${y(w.kg) - 4}" width="8" height="8" class="c-ctl"><title>${esc(`${t('weights.byOwner')} · ${tip(w)}`)}</title></rect>`).join('')}
+    ${ends.map((w, i) => `<text x="${x(xOf(w))}" y="${base + 16}" text-anchor="${ends.length === 1 ? 'middle' : i === 0 ? 'start' : 'end'}" class="c-axis">${esc(xLabel(w))}</text>`).join('')}
+    ${mine.length ? `<text x="${x(xOf(mine[mine.length - 1]))}" y="${y(mine[mine.length - 1].kg) - 9}" text-anchor="end" class="c-val">${esc(t('herd.kg', { n: formatNumber(mine[mine.length - 1].kg) }))}</text>` : ''}
+  </svg>
+  <div class="c-legend"><span><i class="c-in"></i>${esc(t('weights.legendWeighed'))}</span>${curve.length > 1 ? `<span><i class="c-exp"></i>${esc(t('weights.legendExpected'))}</span>` : ''}${owner.length ? `<span><i class="c-out"></i>${esc(t('weights.legendControl'))}</span>` : ''}</div>`;
+}
+
 // ---------- events ----------
 
 // The columns asked for each kind of event (beyond the date).
@@ -306,7 +401,7 @@ function eventFields(d, target, row, type) {
     case 'care':
       return [date, plan, ['product_id', { filter: (i) => i.type === 'vet_product' }], ...(heads ? [count(t('event.treatedCount'))] : []), ...paid, ['withdrawal_until'], ['note']];
     case 'weighing':
-      return [date, ['average_weight_kg', { required: true }], ...(heads ? [['count', { label: t('event.weighedCount') }]] : []), ['note']];
+      return [date, ['average_weight_kg', { required: true }], ...(heads ? [['count', { label: t('event.weighedCount') }]] : []), ['growth_cause'], ['growth_note'], ['note']];
     case 'purchase':
       return [date, count(t('event.boughtCount')), ['cost'], ['account_id', { label: t('herd.paidWith'), value: cashFirst(d, row.farm_id), filter: payAccount(row.farm_id) }], ['note']];
     case 'headcount':
@@ -337,7 +432,8 @@ export function eventSheet(d, target, row, type, values = {}) {
   const weighing = type === 'weighing';
   const death = type === 'death';
   const proof = weighing || death || CARE_PHOTO_TYPES.includes(type);
-  const mustProve = proof && !can('livestock_events', roleOn(row.farm_id), 'update');
+  const role = roleOn(row.farm_id);
+  const mustProve = proof && (!can('livestock_events', role, 'update') || !!fillsLater('livestock_events', role));
   const held = { files: [] };
   const slotText = () => (weighing ? (held.files.length ? t('event.scalePhotos', { n: held.files.length }) : t('event.scalePhoto')) : death ? t('event.deathPhoto') : t('event.photo'));
   const showHeld = (sh) => {
@@ -399,6 +495,7 @@ export function eventSheet(d, target, row, type, values = {}) {
         $('[name=health_plan_id]', sh)?.addEventListener('change', showUnit);
         showUnit();
       }
+      if (weighing) wireGrowthCause(d, target, row, sh, mustProve);
       const inp = $('[data-proof]', sh);
       if (inp)
         inp.onchange = () => {
@@ -413,6 +510,8 @@ export function eventSheet(d, target, row, type, values = {}) {
     },
     prepare: (f, ev, sh) => {
       if (mustProve && !held.files.length) throw Object.assign(new Error('photo'), { code: weighing ? 'scale_photo_required' : death ? 'death_photo_required' : 'care_photo_required' });
+      // A weight far under the expected one: the manager says why.
+      if (weighing && mustProve && !ev.growth_cause && weightGap(d, target, row, ev.date, ev.average_weight_kg).low) throw Object.assign(new Error('cause'), { code: 'growth_cause_required' });
       const raw = $('[data-stock-qty]', sh)?.value?.replace(',', '.');
       const qty = raw ? Number(raw) : 0;
       if (raw && !(qty > 0)) throw Object.assign(new Error('qty'), { code: 'quantity_required' });
@@ -439,6 +538,38 @@ export function eventSheet(d, target, row, type, values = {}) {
   });
 }
 
+// The weighing form: when the weight typed is far under the expected weight, a callout
+// says so and the cause and its explanation appear (required from the manager).
+function wireGrowthCause(d, target, row, sh, required) {
+  const kg = $('[name=average_weight_kg]', sh);
+  const date = $('[name=date]', sh);
+  const cause = $('[name=growth_cause]', sh);
+  const note = $('[name=growth_note]', sh);
+  if (!kg || !cause) return;
+  const boxes = [cause, note].filter(Boolean).map((el) => el.closest('.field'));
+  // Required from the manager: not marked optional (the form checks it when the weight is low).
+  if (required) boxes[0].querySelector('.optional')?.remove();
+  const callout = document.createElement('div');
+  callout.className = 'callout bad hidden';
+  callout.dataset.growthLow = '';
+  callout.style.margin = '0 0 12px';
+  boxes[0].before(callout);
+  const show = () => {
+    const n = Number(String(kg.value).replace(/\s/g, '').replace(',', '.'));
+    const g = n > 0 ? weightGap(d, target, row, date?.value || today(), n) : { low: false };
+    callout.classList.toggle('hidden', !g.low);
+    if (g.low) callout.textContent = t(required ? 'weights.lowAsk' : 'weights.lowAskOwner', { kg: formatNumber(n), expected: formatNumber(g.expected), gap: g.gap });
+    for (const b of boxes) b.classList.toggle('hidden', !g.low);
+    if (!g.low) {
+      cause.value = '';
+      if (note) note.value = '';
+    }
+  };
+  kg.addEventListener('input', show);
+  date?.addEventListener('change', show);
+  show();
+}
+
 // A care of the health plan, done today.
 function careSheet(d, target, row, planId) {
   const plan = d.byId.health_plan.get(planId);
@@ -449,7 +580,7 @@ function careSheet(d, target, row, planId) {
 export function eventDetail(d, e) {
   if (!e) return;
   const role = roleOn(e.farm_id);
-  const cols = ['date', 'type', 'count', 'average_weight_kg', 'health_plan_id', 'product_id', 'disease_id', 'symptoms', 'cost', 'account_id', 'withdrawal_until', 'note'].filter(
+  const cols = ['date', 'type', 'count', 'average_weight_kg', 'growth_cause', 'growth_note', 'health_plan_id', 'product_id', 'disease_id', 'symptoms', 'cost', 'account_id', 'withdrawal_until', 'note'].filter(
     (c) => e[c] !== null && e[c] !== undefined && e[c] !== ''
   );
   const sh = openSheet(

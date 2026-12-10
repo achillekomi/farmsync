@@ -88,6 +88,7 @@ const SHELL = [
   '/shared/machines.js',
   '/shared/stores.js',
   '/shared/prices.js',
+  '/shared/weights.js',
   '/shared/countries.js',
   '/icons/icon.svg',
   '/icons/icon-192.png',
