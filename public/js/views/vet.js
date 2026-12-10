@@ -62,6 +62,7 @@ export function vetView(d, content) {
       const next = list.filter((v) => v.next_visit && v.next_visit >= day).sort((a, b) => a.next_visit.localeCompare(b.next_visit));
       return `${farms.length > 1 ? `<h2 class="section">${esc(farm.name)}</h2>` : ''}
         <p class="hint" style="margin:0 4px 12px">${esc(t('vet.explain'))}</p>
+        <a class="btn block" style="margin-bottom:10px" href="#/health/${esc(farm.id)}">${icon('file')}${esc(t('health.open'))}</a>
         ${can('vet_visits', roleOn(farm.id), 'create') ? `<button class="btn primary block big" data-new="${esc(farm.id)}">${icon('plus')}${esc(t('vet.new'))}</button>` : ''}
         ${next.length ? `<div class="group-title">${esc(t('vet.next'))}</div><div class="card rows">${next.map((v) => `<div class="row"><span class="label">${esc(formatDate(v.next_visit))}<small>${esc(`${v.vet_name} · ${aboutText(d, v)}`)}</small></span></div>`).join('')}</div>` : ''}
         <div class="group-title">${esc(t('vet.past'))}</div>

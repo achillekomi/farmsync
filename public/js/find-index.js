@@ -74,6 +74,7 @@ const LIST = [
   ['hatch', '#/broods', 'nav.animals > brood.title > find.step.brood | brood.hatch', 'broods~'],
   ['sitesView', '#/sites', 'nav.animals > tools.sites', 'plots'],
   ['vet', '#/vet', 'nav.animals > tools.vet | vet.new', 'vet_visits+'],
+  ['healthRegister', '#/health', 'nav.animals > health.tool', 'livestock_events'],
 
   // Crops
   ['newCycle', '#/crops', 'nav.crops | money.record > crops.newCycle', 'crop_cycles+ @crops'],

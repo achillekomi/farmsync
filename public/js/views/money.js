@@ -135,6 +135,7 @@ function farmMoney(d, farm, day, many) {
       ${owner && debt ? `<div class="card"><b>${esc(formatMoney(debt))}</b><small>${esc(t('money.supplierDebt'))}</small></div>` : ''}</div>
     ${low ? `<div class="callout bad">${esc(t('money.cashLow', { n: formatMoney(farm.cash_alert_threshold) }))}</div>` : ''}
     ${owner ? `<a class="card row" href="#/accounts/${esc(farm.id)}" data-report-link style="margin-top:12px">${icon('file')}<span class="label"><b style="font-weight:650">${esc(t('money.report'))}</b><small>${esc(t('money.reportHint'))}</small></span>${icon('chev')}</a>` : ''}
+    ${owner && farm.module_livestock !== 0 ? `<a class="card row" href="#/health/${esc(farm.id)}" style="margin-top:12px">${icon('file')}<span class="label"><b style="font-weight:650">${esc(t('health.title'))}</b><small>${esc(t('health.hint'))}</small></span>${icon('chev')}</a>` : ''}
     ${owner ? advancesCard(d, farm) : ''}
     ${owner ? staffHtml(d, farm, day) : ''}
     ${owner ? sitesMoneyHtml(d, farm, day) : ''}

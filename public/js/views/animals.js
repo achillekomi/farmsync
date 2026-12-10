@@ -18,6 +18,7 @@ import { hasOpenReport } from './reports.js';
 import { matingSheet } from './breeding.js';
 import { broodFarms } from './broods.js';
 import { vetFarms } from './vet.js';
+import { healthFarms } from './health.js';
 import { canScan, scanSheet } from './labels.js';
 
 const isMain = (site) => (site.id.startsWith('site-main-') ? 1 : 0);
@@ -154,6 +155,7 @@ export function animalsView(d, content, rerender) {
     d.rows.animals.some((a) => farmIds.has(a.farm_id)) && farms.some((f) => can('matings', roleOn(f.id), 'read')) && tool('#/breeding', 'heart', t('breeding.title')),
     broodFarms(d).some((f) => farmIds.has(f.id)) && tool('#/broods', 'basket', t('brood.title')),
     vetFarms(d).some((f) => farmIds.has(f.id)) && (batches.length || animals.length || d.rows.vet_visits.some((v) => farmIds.has(v.farm_id))) && tool('#/vet', 'paw', t('tools.vet')),
+    healthFarms(d).some((f) => farmIds.has(f.id)) && (batches.length || animals.length) && tool('#/health', 'file', t('health.tool')),
     farms.some((f) => can('fuel_log', roleOn(f.id), 'read')) && tool('#/water', 'drop', t('tools.water')),
     (animals.length || batches.length) && tool('#/labels', 'tag', t('tools.labels'), ' data-labels'),
   ].filter(Boolean);

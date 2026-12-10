@@ -16,6 +16,7 @@ import { sitesView } from './views/sites.js';
 import { cropFarms } from './views/crops.js';
 import { setFarmCountry } from './format.js';
 import { vetView } from './views/vet.js';
+import { healthView } from './views/health.js';
 import { todayView } from './views/today.js';
 import { stockView, itemView } from './views/stock.js';
 import { controlView } from './views/control.js';
@@ -102,6 +103,7 @@ async function render(navigated) {
   const brood = hash.match(/^#\/brood\/(.+)$/);
   const receipt = hash.match(/^#\/receipt\/(.+)$/);
   const accounts = hash.match(/^#\/accounts(?:\/(.+))?$/);
+  const health = hash.match(/^#\/health(?:\/(.+))?$/);
   const trip = hash.match(/^#\/trip\/(.+)$/);
   const advances = hash.match(/^#\/advances(?:\/(.+))?$/);
   const charges = hash.match(/^#\/charges\/(.+)$/);
@@ -136,6 +138,7 @@ async function render(navigated) {
   else if (receipt) receiptView(d, receipt[1], content);
   else if (trip) tripView(d, trip[1], content);
   else if (accounts) accountsView(d, accounts[1], content, () => render(false));
+  else if (health) healthView(d, health[1], content, () => render(false));
   else if (advances) advancesView(d, advances[1], content, () => render(false));
   else if (charges) chargesView(d, charges[1], content);
   else if (hash === '#/staff') staffView(d, content);
@@ -151,7 +154,7 @@ async function render(navigated) {
   if (navigated) {
     content.scrollTop = 0;
     content.classList.remove('slide-in');
-    if (m || st || item || cust || cycle || worker || task || machine || receipt || accounts || advances || charges || trip || sub || hash === '#/farms' || hash === '#/reports' || brood || hash === '#/broods' || hash === '#/sites' || hash === '#/vet' || hash === '#/breeding' || hash === '#/control') void content.offsetWidth, content.classList.add('slide-in');
+    if (m || st || item || cust || cycle || worker || task || machine || receipt || accounts || health || advances || charges || trip || sub || hash === '#/farms' || hash === '#/reports' || brood || hash === '#/broods' || hash === '#/sites' || hash === '#/vet' || hash === '#/breeding' || hash === '#/control') void content.offsetWidth, content.classList.add('slide-in');
   } else content.scrollTop = scroll;
 }
 
