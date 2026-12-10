@@ -303,6 +303,9 @@ h2.section small.sub { text-transform: none; letter-spacing: 0; color: var(--ink
 .row .value small { display: block; font-size: 12px; }
 .row .value small.late, .row .label small.late, small.late { color: var(--danger); font-weight: 600; }
 .row .btn.small { height: 34px; padding: 0 12px; font-size: 13px; flex: none; }
+.date-clear { display: flex; gap: 8px; align-items: center; }
+.date-clear .input { flex: 1; min-width: 0; }
+.date-clear .btn.small { height: 34px; padding: 0 12px; font-size: 13px; flex: none; }
 .btn.big { height: 56px; font-size: 17px; }
 .btn svg.i { width: 20px; height: 20px; }
 .actions { display: grid; gap: 8px; margin: 4px 0 8px; }
