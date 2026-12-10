@@ -84,6 +84,8 @@ export function fieldHtml(d, table, col, value, farmId, o = {}) {
       list ? `<datalist id="${list}">${o.suggest.map((s) => `<option value="${esc(s)}">`).join('')}</datalist>` : ''
     }`;
   }
+  // Phones' date pickers can't always empty a date (iPhone "Reset" brings it back): a button does.
+  if (rule.type === 'date' && !req && value) input = `<span class="date-clear">${input}<button type="button" class="btn small" data-clear-date>${esc(t('common.clearDate'))}</button></span>`;
   return `<label class="field"><span>${label}${req ? '' : ` <em class="optional">${esc(t('common.optional'))}</em>`}</span>${input}${hintHtml}</label>`;
 }
 

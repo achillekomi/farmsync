@@ -460,6 +460,16 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   // Left on "Acheté" by mistake (purchase date = today, no price): the owner changes the
   // origin, and the purchase date goes with it instead of being refused.
   await expect(c.locator('[data-edit=purchase_date]')).toHaveCount(1);
+  // A date can be emptied with its button (phone date pickers can't always do it).
+  await c.locator('[data-edit=birth_date]').click();
+  await sheet(c).locator('[data-clear-date]').click();
+  await expect(sheet(c).locator('input[name=birth_date]')).toHaveValue('');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(c.locator('[data-edit=birth_date] .value')).toHaveText('—');
+  await c.locator('[data-edit=birth_date]').click();
+  await expect(sheet(c).locator('[data-clear-date]')).toHaveCount(0); // nothing to clear
+  await sheet(c).locator('input[name=birth_date]').fill('2024-03-10');
+  await sheet(c).getByRole('button', { name: 'Enregistrer' }).click();
   await c.locator('[data-edit=origin]').click();
   await expect(sheet(c)).toContainText('sa date d’achat, son prix et le compte « payé avec » seront effacés');
   await sheet(c).locator('select[name=origin]').selectOption('born_here');

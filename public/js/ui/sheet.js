@@ -45,6 +45,15 @@ export function formSheet(title, fields, submitLabel, onSubmit, extra = '') {
      <button class="btn primary block" type="submit">${esc(submitLabel)}</button>${extra}</form>`,
     (sh) => {
       const form = $('form', sh);
+      form.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-clear-date]');
+        if (!b) return;
+        e.preventDefault();
+        const input = b.parentElement.querySelector('input');
+        input.value = '';
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        b.hidden = true;
+      });
       form.onsubmit = async (e) => {
         e.preventDefault();
         const btn = $('button[type=submit]', form);

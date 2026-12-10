@@ -10,6 +10,7 @@ export const fr = {
   'common.no': 'Non',
   'common.none': '— Aucun —',
   'common.optional': '(facultatif)',
+  'common.clearDate': 'Effacer',
 
   'farms.templateGroup': 'Modèle des nouvelles fermes',
   'farms.templateHint': 'Catalogues et réglages par défaut, copiés dans chaque nouvelle ferme',
@@ -410,6 +411,7 @@ export const en = {
   'common.no': 'No',
   'common.none': '— None —',
   'common.optional': '(optional)',
+  'common.clearDate': 'Clear',
 
   'farms.templateGroup': 'Template for new farms',
   'farms.templateHint': 'Default lists and settings, copied into every new farm',
