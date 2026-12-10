@@ -73,7 +73,8 @@ export function newRecord(d, opts) {
 }
 
 // The owner corrects one or a few fields of a saved record (kept in its history).
-export function editRecord(d, table, row, fields, title) {
+// `prepare(changed, merged)` may add the changes that go with the edited field.
+export function editRecord(d, table, row, fields, title, { prepare } = {}) {
   const cols = fields.map(([c]) => c);
   return formSheet(
     title || colLabel(table, cols[0]),
@@ -82,6 +83,8 @@ export function editRecord(d, table, row, fields, title) {
     async (f) => {
       const changed = readFields(table, cols, f, row, fields.filter(([, o]) => o?.required).map(([c]) => c));
       const merged = { ...row, ...changed };
+      prepare?.(changed, merged);
+      Object.assign(merged, changed);
       const problem = TABLES[table].check?.(merged) || siblingProblem(d, table, merged, row.id);
       if (problem) throw problem;
       if (Object.keys(changed).length) await mutate(table, row.id, changed);

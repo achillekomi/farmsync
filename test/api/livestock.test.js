@@ -82,6 +82,10 @@ describe('livestock records', () => {
     await push(manager, [mut('animals', old, animal(farm_id, goat))]);
     expect(codes(await push(manager, [mut('animals', old, { purchase_date: '2026-11-20', purchase_cost: 30000 })]))).toEqual(['forbidden']);
     expect((await push(owner, [mut('animals', old, { purchase_date: '2026-11-20', purchase_cost: 30000, account_id: cash })])).body.rejected).toEqual([]);
+    // Recorded "bought" by mistake: the origin alone can't change while the purchase stays;
+    // the owner changes it together with the purchase cleared (what the app sends).
+    expect(codes(await push(owner, [mut('animals', old, { origin: 'born_here' })]))).toEqual(['not_bought']);
+    expect((await push(owner, [mut('animals', old, { origin: 'born_here', purchase_date: null, purchase_cost: null, account_id: null })])).body.rejected).toEqual([]);
     // A batch says which account paid it.
     expect((await push(manager, [mut('batches', uuid(), batch(farm_id, await speciesId(farm_id), { purchase_cost: 50000, account_id: cash }))])).body.rejected).toEqual([]);
   });

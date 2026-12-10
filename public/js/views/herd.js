@@ -38,6 +38,11 @@ const BATCH_COLS = ['species_id', 'code', 'arrival_date', 'age_at_arrival_days',
 const ANIMAL_COLS = ['species_id', 'tag', 'sex', 'birth_date', 'origin', 'mother_id', 'father_id', 'line_colour_id', 'plot_id', 'pen', 'status', 'note'];
 // A bought animal also shows when it was bought, its price and who paid.
 const PURCHASE_COLS = ['purchase_date', 'purchase_cost', 'account_id'];
+// An animal that is no longer "bought" loses its purchase date, price and account
+// (the server refuses them on any other origin).
+const clearPurchase = (row) => (changed, merged) => {
+  if (merged.origin !== 'bought') for (const c of PURCHASE_COLS) if (row[c] != null) changed[c] = null;
+};
 const animalCols = (row) => (row.origin === 'bought' ? ANIMAL_COLS.flatMap((c) => (c === 'origin' ? [c, ...PURCHASE_COLS] : [c])) : ANIMAL_COLS);
 
 // The site of a housing, when the farm has more than one (otherwise it says nothing).
@@ -157,7 +162,7 @@ export function herdView(d, target, id, content) {
     (b) =>
       (b.onclick = () => {
         const col = b.dataset.edit;
-        const sh = editRecord(d, target, row, [[col, editOptions(target, col)]]);
+        const sh = editRecord(d, target, row, [[col, editOptions(target, col, row)]], undefined, target === 'animals' && col === 'origin' ? { prepare: clearPurchase(row) } : {});
         // A parent is chosen by its photo, among the animals of the same species.
         if (col === 'mother_id' || col === 'father_id') animalPicker(d, $(`[name=${col}]`, sh), { species: () => row.species_id });
       })
@@ -205,8 +210,10 @@ function moneyHtml(d, target, row) {
     <p class="hint" style="margin:8px 4px 0">${esc(t('herd.moneyHint'))}</p>`;
 }
 
-const editOptions = (target, col) =>
-  col === 'plot_id' ? { filter: isHousing } : col === 'mother_id' ? { filter: (a) => a.sex === 'female' } : col === 'father_id' ? { filter: (a) => a.sex === 'male' } : col === 'species_id' ? { filter: (s) => (target === 'batches' ? s.tracking !== 'individual' : s.tracking !== 'batch') } : {};
+const editOptions = (target, col, row) =>
+  col === 'origin' && row?.origin === 'bought' && PURCHASE_COLS.some((c) => row[c])
+    ? { hint: t('herd.originClearsPurchase') }
+    : col === 'plot_id' ? { filter: isHousing } : col === 'mother_id' ? { filter: (a) => a.sex === 'female' } : col === 'father_id' ? { filter: (a) => a.sex === 'male' } : col === 'species_id' ? { filter: (s) => (target === 'batches' ? s.tracking !== 'individual' : s.tracking !== 'batch') } : {};
 
 // One line of the event list: date, what, how many, details.
 function eventRow(d, e) {
