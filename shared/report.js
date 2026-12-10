@@ -659,6 +659,7 @@ export function weeklyReport(d, farm, day, t) {
     fcCount(['bag_over', 'bag_empty_unexplained', 'bag_full_used', 'bag_other_feed']) && t('report.bagProblems', { n: fcCount(['bag_over', 'bag_empty_unexplained', 'bag_full_used', 'bag_other_feed']) }),
     fcCount(['side_exit']) && t('report.sideExits', { n: fcCount(['side_exit']) }),
     fcCount(['broken_no_photo']) && t('report.brokenNoPhoto', { n: fcCount(['broken_no_photo']) }),
+    ...fc.filter((a) => a.code === 'sold_in_withdrawal').map((a) => t('report.soldInWithdrawal', { name: a.target === 'batches' ? a.row.code : a.row.tag, date: fmtDate(a.sale.date), until: fmtDate(a.until) })),
     ...fc.filter((a) => a.code === 'headcount_gap').map((a) => t('report.headcountGap', { name: a.row.code, n: fmtNumber(a.counted), expected: fmtNumber(a.expected), gap: a.gap > 0 ? `+${a.gap}` : a.gap })),
     fcCount(['late_entry']) && t('report.lateEntries', { n: fcCount(['late_entry']), days: LATE_ENTRY_DAYS }),
     fcCount(['count_due', 'headcount_due']) && t('report.countsDue', { n: fcCount(['count_due', 'headcount_due']) }),

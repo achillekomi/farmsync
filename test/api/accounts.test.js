@@ -62,7 +62,9 @@ describe('accounting report', () => {
     const csv = accountsCsv(a, t);
     expect(csv.startsWith('﻿')).toBe(true);
     expect(csv).toContain('"Sacs; ""démarrage"""');
-    expect(csv.split('\r\n')[1].split(';')[0]).toBe('02/11/2026');
+    // The balance at the start of the month first, then the operations.
+    expect(csv.split('\r\n')[1].split(';').slice(0, 2)).toEqual(['01/11/2026', 'Solde au début du mois']);
+    expect(csv.split('\r\n')[2].split(';')[0]).toBe('02/11/2026');
     expect(accountsFileName({ ...a, farm: 'Ferme PAMÂ' })).toBe('comptes-ferme-pama-2026-11.csv');
     // The page: its charts, and what was typed escaped.
     expect(html).toContain('<svg');

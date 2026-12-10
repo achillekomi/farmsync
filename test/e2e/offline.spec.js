@@ -1276,6 +1276,9 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await expect(c.locator('.acc-ops tbody tr').first()).toBeVisible();
   const [file] = await Promise.all([c.waitForEvent('download'), c.locator('[data-excel]').click()]);
   expect(file.suggestedFilename()).toMatch(/^comptes-sepopo-farm-\d{4}-\d{2}\.csv$/);
+  // The cash book: the money of the accounts after each operation.
+  await expect(c.locator('.acc-ops thead', { hasText: 'Solde cumulé' })).toHaveCount(1);
+  await expect(c.locator('.acc-ops tbody', { hasText: 'Solde au début du mois' })).toHaveCount(1);
   await shot(c, '32c-owner-accounts');
   await c.locator('.c-hbars, .acc-paper h4:has-text("Recettes par catégorie")').first().scrollIntoViewIfNeeded();
   await shot(c, '32d-owner-accounts-charts');
@@ -1284,6 +1287,22 @@ test('phones offline and online: nothing is lost, errors get reported and correc
   await c.emulateMedia({ media: 'print' });
   await c.screenshot({ path: `${SHOTS}/32e-owner-accounts-print.png`, fullPage: true });
   await c.emulateMedia({ media: 'screen' });
+  await c.goBack();
+  await expect(c.locator('#title')).toHaveText('Tableau de bord');
+
+  // ---------- registers made from what is recorded: herd movements, vet pharmacy ----------
+  await c.evaluate(() => (location.hash = '#/register/herd'));
+  await expect(c.locator('#title')).toHaveText('Registre des mouvements du cheptel');
+  await c.locator('[data-period]').click();
+  await sheet(c).locator('[data-v="all"]').click();
+  await expect(c.locator('.herd-table tbody tr').first()).toBeVisible();
+  const [herdFile] = await Promise.all([c.waitForEvent('download'), c.locator('[data-excel]').click()]);
+  expect(herdFile.suggestedFilename()).toMatch(/^mouvements-cheptel-.+\.csv$/);
+  await shot(c, '32g-owner-herd-register');
+  await c.evaluate(() => (location.hash = '#/register/pharmacy'));
+  await expect(c.locator('#title')).toHaveText('Stock de la pharmacie vétérinaire');
+  await shot(c, '32h-owner-pharmacy');
+  await c.goBack();
   await c.goBack();
   await expect(c.locator('#title')).toHaveText('Tableau de bord');
 

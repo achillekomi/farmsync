@@ -33,6 +33,7 @@ export function monthlyAccounts(d, farm, month, t, who = () => '', { light = fal
   const ops = operations(d, farm, from, to, t, who);
   const sums = totalsOf(ops);
   const before = addDays(from, -1);
+  const journal = runningBalance(d, farm, ops, before);
   const start = new Map(balances(d, farm.id, before).map((b) => [b.account.id, b.balance]));
   const accounts = balances(d, farm.id, to)
     .filter((b) => b.account.kind !== 'owner_paid')
@@ -45,6 +46,7 @@ export function monthlyAccounts(d, farm, month, t, who = () => '', { light = fal
     from,
     to,
     operations: ops,
+    journal,
     ...sums,
     staff: staffCost(d, farm.id, from, to),
     sites: light ? [] : siteMoney(d, farm.id, from, to).filter((x) => x.cost || x.sold),
@@ -68,23 +70,23 @@ export function operations(d, farm, from, to, t, who = () => '') {
 
   for (const s of rowsOf(d, 'sales', farm.id).filter(inMonth)) {
     const what = [name('items', s.item_id), name('customers', s.customer_id)].filter(Boolean).join(', ');
-    op(s, { kind: 'sale', row: s, label: what, category: t('acc.sales'), account: account(s.account_id), in: saleAmount(s), credit: saleCredit(s), paid: s.paid_now || 0 });
+    op(s, { kind: 'sale', row: s, label: what, category: t('acc.sales'), account: account(s.account_id), account_id: s.account_id || null, in: saleAmount(s), credit: saleCredit(s), paid: s.paid_now || 0 });
   }
   for (const r of rowsOf(d, 'repayments', farm.id).filter(inMonth))
-    op(r, { kind: 'repayment', label: name('customers', r.customer_id), category: t('acc.repayments'), account: account(r.account_id), in: r.amount });
+    op(r, { kind: 'repayment', label: name('customers', r.customer_id), category: t('acc.repayments'), account: account(r.account_id), account_id: r.account_id || null, in: r.amount });
   for (const c of rowsOf(d, 'cash_entries', farm.id).filter(inMonth)) {
     const cat = category(c.category_id);
     const internal = NOT_A_COST.test(cat);
-    op(c, { kind: internal ? 'internal' : c.direction === 'in' ? 'cash_in' : 'expense', label: c.reference || '', category: cat, account: account(c.account_id), [c.direction === 'in' ? 'in' : 'out']: c.amount });
+    op(c, { kind: internal ? 'internal' : c.direction === 'in' ? 'cash_in' : 'expense', label: c.reference || '', category: cat, account: account(c.account_id), account_id: c.account_id || null, [c.direction === 'in' ? 'in' : 'out']: c.amount });
   }
   for (const e of rowsOf(d, 'owner_expenses', farm.id).filter(inMonth))
     op(e, { kind: 'expense', label: e.reference || '', category: category(e.category_id), account: t('acc.ownerPaid'), out: e.amount });
   for (const p of rowsOf(d, 'payments', farm.id).filter(inMonth))
-    op(p, { kind: 'expense', label: name('workers', p.worker_id), category: t(p.advance ? 'acc.advances' : 'acc.wages'), account: account(p.account_id), out: p.amount });
+    op(p, { kind: 'expense', label: name('workers', p.worker_id), category: t(p.advance ? 'acc.advances' : 'acc.wages'), account: account(p.account_id), account_id: p.account_id || null, out: p.amount });
   for (const p of animalPurchases(d, farm.id).filter(inMonth))
-    op({ ...p.row, date: p.date }, { kind: 'expense', label: p.row.code || p.row.tag || '', category: t('acc.animals'), account: account(p.account_id), out: p.amount, note: p.row.note || '' });
+    op({ ...p.row, date: p.date }, { kind: 'expense', label: p.row.code || p.row.tag || '', category: t('acc.animals'), account: account(p.account_id), account_id: p.account_id || null, out: p.amount, note: p.row.note || '' });
   for (const i of rowsOf(d, 'investments', farm.id).filter(inMonth))
-    op(i, { kind: 'investment', label: i.what, category: t('acc.investments'), account: account(i.account_id), out: i.amount });
+    op(i, { kind: 'investment', label: i.what, category: t('acc.investments'), account: account(i.account_id), account_id: i.account_id || null, out: i.amount });
   // Cares and heads bought later (cost on an event), the vet's visits, stock bought.
   for (const p of otherPayments(d, farm.id).filter(inMonth)) {
     const target = targetOf(d, p.row);
@@ -95,12 +97,30 @@ export function operations(d, farm, from, to, t, who = () => '') {
         : p.kind === 'machine'
           ? [t(`enum.${p.row.type}`), name('machines', p.row.machine_id)].join(', ')
           : p.kind === 'vet' ? [p.row.vet_name, code || name('species', p.row.species_id)].filter(Boolean).join(', ') : [t(`enum.${p.row.type}`), code].filter(Boolean).join(', ');
-    op(p.row, { kind: 'expense', label, category: t(`acc.${p.kind}`), account: account(p.account_id), out: p.amount });
+    op(p.row, { kind: 'expense', label, category: t(`acc.${p.kind}`), account: account(p.account_id), account_id: p.account_id || null, out: p.amount });
   }
   for (const f of rowsOf(d, 'fuel_log', farm.id).filter((x) => inMonth(x) && x.operation === 'fuel_purchase' && x.purchase_cost))
-    op(f, { kind: 'expense', label: '', category: t('acc.fuel'), account: account(f.account_id), out: f.purchase_cost });
+    op(f, { kind: 'expense', label: '', category: t('acc.fuel'), account: account(f.account_id), account_id: f.account_id || null, out: f.purchase_cost });
   ops.sort((a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind));
   return ops;
+}
+
+// The money of the farm after each operation (solde cumulé), as in a paper cash book:
+// what the cash, mobile money, bank and tontine accounts held the day before `ops`
+// start, then each operation's money that really came into or left one of them (a sale
+// on credit brings only what was paid; what the owner paid himself and the debts to
+// suppliers don't move it). Sets `moved` and `balance` on each operation and returns
+// { start, end }.
+export function runningBalance(d, farm, ops, before) {
+  const cash = new Map(balances(d, farm.id, before).filter((b) => !OUTSIDE_CASH.includes(b.account.kind)).map((b) => [b.account.id, b.balance]));
+  const start = [...cash.values()].reduce((n, x) => n + x, 0);
+  let now = start;
+  for (const o of ops) {
+    o.moved = o.account_id && cash.has(o.account_id) ? (o.kind === 'sale' ? o.paid : o.in - o.out) : 0;
+    now += o.moved;
+    o.balance = now;
+  }
+  return { start, end: now };
 }
 
 // Income and spending of a list of operations, by category and in total.
@@ -168,9 +188,11 @@ export function accountsCsv(a, t) {
     const s = String(v ?? '');
     return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const head = ['date', 'kind', 'label', 'category', 'account', 'in', 'out', 'credit', 'note', 'by'].map((c) => t(`acc.col.${c}`));
-  const rows = a.operations.map((o) => [fmtDate(o.date), t(`acc.kind.${o.kind}`), o.label, o.category, o.account, o.in || '', o.out || '', o.credit || '', o.note, o.by]);
-  rows.push([], [t('acc.total'), '', '', '', '', a.operations.reduce((n, o) => n + o.in, 0), a.operations.reduce((n, o) => n + o.out, 0), a.totals.salesOnCredit || '', '', '']);
+  const head = ['date', 'kind', 'label', 'category', 'account', 'in', 'out', 'credit', 'balance', 'note', 'by'].map((c) => t(`acc.col.${c}`));
+  const j = a.journal;
+  const rows = a.operations.map((o) => [fmtDate(o.date), t(`acc.kind.${o.kind}`), o.label, o.category, o.account, o.in || '', o.out || '', o.credit || '', j ? o.balance : '', o.note, o.by]);
+  if (j) rows.unshift([fmtDate(a.from), t('acc.journalStart'), '', '', '', '', '', '', j.start, '', '']);
+  rows.push([], [t('acc.total'), '', '', '', '', a.operations.reduce((n, o) => n + o.in, 0), a.operations.reduce((n, o) => n + o.out, 0), a.totals.salesOnCredit || '', j ? j.end : '', '', '']);
   return `﻿${[head, ...rows].map((r) => r.map(cell).join(';')).join('\r\n')}\r\n`;
 }
 // What the charts show: income and spending of the last `n` months (oldest first), and

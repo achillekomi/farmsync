@@ -5,7 +5,7 @@
 // `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
 
 import { lowWeighings } from './weights.js';
-import { rationToday, headcount, headcountOn, isActiveBatch, isPresent, compareControl, addDays, daysBetween, scaleChecks, byManager, brokenNeedsPhoto, headcountGap, lastHeadcount, HEADCOUNT_EVERY_DAYS, EGGS_PER_TRAY } from './livestock.js';
+import { rationToday, headcount, headcountOn, isActiveBatch, isPresent, compareControl, addDays, daysBetween, scaleChecks, byManager, brokenNeedsPhoto, headcountGap, lastHeadcount, HEADCOUNT_EVERY_DAYS, EGGS_PER_TRAY, eggWithdrawalUntil, withdrawalUntil } from './livestock.js';
 
 export const BAG_KG = 50;
 // A count further than this from the computed level is an alert (5 %).
@@ -66,12 +66,22 @@ export function eggItem(d, farmId) {
       .sort((a, b) => (a.created_at || 0) - (b.created_at || 0) || a.id.localeCompare(b.id))[0] || null
   );
 }
-// The good eggs of each collection, as entries of the eggs product (in trays).
+// The good eggs of each collection, as entries of the eggs product (in trays). Eggs laid
+// while the batch is under a medicine's egg withdrawal are thrown away: they never enter
+// the stock, so selling them shows as eggs missing at the next count.
+export const eggsWithheld = (d, c) => {
+  const batch = d.byId.batches?.get(c.batch_id);
+  return batch ? eggWithdrawalUntil(d, batch, c.date) : null;
+};
 function collectionsInto(d, itemId) {
   const item = d.byId.items.get(itemId);
   if (!item || eggItem(d, item.farm_id)?.id !== itemId) return [];
+  // The egg withdrawals of each batch (few), read once.
+  const held = new Map();
+  for (const e of d.rows.livestock_events) if (e.egg_withdrawal_until && e.batch_id && e.farm_id === item.farm_id) held.set(e.batch_id, [...(held.get(e.batch_id) || []), e]);
+  const withheld = (c) => (held.get(c.batch_id) || []).some((e) => (!e.date || e.date <= c.date) && e.egg_withdrawal_until >= c.date);
   return (d.rows.egg_collections || [])
-    .filter((c) => c.farm_id === item.farm_id)
+    .filter((c) => c.farm_id === item.farm_id && !withheld(c))
     .map((c) => ({ ...c, type: 'collection', source: 'egg_collections', quantity: (c.eggs_collected - (c.eggs_broken || 0)) / EGGS_PER_TRAY, unit_id: item.usual_unit_id || null }));
 }
 // Eggs set to hatch that were taken from the eggs product leave its stock.
@@ -542,6 +552,15 @@ export function feedControl(d, farmId, since = '0000-00-00', day = null) {
   for (const m of d.rows.stock_movements) {
     if (m.farm_id !== farmId || m.date < since || !isSideExit(d, m)) continue;
     out.push({ code: 'side_exit', date: m.date, movement: m, noPhoto: !photosOf(d, m.id).length, noNote: !String(m.note || '').trim() });
+  }
+  // Animals sold while a medicine's withdrawal period was running (a sale noted on a
+  // phone that did not have the care yet, or written by the owner).
+  for (const x of d.rows.sales || []) {
+    if (x.farm_id !== farmId || x.date < since || !(x.batch_id || x.animal_id)) continue;
+    const target = x.batch_id ? 'batches' : 'animals';
+    const row = d.byId[target]?.get(x.batch_id || x.animal_id);
+    const until = row && withdrawalUntil(d, target, row, x.date);
+    if (until) out.push({ code: 'sold_in_withdrawal', date: x.date, sale: x, target, row, until });
   }
   // Many broken eggs in a collection without the photo of them.
   for (const c of d.rows.egg_collections || []) {

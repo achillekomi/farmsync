@@ -128,6 +128,7 @@ export function accountsHtml(a, series, t) {
   const line = (label, value, cls = '') => `<div class="acc-line ${cls}"><span>${esc(label)}</span><span>${value}</span></div>`;
   const none = `<p class="hint">${esc(t('acc.noOps'))}</p>`;
   const table = (rows) => (rows.length ? rows.map((x) => line(x.label, money(x.amount))).join('') : none);
+  const j = a.journal;
   return `<div class="acc-paper">
       <div class="receipt-head"><b>${esc(a.farm)}</b><small>${esc(t('acc.title'))} · ${esc(monthName(a.month, t))}</small></div>
       ${kpis(a, t)}
@@ -159,9 +160,14 @@ export function accountsHtml(a, series, t) {
       <h4>${esc(t('acc.journal', { n: a.operations.length }))}</h4>
       ${
         a.operations.length
-          ? `<table class="receipt-items acc-ops"><thead><tr><th>${esc(t('acc.col.date'))}</th><th>${esc(t('acc.col.label'))}</th><th>${esc(t('acc.col.in'))}</th><th>${esc(t('acc.col.out'))}</th></tr></thead><tbody>${a.operations
-              .map((o) => `<tr><td>${esc(fmtDate(o.date).slice(0, 5))}</td><td>${esc(o.category)}${o.label ? `<small>${esc(o.label)}</small>` : ''}<small>${esc([o.account, o.by].filter(Boolean).join(' · '))}</small></td><td>${o.in ? money(o.in) : ''}</td><td>${o.out ? money(o.out) : ''}</td></tr>`)
-              .join('')}</tbody></table>`
+          ? `<table class="receipt-items acc-ops"><thead><tr><th>${esc(t('acc.col.date'))}</th><th>${esc(t('acc.col.label'))}</th><th>${esc(t('acc.col.in'))}</th><th>${esc(t('acc.col.out'))}</th>${j ? `<th>${esc(t('acc.col.balance'))}</th>` : ''}</tr></thead><tbody>${
+              j ? `<tr><td>${esc(fmtDate(a.from).slice(0, 5))}</td><td>${esc(t('acc.journalStart'))}</td><td></td><td></td><td><b>${money(j.start)}</b></td></tr>` : ''
+            }${a.operations
+              .map(
+                (o) =>
+                  `<tr><td>${esc(fmtDate(o.date).slice(0, 5))}</td><td>${esc(o.category)}${o.label ? `<small>${esc(o.label)}</small>` : ''}<small>${esc([o.account ? t('acc.paidBy', { account: o.account }) : '', o.credit ? t('acc.onCredit', { n: formatMoney(o.credit) }) : '', o.by].filter(Boolean).join(' · '))}</small></td><td>${o.in ? money(o.in) : ''}</td><td>${o.out ? money(o.out) : ''}</td>${j ? `<td class="${o.balance < 0 ? 'neg' : ''}">${money(o.balance)}</td>` : ''}</tr>`
+              )
+              .join('')}</tbody></table>${j ? `<p class="hint">${esc(t('acc.balanceHint'))}</p>` : ''}`
           : none
       }
     </div>`;
