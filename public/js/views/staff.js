@@ -11,6 +11,10 @@ import { roleOn } from '../auth.js';
 import { mutate, uuid } from '../sync.js';
 import { can, TABLES } from '../../shared/tables.js';
 import { workerState, attendanceOn } from '../../shared/fieldwork.js';
+import { rollCallDay, facePhoto, hasFace } from '../../shared/worktasks.js';
+import { addPhotos, hydrateTiles, openAttachment, proofHtml } from '../ui/photos.js';
+import { mapUrl } from '../ui/gps.js';
+import { proofSlot, placeText } from './tasks.js';
 import { OUTSIDE_CASH } from '../../shared/money.js';
 import { newRecord, livestockOn, activityHint } from '../ui/record.js';
 import { fieldHtml, rowName } from '../ui/fields.js';
@@ -71,7 +75,12 @@ export function workerView(d, id, content) {
   const days = d.rows.attendance.filter((a) => a.worker_id === id).sort((a, b) => b.date.localeCompare(a.date) || b.created_at - a.created_at);
   const pays = d.rows.payments.filter((p) => p.worker_id === id).sort((a, b) => b.date.localeCompare(a.date) || b.created_at - a.created_at);
   const activity = (a) => (a.species_id ? rowName(d, 'species', d.byId.species.get(a.species_id)) : a.crop_id ? rowName(d, 'crops', d.byId.crops.get(a.crop_id)) : '');
+  const face = facePhoto(d, id);
+  const canFace = can('attachments', roleOn(w.farm_id), 'create');
   content.innerHTML = `
+    <div class="face-row">${face ? `<button class="tile face" data-att="${esc(face.id)}" data-img="1">${icon('camera')}<span class="fname">${esc(t('staff.face'))}</span>${!face.uploaded ? `<span class="badge">${esc(t('common.notSentBadge'))}</span>` : ''}</button>` : ''}
+      ${canFace ? `<label class="btn quiet small">${icon('camera')}${esc(t(face ? 'staff.faceRetake' : 'staff.faceTake'))}<input type="file" accept="image/*" capture="user" class="hidden" data-face></label>` : ''}</div>
+    ${!face ? `<p class="hint" style="margin:4px 4px 8px">${esc(t('staff.faceHint'))}</p>` : ''}
     <div class="detail-title">${esc(w.name)}<small class="sub">${esc([t(`enum.${w.role}`), t(`enum.${w.pay_type}`), w.daily_rate ? t('staff.rate', { n: formatMoney(w.daily_rate) }) : ''].filter(Boolean).join(' · '))}</small></div>
     <div class="stat"><div class="card"><b>${esc(formatNumber(month))}</b><small>${esc(t('staff.daysThisMonth'))}</small></div>
       ${showLeft(w, w.farm_id) ? `<div class="card"><b data-left class="${st.left > 0 ? 'neg' : ''}">${esc(formatMoney(st.left))}</b><small>${esc(t('staff.leftToPay'))}</small></div>` : ''}</div>
@@ -83,6 +92,11 @@ export function workerView(d, id, content) {
     <div class="group-title">${esc(t('staff.days'))}</div>
     ${days.length ? `<div class="card rows">${days.slice(0, 40).map((a) => `<button class="row" data-a="${esc(a.id)}"><span class="label">${esc(formatDate(a.date))}<small>${esc([a.task, activity(a)].filter(Boolean).join(' · '))}</small></span><span class="value">${esc(dayText(a.days))}</span>${d.pending.has(a.id) ? '<span class="unsent"></span>' : ''}${icon('chev')}</button>`).join('')}</div>` : `<p class="hint" style="margin:0 4px">${esc(t('staff.noDays'))}</p>`}`;
   content.onclick = null;
+  const faceBtn = $('[data-att]', content);
+  if (faceBtn) faceBtn.onclick = () => openAttachment(face, 'workers', w);
+  hydrateTiles(d, content);
+  const faceInput = $('[data-face]', content);
+  if (faceInput) faceInput.onchange = () => faceInput.files[0] && addPhotos('workers', w, [faceInput.files[0]], faceInput, { kind: 'face', captured_at: Date.now(), taken_at: faceInput.files[0].lastModified || null });
   const pay = $('[data-pay]', content);
   if (pay) pay.onclick = () => paymentSheet(d, w.farm_id, { worker_id: id, amount: showLeft(w, w.farm_id) && st.left > 0 ? st.left : null });
   $$('[data-p]', content).forEach((b) => (b.onclick = () => {
@@ -117,6 +131,7 @@ export function attendanceSheet(d, farmId) {
        ${fieldHtml(d, 'attendance', 'task', null, farmId, { hint: t('staff.taskHint') })}
        ${livestockOn(d, farmId) ? fieldHtml(d, 'attendance', 'species_id', null, farmId, { label: t('money.activitySpecies') }) : ''}
        ${fieldHtml(d, 'attendance', 'crop_id', null, farmId, { label: t('money.activityCrop'), hint: activityHint(d, farmId) })}
+       ${proofHtml(t('staff.groupPhoto'), t(owner ? 'staff.groupHintOwner' : 'staff.groupHint'))}
        <p class="form-error hidden" role="alert"></p>
        <button class="btn primary block" type="submit">${esc(owner ? t('common.save') : t('record.next'))}</button>
      </form>`
@@ -124,6 +139,7 @@ export function attendanceSheet(d, farmId) {
   const form = $('form', sh);
   const err = $('.form-error', form);
   const value = new Map();
+  const slot = proofSlot(sh, 'group');
   const wire = () => {
     $$('[data-w]', sh).forEach((seg) =>
       $$('button', seg).forEach(
@@ -148,13 +164,26 @@ export function attendanceSheet(d, farmId) {
     const f = Object.fromEntries(new FormData(form));
     const base = { farm_id: farmId, date: f.date, task: f.task.trim() || null, species_id: f.species_id || null, crop_id: f.crop_id || null };
     const rows = [...value].filter(([, v]) => v > 0).map(([worker_id, days]) => ({ ...base, worker_id, days }));
-    const problem = !f.date ? { code: 'field_required', field: t('col.date') } : !rows.length ? { code: 'nobody' } : TABLES.attendance.check(rows[0]);
+    // The manager proves the roll call with a photo of the group; the owner may add one.
+    const problem = !f.date
+      ? { code: 'field_required', field: t('col.date') }
+      : !rows.length
+        ? { code: 'nobody' }
+        : !owner && !slot.held.file
+          ? { code: 'group_photo_required' }
+          : TABLES.attendance.check(rows[0]);
     if (problem) {
       err.textContent = errorText(problem);
       return err.classList.remove('hidden');
     }
     const save = async () => {
+      const fields = slot.held.file ? slot.fields() : null;
       for (const r of rows) await mutate('attendance', uuid(), r);
+      if (fields) {
+        const call = { id: uuid(), farm_id: farmId };
+        await mutate('roll_calls', call.id, { farm_id: farmId, date: f.date });
+        await addPhotos('roll_calls', call, [slot.held.file], null, fields);
+      } else slot.at.stop();
       closeSheet();
       toast(t('staff.saved', { n: rows.length }));
     };
@@ -162,7 +191,8 @@ export function attendanceSheet(d, farmId) {
     openSheet(
       `<h3>${esc(t('record.confirmTitle'))}</h3><p class="hint" style="margin-top:-8px">${esc(t('record.confirmText'))}</p>
        <div class="card rows">${rows.map((r) => `<div class="row"><span class="label">${esc(d.byId.workers.get(r.worker_id).name)}</span><span class="value">${esc(dayText(r.days))}</span></div>`).join('')}
-         <div class="row"><span class="label">${esc(t('col.date'))}</span><span class="value">${esc(formatDate(f.date))}</span></div></div>
+         <div class="row"><span class="label">${esc(t('col.date'))}</span><span class="value">${esc(formatDate(f.date))}</span></div>
+         <div class="row"><span class="label">${esc(t('staff.groupPhoto'))}</span><span class="value">${esc(t('tasks.photoTaken'))}</span></div></div>
        <button class="btn primary block" style="margin-top:14px" data-ok>${esc(t('record.confirm'))}</button>
        <button class="btn quiet block" style="margin-top:8px" data-back>${esc(t('record.fix'))}</button>`,
       (c) => {
@@ -193,4 +223,73 @@ export function paymentSheet(d, farmId, values = {}, fixed = {}) {
     fixed,
     saved: t('staff.paySaved'),
   });
+}
+
+// ---------- the owner's control of the presence ----------
+
+// One day of the roll call, for the owner: the group photos (where and when they were
+// taken, how many people the server counted) next to the workers marked present.
+export function rollDaySheet(d, farmId, date) {
+  const farm = d.farmMap?.get(farmId) || d.farms.find((f) => f.id === farmId);
+  const r = rollCallDay(d, farmId, date);
+  const names = r.marked.map((id) => d.byId.workers.get(id)).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+  const photoOf = (id) => r.photos.find((a) => a.id === id);
+  const sh = openSheet(
+    `<h3>${esc(t('staff.rollOf', { date: formatDate(date) }))}</h3>
+     <p class="hint" style="margin-top:-8px">${esc(r.counted === null ? t('staff.markedOnly', { n: r.marked.length }) : t('staff.countedVsMarked', { n: r.counted, marked: r.marked.length }))}</p>
+     ${r.flags.length ? `<div class="callout bad">${r.flags.map((f) => esc(staffFlagText(f))).join('<br>')}</div>` : ''}
+     ${r.photos.length ? `<div class="files" style="margin-top:10px">${r.photos.map((a) => `<button class="tile" data-att="${esc(a.id)}" data-img="1">${icon('camera')}<span class="fname">${esc(t('staff.groupPhoto'))}</span>${!a.uploaded ? `<span class="badge">${esc(t('common.notSentBadge'))}</span>` : ''}</button>`).join('')}</div>
+       <div class="card rows" style="margin-top:8px">${r.photos.map((a) => `<div class="row"><span class="label"><small>${esc([placeText(d, a, farm), a.read_people != null ? t('staff.peopleSeen', { n: a.read_people }) : ''].filter(Boolean).join(' · '))}</small></span>${a.gps_lat != null ? `<a class="btn quiet small" href="${esc(mapUrl(a.gps_lat, a.gps_lng))}" target="_blank" rel="noopener">${icon('pin')}${esc(t('tasks.map'))}</a>` : ''}</div>`).join('')}</div>` : ''}
+     <div class="group-title">${esc(t('staff.markedPresent', { n: names.length }))}</div>
+     <div class="card rows">${names.map((w) => `<a class="row" href="#/worker/${esc(w.id)}"><span class="label">${esc(w.name)}${hasFace(d, w.id) ? '' : `<small class="late">${esc(t('staff.noFace'))}</small>`}</span>${icon('chev')}</a>`).join('')}</div>`
+  );
+  $$('[data-att]', sh).forEach((b) => {
+    const att = photoOf(b.dataset.att);
+    b.onclick = () => openAttachment(att, 'roll_calls', { id: att.parent_id, farm_id: farmId });
+  });
+  $$('a.row', sh).forEach((a) => a.addEventListener('click', () => closeSheet()));
+  hydrateTiles(d, sh);
+}
+
+// One alert about the presence, in plain words (shared/worktasks.js staffChecks).
+export function staffFlagText(f) {
+  switch (f.code) {
+    case 'worker_no_face':
+      return t('staff.flag.worker_no_face', { name: f.worker?.name || '?' });
+    case 'call_not_there':
+      return t('staff.flag.call_not_there', { name: f.worker?.name || '?', date: formatDate(f.check.day) });
+    case 'roll_photo_other_day':
+      return t('staff.flag.roll_photo_other_day', { date: formatDate(f.day) });
+    default:
+      return t(`staff.flag.${f.code}`, { n: f.n, marked: f.marked, m: formatNumber(f.m ?? 0, 0), minutes: f.minutes });
+  }
+}
+
+// Only digits and a leading plus, for a tel: link.
+const telOf = (phone) => phone.split('').filter((c, i) => (c >= '0' && c <= '9') || (c === '+' && i === 0)).join('');
+
+// The owner's surprise call: did this worker work on that day?
+export function callSheet(d, farmId, pick) {
+  const w = pick.worker;
+  const phone = String(w.phone || '').trim();
+  openSheet(
+    `<h3>${esc(t('calls.title', { name: w.name }))}</h3>
+     <p class="hint" style="margin-top:-8px">${esc(t('calls.ask', { date: formatDate(pick.day) }))}</p>
+     <a class="btn primary block big" href="tel:${esc(telOf(phone))}">${esc(t('calls.call', { phone }))}</a>
+     <div class="group-title">${esc(t('calls.answer'))}</div>
+     <div class="actions">
+       <button class="btn quiet block" data-r="confirmed">${icon('check')}${esc(t('enum.confirmed'))}</button>
+       <button class="btn danger block" data-r="not_there">${esc(t('enum.not_there'))}</button>
+       <button class="btn quiet block" data-r="no_answer">${esc(t('enum.no_answer'))}</button>
+     </div>`,
+    (sh) =>
+      $$('[data-r]', sh).forEach(
+        (b) =>
+          (b.onclick = async () => {
+            await mutate('worker_checks', uuid(), { farm_id: farmId, date: today(), worker_id: w.id, day: pick.day, result: b.dataset.r });
+            closeSheet();
+            toast(t('calls.saved'));
+          })
+      )
+  );
 }

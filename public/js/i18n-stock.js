@@ -331,6 +331,7 @@ export const fr = {
   'stock.expiredOn': 'périmé depuis le {date}',
   'err.expiry_required': 'Donnez la date de péremption écrite sur la boîte',
   'err.expiry_entry_only': 'Le lot et la péremption se notent à l’entrée dans le stock',
+  'fc.lateDays': 'Journée de travail de {name}',
 };
 
 export const en = {
@@ -660,4 +661,5 @@ export const en = {
   'stock.expiredOn': 'expired since {date}',
   'err.expiry_required': 'Give the expiry date written on the box',
   'err.expiry_entry_only': 'The lot and expiry date are recorded when it comes into the stock',
+  'fc.lateDays': 'Work day of {name}',
 };
