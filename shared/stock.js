@@ -4,6 +4,7 @@
 //
 // `d` is { rows: { table: [live rows] }, byId: { table: Map } } (see shared/livestock.js).
 
+import { lowWeighings } from './weights.js';
 import { rationToday, headcount, headcountOn, isActiveBatch, isPresent, compareControl, addDays, daysBetween, scaleChecks, byManager, brokenNeedsPhoto, headcountGap, lastHeadcount, HEADCOUNT_EVERY_DAYS, EGGS_PER_TRAY } from './livestock.js';
 
 export const BAG_KG = 50;
@@ -535,6 +536,8 @@ export function feedControl(d, farmId, since = '0000-00-00', day = null) {
   }
   // The manager's weighings against the weight read on the photos of the scale.
   out.push(...scaleChecks(d, farmId, since, day || '9999-12-31'));
+  // The manager's weighings far under the expected weight that he has not explained.
+  for (const a of lowWeighings(d, farmId, since, day || '9999-12-31')) if (!a.cause) out.push({ ...a, code: 'growth_no_cause' });
   // Losses and other ways out of the feed and eggs, with what is missing (photo, reason).
   for (const m of d.rows.stock_movements) {
     if (m.farm_id !== farmId || m.date < since || !isSideExit(d, m)) continue;

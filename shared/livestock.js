@@ -168,14 +168,14 @@ export function growthCheck(d, target, row, day) {
   if (!stage || stage.weight_start_kg == null || stage.weight_end_kg == null || !(stage.weight_end_kg > stage.weight_start_kg)) return null;
   const field = target === 'batches' ? 'batch_id' : 'animal_id';
   const weighings = [
-    ...eventsOf(d, target, row.id).filter((e) => e.type === 'weighing' && e.average_weight_kg && e.date <= day).map((e) => ({ date: e.date, weight: e.average_weight_kg, by: 'manager' })),
+    ...eventsOf(d, target, row.id).filter((e) => e.type === 'weighing' && e.average_weight_kg && e.date <= day).map((e) => ({ date: e.date, weight: e.average_weight_kg, by: 'manager', event: e })),
     ...(d.rows.control_weighings || []).filter((c) => c[field] === row.id && c.date <= day).map((c) => ({ date: c.date, weight: c.average_weight_kg, by: 'owner' })),
   ].sort((a, b) => b.date.localeCompare(a.date) || (a.by === 'owner' ? -1 : 1));
   const last = weighings[0] || null;
   if (last && daysBetween(last.date, day) <= WEIGHING_RECENT_DAYS) {
     const expected = expectedWeight(d, row.species_id, ageOn(target, row, last.date));
     const gap = expected ? Math.round(((last.weight - expected) / expected) * 100) : null;
-    if (gap !== null && gap < -GROWTH_GAP) return { kind: 'growth_low', date: last.date, weight: last.weight, expected, gap, by: last.by };
+    if (gap !== null && gap < -GROWTH_GAP) return { kind: 'growth_low', date: last.date, weight: last.weight, expected, gap, by: last.by, event: last.event || null };
   }
   const since = onFarmSince(target, row);
   const from = last ? last.date : since;
